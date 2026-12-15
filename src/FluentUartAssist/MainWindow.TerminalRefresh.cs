@@ -142,10 +142,26 @@ public sealed partial class MainWindow
         JumpText.Text = _unseen == 0 ? "最新" : $"最新 +{Math.Min(9999, _unseen)}";
     }
 
+    // Sending is an explicit return to the live exchange, unless the user disabled following.
+    private void FollowManualSend()
+    {
+        if (_closed || _exiting || _vm.Paused || Follow.IsChecked != true) return;
+        ResumeFollowing();
+    }
+
+    private void CheckLogPosition()
+    {
+        // RichEdit can publish the new extent after the queued append has already scrolled.
+        // Recheck after layout, including a final isolated response with no subsequent data.
+        if (!Following || _scrolling || TerminalLayout.Visibility != Visibility.Visible) return;
+        if (_logScroll is { } scroll && scroll.ScrollableHeight - scroll.VerticalOffset > 0.5)
+            ScrollToLatest();
+    }
+
     private void ScrollToLatest()
     {
         if (_scrollPending || _closed || _vm.Length == 0 || !Following || _scrolling) return;
-        _scrollPending = DispatcherQueue.TryEnqueue(() =>
+        _scrollPending = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
             _scrollPending = false;
             if (_closed || _vm.Length == 0 || _scrolling || !Following ||
@@ -159,7 +175,9 @@ public sealed partial class MainWindow
         });
     }
 
-    private void JumpToLatest(object sender, RoutedEventArgs args)
+    private void JumpToLatest(object sender, RoutedEventArgs args) => ResumeFollowing();
+
+    private void ResumeFollowing()
     {
         _scrolling = _reviewing = _towardEnd = false;
         Follow.IsChecked = true;
@@ -172,7 +190,7 @@ public sealed partial class MainWindow
 
     private void FollowChanged(object sender, RoutedEventArgs args)
     {
-        if (Follow.IsChecked == true) JumpToLatest(sender, args);
+        if (Follow.IsChecked == true) ResumeFollowing();
         else UpdateFollowState();
     }
 

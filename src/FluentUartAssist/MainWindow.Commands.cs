@@ -14,6 +14,7 @@ public sealed partial class MainWindow
     private readonly List<Button> _quickSend = [];
     private List<CommandSpec> _commands = [];
     private CancellationTokenSource? _job;
+    private readonly List<(CommandSpec Command, CheckBox Check)> _libraryChecks = [];
     private bool _editing, _grouping, _loadedLibrary, _compact;
     private string _jobName = "";
 
@@ -94,6 +95,8 @@ public sealed partial class MainWindow
     {
         Library.Children.Clear();
         _quickSend.Clear();
+        _libraryChecks.Clear();
+        LibraryActions.Visibility = _editing && !ShowingHistory ? Visibility.Visible : Visibility.Collapsed;
         bool history = ShowingHistory;
         CsvMenu.Visibility = Groups.Visibility = AddCommand.Visibility = Manage.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
         Manage.Content = _editing ? "完成" : "管理";
@@ -141,7 +144,17 @@ public sealed partial class MainWindow
                 _quickSend.Add(action);
                 action.Click += async (_, _) => await SendOnce(command);
             }
-            Grid.SetColumn(action, 1);
+            if (_editing)
+            {
+                row.ColumnDefinitions.Insert(0, new() { Width = GridLength.Auto });
+                var check = new CheckBox { MinWidth = 0, Width = 32, VerticalAlignment = VerticalAlignment.Center };
+                AutomationProperties.SetName(check, "选择 " + command.Name);
+                check.Click += (_, _) => CountSelected();
+                _libraryChecks.Add((command, check));
+                row.Children.Add(check);
+                Grid.SetColumn(select, 1);
+            }
+            Grid.SetColumn(action, _editing ? 2 : 1);
             row.Children.Add(select);
             row.Children.Add(action);
             Library.Children.Add(row);
@@ -149,7 +162,75 @@ public sealed partial class MainWindow
         if (Library.Children.Count == 0)
             Library.Children.Add(new TextBlock { Text = history ? "本次运行尚无发送记录" : "暂无快捷指令",
                 Margin = new Thickness(8, 16, 4, 8), Opacity = 0.75, FontSize = 13 });
+        CountSelected();
         UpdateSend();
+    }
+
+    private CommandSpec[] CheckedCommands() => _libraryChecks.Where(p => p.Check.IsChecked == true)
+        .Select(p => p.Command).ToArray();
+
+    private void CountSelected()
+    {
+        int chosen = _libraryChecks.Count(p => p.Check.IsChecked == true);
+        int total = _libraryChecks.Count;
+        SelectGroupCommands.IsEnabled = total != 0;
+        SelectGroupCommands.IsChecked = chosen == 0 ? false : chosen == total ? true : null;
+        LibraryCount.Text = $"已选 {chosen}/{total}";
+        MoveSelected.IsEnabled = DeleteSelected.IsEnabled = chosen > 0;
+    }
+
+    private void SelectVisibleCommands(object sender, RoutedEventArgs args)
+    {
+        bool select = _libraryChecks.Any(p => p.Check.IsChecked != true);
+        foreach (var item in _libraryChecks) item.Check.IsChecked = select;
+        CountSelected();
+    }
+
+    private async void DeleteCommands(object sender, RoutedEventArgs args)
+    {
+        var selected = CheckedCommands();
+        if (selected.Length == 0) return;
+        string names = string.Join("、", selected.Take(5).Select(c => c.Name)) + (selected.Length > 5 ? "…" : "");
+        var dialog = Dialog($"删除 {selected.Length} 条指令？",
+            $"将从所有会话的指令库、批量发送和自动应答中移除「{names}」。已运行的任务保持原内容。", "删除");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed)
+            ChangeSelected(selected, null);
+    }
+
+    private async void MoveCommands(object sender, RoutedEventArgs args)
+    {
+        var selected = CheckedCommands();
+        if (selected.Length == 0) return;
+        var destination = new ComboBox
+        {
+            Header = "选择已有分组或输入新名称", IsEditable = true, HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = _commands.Select(c => c.Group).Distinct().ToArray(), PlaceholderText = "分组名称"
+        };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var dialog = Dialog($"移动 {selected.Length} 条指令",
+            new StackPanel { Width = 340, Spacing = 8, Children = { destination, error } }, "移动");
+        dialog.PrimaryButtonClick += (_, e) =>
+        {
+            try
+            {
+                var group = destination.Text?.Trim() ?? "";
+                e.Cancel = !SaveLibrary(CommandLibrary.Change(_commands, selected, group), group);
+                if (e.Cancel) error.Text = "无法保存指令库。";
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                e.Cancel = true;
+                error.Text = ex.Message;
+            }
+        };
+        await dialog.ShowAsync();
+    }
+
+    private void ChangeSelected(CommandSpec[] selected, string? group)
+    {
+        try { SaveLibrary(CommandLibrary.Change(_commands, selected, group), group); }
+        catch (InvalidOperationException ex) { Notify(ex.Message); }
     }
 
     private void Fill(CommandSpec item)
@@ -165,11 +246,16 @@ public sealed partial class MainWindow
         Draft.Focus(FocusState.Programmatic);
     }
 
-    private ContentDialog Dialog(string title, object content, string primary) => new()
+    private ContentDialog Dialog(string title, object content, string primary)
     {
-        XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title,
-        Content = content, PrimaryButtonText = primary, CloseButtonText = "取消"
-    };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title,
+            Content = content, PrimaryButtonText = primary, CloseButtonText = "取消"
+        };
+        if (_appearance.Accent != null) ApplyPalette(dialog.Resources);
+        return dialog;
+    }
 
     private async void NewCommand(object sender, RoutedEventArgs args) =>
         await EditCommand(CurrentCommand() with { Payload = "" });
@@ -314,6 +400,7 @@ public sealed partial class MainWindow
     {
         if (!CanSend || _session is not { } session) return;
         using var job = new CancellationTokenSource();
+        FollowManualSend();
         _job = job;
         _jobName = name;
         _progress = "";
@@ -342,7 +429,7 @@ public sealed partial class MainWindow
         try
         {
             await session.SendAsync(packet.Bytes);
-            if (!_closed) Remember(command);
+            if (!_closed) { FollowManualSend(); Remember(command); }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Notify("发送失败。" + ex.Message); }

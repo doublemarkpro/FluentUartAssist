@@ -9,7 +9,8 @@ namespace FluentUartAssist.Core;
 
 public enum ReleaseState { Empty, Current, Available, Throttled }
 public sealed record UpdateSettings(bool Automatic = false, DateTimeOffset? LastAttempt = null,
-    string? ETag = null, string? Cache = null)
+    string? ETag = null, string? Cache = null, DateTimeOffset? ApiRetryAt = null,
+    DateTimeOffset? LastSuccess = null, string? LastTag = null)
 {
     public bool Due(DateTimeOffset now) => Automatic && (LastAttempt == null || LastAttempt > now || now - LastAttempt >= TimeSpan.FromHours(24));
     public static UpdateSettings Load(string path)
@@ -32,7 +33,7 @@ public sealed record ReleaseInfo(string Tag, string Notes, HashSet<string> Asset
         Assets.Contains("SHA256SUMS") && Assets.Contains("SHA256SUMS.sig");
 }
 
-public sealed record ReleaseCheck(ReleaseState State, UpdateSettings Settings, ReleaseInfo? Release = null);
+public sealed record ReleaseCheck(ReleaseState State, UpdateSettings Settings, ReleaseInfo? Release = null, bool FromPage = false);
 
 public sealed class UpdateService
 {
@@ -68,21 +69,66 @@ public sealed class UpdateService
 
     public async Task<ReleaseCheck> CheckAsync(string local, UpdateSettings settings, CancellationToken ct)
     {
+        var next = settings with { LastAttempt = DateTimeOffset.UtcNow };
+        ct.ThrowIfCancellationRequested();
+        if (next.ApiRetryAt <= DateTimeOffset.UtcNow || next.ApiRetryAt == null)
+        {
+            next = next with { ApiRetryAt = null };
+            try
+            {
+                var check = await CheckApi(local, next, ct).ConfigureAwait(false);
+                if (check.State != ReleaseState.Throttled) return check;
+                next = check.Settings;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested &&
+                ex is HttpRequestException or IOException or OperationCanceledException or JsonException)
+            {
+                // The public release permalink is independent of the REST API.
+                if (ex is JsonException) next = next with { Cache = null, ETag = null };
+            }
+        }
+
+        ct.ThrowIfCancellationRequested();
+        try { return await CheckPage(local, next, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (!ct.IsCancellationRequested && next.ApiRetryAt != null &&
+            ex is HttpRequestException or IOException or OperationCanceledException)
+        {
+            return new(ReleaseState.Throttled, next);
+        }
+    }
+
+    private static DateTimeOffset RetryAt(HttpResponseMessage response)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var hint = response.Headers.RetryAfter;
+        DateTimeOffset? at = hint?.Date;
+        if (hint?.Delta is { } delay && delay <= TimeSpan.FromDays(7)) at = now + delay;
+        if (response.Headers.TryGetValues("X-RateLimit-Reset", out var values) &&
+            long.TryParse(values.FirstOrDefault(), out long epoch) && epoch is > 0 and <= 253402300799)
+        {
+            var reset = DateTimeOffset.FromUnixTimeSeconds(epoch);
+            if (at == null || at < reset) at = reset;
+        }
+        return at > now ? at.Value : now.AddMinutes(1);
+    }
+
+    private async Task<ReleaseCheck> CheckApi(string local, UpdateSettings settings, CancellationToken ct)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(18));
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
         var token = timeout.Token;
         using var request = Request(new Uri(Endpoint));
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         if (settings.Cache != null && EntityTagHeaderValue.TryParse(settings.ETag, out var etag))
             request.Headers.IfNoneMatch.Add(etag);
-        var next = settings with { LastAttempt = DateTimeOffset.UtcNow };
+        var next = settings;
         using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return new(ReleaseState.Empty, next with { ETag = null, Cache = null });
         if (response.StatusCode == HttpStatusCode.TooManyRequests ||
             response.StatusCode == HttpStatusCode.Forbidden && (response.Headers.RetryAfter != null ||
             response.Headers.TryGetValues("X-RateLimit-Remaining", out var left) && left.Contains("0")))
-            return new(ReleaseState.Throttled, next);
+            return new(ReleaseState.Throttled, next with { ApiRetryAt = RetryAt(response) });
         string json;
         if (response.StatusCode == HttpStatusCode.NotModified)
             json = settings.Cache ?? throw new InvalidDataException("缺少版本缓存，请重试。");
@@ -92,6 +138,15 @@ public sealed class UpdateService
             json = Encoding.UTF8.GetString(await Small(response, 256 * 1024, token).ConfigureAwait(false));
             next = next with { ETag = response.Headers.ETag?.ToString(), Cache = json };
         }
+        try { return ReadRelease(local, next, json); }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException)
+        {
+            throw new JsonException("GitHub 版本数据缺少必要字段或类型不正确。", ex);
+        }
+    }
+
+    private static ReleaseCheck ReadRelease(string local, UpdateSettings next, string json)
+    {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean())
@@ -100,9 +155,63 @@ public sealed class UpdateService
         if (!Stable(tag)) throw new InvalidDataException("无法识别 GitHub 正式版本号。");
         var release = new ReleaseInfo(tag, root.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "",
             root.GetProperty("assets").EnumerateArray().Select(a => a.GetProperty("name").GetString() ?? "").ToHashSet(StringComparer.Ordinal));
+        return Result(local, release, next, false);
+    }
+
+    // Only accept the exact repository's stable-tag redirect, never scrape arbitrary page links.
+    private async Task<ReleaseCheck> CheckPage(string local, UpdateSettings settings, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var token = deadline.Token;
+        var latest = new Uri($"https://github.com/{Repo}/releases/latest");
+        using var request = Request(latest);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (response.StatusCode is not (HttpStatusCode.Found or HttpStatusCode.MovedPermanently or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect) || response.Headers.Location is not { } location)
+            throw new HttpRequestException($"GitHub 发布页没有返回版本链接（HTTP {(int)response.StatusCode}）。", null, response.StatusCode);
+        string prefix = $"https://github.com/{Repo}/releases/tag/";
+        string destination = new Uri(latest, location).AbsoluteUri;
+        if (!destination.StartsWith(prefix, StringComparison.Ordinal) || !Stable(destination[prefix.Length..]))
+            throw new InvalidDataException("GitHub 发布页未指向本项目的正式版。");
+        var info = new ReleaseInfo(destination[prefix.Length..], "", new(StringComparer.Ordinal));
+        var result = Result(local, info, settings, true);
+        if (result.State != ReleaseState.Available) return result;
+
+        // Enable downloads only for packages found in the signed manifest for this exact tag.
+        try
+        {
+            using var sums = await GetAsset(info.Tag, "SHA256SUMS", token).ConfigureAwait(false);
+            byte[] manifest = await Small(sums, 8192, token).ConfigureAwait(false);
+            using var signature = await GetAsset(info.Tag, "SHA256SUMS.sig", token).ConfigureAwait(false);
+            byte[] sig = await Small(signature, 512, token).ConfigureAwait(false);
+            foreach (bool portable in new[] { false, true })
+            {
+                string name = info.FileName(portable);
+                try
+                {
+                    if (VerifyManifest(manifest, sig, name).Length == 32)
+                        info.Assets.UnionWith(["SHA256SUMS", "SHA256SUMS.sig", name]);
+                }
+                catch (InvalidDataException) { }
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException
+            or OperationCanceledException or CryptographicException or FormatException or InvalidDataException)
+        {
+            // The tag is usable, but leave download disabled until the manifest can be verified.
+        }
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    private static ReleaseCheck Result(string local, ReleaseInfo release, UpdateSettings next, bool page)
+    {
         var comparison = Version.Parse(release.Version).CompareTo(Version.Parse(local.Split('-')[0]));
         bool newer = comparison > 0 || comparison == 0 && local.Contains('-');
-        return new(newer ? ReleaseState.Available : ReleaseState.Current, next, release);
+        return new(newer ? ReleaseState.Available : ReleaseState.Current,
+            next with { LastSuccess = DateTimeOffset.UtcNow, LastTag = release.Tag }, release, page);
     }
 
     private static async Task<byte[]> Small(HttpResponseMessage response, int limit, CancellationToken token)

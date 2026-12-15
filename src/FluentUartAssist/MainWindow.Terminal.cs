@@ -266,7 +266,7 @@ public sealed partial class MainWindow
         PreviewStyle();
         if (await Dialog("字体与显示", panel, "应用").ShowAsync() != ContentDialogResult.Primary) return;
         _style = new TerminalStyle(latin.SelectedItem as string ?? _style.Latin, chinese.SelectedItem as string ?? _style.Chinese,
-            double.IsFinite(size.Value) ? (int)Math.Round(size.Value) : 14, raw.IsChecked == true, labels.IsChecked == true, LogLayout.SelectedIndex == 0).Validated();
+            double.IsFinite(size.Value) ? (int)Math.Round(size.Value) : 14, raw.IsChecked == true, labels.IsChecked == true, LogLayout.SelectedIndex == 0, _style.FullDate).Validated();
         ApplyFont();
         Reformat();
         SavePreferences();

@@ -126,9 +126,9 @@
             <FontIcon Glyph="&#xE713;" FontSize="17"/>
         </ToggleButton>
         <ToggleButton x:Name="NavUpdate" Grid.Row="1" Height="40" Width="40" HorizontalAlignment="Left"
-            Margin="6,0,0,12" VerticalAlignment="Bottom" Click="OpenUpdates" AutomationProperties.Name="检查更新"
+            Margin="6,0,0,12" VerticalAlignment="Bottom" Click="OpenUpdates" AutomationProperties.Name="关于和更新"
             ToolTipService.ToolTip="关于和更新">
-            <FontIcon Glyph="&#xE895;" FontSize="17"/>
+            <FontIcon Glyph="&#xE946;" FontSize="18"/>
         </ToggleButton>
         <Ellipse x:Name="UpdateBadge" Grid.Row="1" Fill="{ThemeResource AccentFillColorDefaultBrush}" Width="9" Height="9"
                  HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="36,0,0,44" IsHitTestVisible="False" Visibility="Collapsed"/>
@@ -363,16 +363,22 @@
                         <FontIcon Glyph="&#xE711;" FontSize="13"/>
                     </Button>
                 </Grid>
-                <Grid Grid.Row="1" x:Name="LibraryPage" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
+                <Grid Grid.Row="1" x:Name="LibraryPage" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="9">
                     <SelectorBar x:Name="LibraryTab" SelectionChanged="LibraryChanged">
                         <SelectorBarItem Text="快捷指令" IsSelected="True"/>
                         <SelectorBarItem x:Name="Recents" Text="历史"/>
                     </SelectorBar>
                     <ComboBox Grid.Row="1" x:Name="Groups" HorizontalAlignment="Stretch" SelectionChanged="GroupChanged" AutomationProperties.Name="指令分组"/>
-                    <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="Library" Spacing="5"/>
+                    <Grid x:Name="LibraryActions" Grid.Row="2" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                        <CheckBox x:Name="SelectGroupCommands" Content="全选" MinWidth="0" Click="SelectVisibleCommands"/>
+                        <TextBlock Grid.Column="1" x:Name="LibraryCount" Style="{StaticResource Caption}"/>
+                        <Button Grid.Column="2" x:Name="MoveSelected" Content="移动分组…" Click="MoveCommands"/>
+                        <Button Grid.Column="3" x:Name="DeleteSelected" Content="删除" Click="DeleteCommands"/>
+                    </Grid>
+                    <ScrollViewer x:Name="LibraryScroll" Grid.Row="3" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="Library" Spacing="5" Margin="0,0,20,0"/>
                     </ScrollViewer>
-                    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto">
+                    <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto">
                         <Button x:Name="AddCommand" Content="＋  新建指令" HorizontalAlignment="Stretch" Click="NewCommand"/>
                         <Button x:Name="Manage" Grid.Column="1" Style="{StaticResource Tool}" Click="ToggleEditing" Content="管理"/>
                         <Button x:Name="CsvMenu" Grid.Column="2" Style="{StaticResource Tool}" AutomationProperties.Name="指令 CSV">
@@ -654,6 +660,41 @@
                         <TextBlock Text="窗口主题与终端字体" VerticalAlignment="Center"/>
                         <ComboBox x:Name="ThemeChoice" Grid.Column="1" Width="138" AutomationProperties.Name="窗口主题"/>
                         <Button Grid.Column="2" Content="中英文字体…" Click="ChooseFont"/>
+                    </Grid>
+                    <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,Auto" Padding="16" RowSpacing="12">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="应用强调色" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" x:Name="AccentChoice" Click="ChooseColor" AutomationProperties.Name="选择应用强调色" MinWidth="144">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Border x:Name="AccentChip" Background="{ThemeResource AccentFillColorDefaultBrush}" Width="18" Height="18" CornerRadius="4"/>
+                                    <TextBlock x:Name="AccentValue" Text="跟随系统"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="LogColorsTitle" Text="日志颜色" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <Button Grid.Column="1" x:Name="ReceiveChoice" Click="ChooseColor" AutomationProperties.Name="选择接收颜色">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <Border x:Name="ReceiveChip" Width="16" Height="16" CornerRadius="4"/>
+                                    <TextBlock x:Name="ReceiveValue" Text="RX"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="2" x:Name="SendChoice" Click="ChooseColor" AutomationProperties.Name="选择发送颜色">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <Border x:Name="SendChip" Width="16" Height="16" CornerRadius="4"/>
+                                    <TextBlock x:Name="SendValue" Text="TX"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <TextBlock Grid.Row="2" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                            Text="所有会话共用强调色。接收和发送颜色按浅色、深色分别保存。可在色盘内输入 HEX 色值。"/>
+                        <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+                            <TextBlock Text="本窗口时间戳格式" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="DateStyle" Grid.Column="1" Width="230" AutomationProperties.Name="时间戳格式" SelectionChanged="DateStyleChanged">
+                                <ComboBoxItem Content="yyyy-MM-dd HH:mm:ss.fff"/>
+                                <ComboBoxItem Content="HH:mm:ss.fff"/>
+                            </ComboBox>
+                        </Grid>
                     </Grid>
                     <TextBlock Text="终端工具" Style="{StaticResource SubtitleTextBlockStyle}"/>
                     <TextBlock Text="勾选左侧显示的工具，使用箭头调整顺序。隐藏的工具仍可从右侧面板的标题菜单打开。" TextWrapping="Wrap" Style="{StaticResource Caption}"/>

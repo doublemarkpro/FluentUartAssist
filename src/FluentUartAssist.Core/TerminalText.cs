@@ -3,7 +3,7 @@ using System.Text;
 namespace FluentUartAssist.Core;
 
 public sealed record TerminalStyle(string Latin = "Consolas", string Chinese = "Microsoft YaHei UI",
-    int Size = 14, bool Escaped = false, bool Labels = true, bool Grouped = true)
+    int Size = 14, bool Escaped = false, bool Labels = true, bool Grouped = true, bool FullDate = true)
 {
     public TerminalStyle Validated()
     {
@@ -56,7 +56,7 @@ public sealed class TerminalText(WireFormat format, Charset charset, bool timest
             data = data.ReplaceLineEndings("\r");
             if (sameStream && entry.Direction == Direction.RX && data.StartsWith('\r')) continuous = true;
         }
-        var output = new StringBuilder(data.Length + 24);
+        var output = new StringBuilder(data.Length + 34);
         if (!_lineStart && (!flow || !continuous)) output.Append('\r');
         int time = output.Length;
         // One heading per burst, even when CRLF-delimited replies span many device reads.
@@ -65,7 +65,11 @@ public sealed class TerminalText(WireFormat format, Charset charset, bool timest
             (entry.Time - _previous!.Time).TotalMilliseconds < 250 &&
             (entry.Time - _headingTime).TotalSeconds < 1;
         bool prefix = style.Labels && (_lineStart || output.Length > 0) && !sameGroup;
-        if (prefix && timestamp) output.Append(entry.Time.ToString("HH:mm:ss.fff")).Append("   ");
+        if (prefix && timestamp)
+        {
+            string pattern = style.FullDate ? "yyyy-MM-dd HH:mm:ss.fff" : "HH:mm:ss.fff";
+            output.Append(entry.Time.ToString(pattern, System.Globalization.CultureInfo.InvariantCulture)).Append("   ");
+        }
         int label = output.Length;
         if (prefix)
         {

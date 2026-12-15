@@ -60,6 +60,9 @@ public sealed partial class MainWindow : Window
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
         LoadLayout(saved);
         _style = saved.Terminal;
+        DateStyle.SelectedIndex = _style.FullDate ? 0 : 1;
+        _appearance = source?._appearance ?? AppearanceOptions.Load(AppearancePath);
+        InstallAccent();
         LogLayout.SelectedIndex = _style.Grouped ? 0 : 1;
         ApplyFont();
         Records.Document.UndoLimit = 0;
@@ -170,7 +173,7 @@ public sealed partial class MainWindow : Window
 
     private void ThemeChanged(FrameworkElement sender, object args)
     {
-        if (_ready) ApplyTheme();
+        if (_ready && !_applyingAccent) ApplyTheme();
     }
 
     private void ToggleTheme(object sender, RoutedEventArgs args) =>
@@ -179,6 +182,7 @@ public sealed partial class MainWindow : Window
     private void ApplyTheme()
     {
         bool dark = Root.ActualTheme == ElementTheme.Dark;
+        ApplyTrafficColors(dark);
         ThemeIcon.Glyph = dark ? "\uE706" : "\uE708";
         var title = AppWindow.TitleBar;
         title.ButtonBackgroundColor = Colors.Transparent;
@@ -385,6 +389,7 @@ public sealed partial class MainWindow : Window
         if (!_busy) CheckAutomation();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         FlushTerminal();
+        CheckLogPosition();
         var elapsed = _elapsed.Elapsed;
         string time = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
         if (Duration.Text != time) Duration.Text = time;

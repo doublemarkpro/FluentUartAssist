@@ -71,13 +71,10 @@ public static class TerminalRtf
                 rtf.Append(part.Direction == Direction.RX ? @"\cf3 " : @"\cf4 ");
                 if (grouped) rtf.Append(@"\b ");
                 Encode(part.Text.AsSpan(part.LabelStart, part.BodyStart - part.LabelStart));
-                rtf.Append(grouped ? @"\b0 " : @"\cf1 ");
+                if (grouped) rtf.Append(@"\b0 ");
             }
-            if (grouped)
-            {
-                rtf.Append(@"\pard\li180 ");
-                rtf.Append(part.Direction == Direction.RX ? @"\cf3 " : @"\cf4 ");
-            }
+            if (grouped) rtf.Append(@"\pard\li180 ");
+            rtf.Append(part.Direction == Direction.RX ? @"\cf3 " : @"\cf4 ");
             Encode(part.Text.AsSpan(part.BodyStart), true);
         }
         return rtf.Append('}').ToString();

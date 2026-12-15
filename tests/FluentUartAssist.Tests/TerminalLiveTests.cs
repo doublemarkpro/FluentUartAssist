@@ -19,7 +19,7 @@ public sealed class TerminalLiveTests
             fmt.Append(PacketAt(41, "ctel\r\n")).Text +
             fmt.Append(PacketAt(67, "EG800AK\r\n\r\nOK\r\n")).Text +
             fmt.Append(PacketAt(999, "READY\r\n")).Text;
-        Assert.Equal("00:00:00.010   ↗ TX\rATI\r00:00:00.035   ↙ RX\rATI\r\rQuectel\rEG800AK\r\rOK\r00:00:00.999   ↙ RX\rREADY\r", data);
+        Assert.Equal("1970-01-01 00:00:00.010   ↗ TX\rATI\r1970-01-01 00:00:00.035   ↙ RX\rATI\r\rQuectel\rEG800AK\r\rOK\r1970-01-01 00:00:00.999   ↙ RX\rREADY\r", data);
         Assert.Equal("Quectel", data.Substring(TerminalText.Matches(data, "quectel", false).Single(), 7));
     }
 

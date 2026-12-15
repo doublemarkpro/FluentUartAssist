@@ -52,8 +52,9 @@ public sealed partial class MainWindow
         NavBus.IsChecked = false;
     }
 
-    private void ShowLastCheck() => LastCheck.Text = _checks.LastAttempt is { } when
-        ? $"上次尝试    {when.LocalDateTime:yyyy-MM-dd HH:mm}" : "尚未检查";
+    private void ShowLastCheck() => LastCheck.Text = _checks.LastSuccess is { } ok
+        ? $"上次成功  {ok.LocalDateTime:yyyy-MM-dd HH:mm}   ·   {_checks.LastTag}"
+        : _checks.LastAttempt is { } attempt ? $"上次尝试  {attempt.LocalDateTime:yyyy-MM-dd HH:mm}" : "尚未检查";
 
     private void SaveChecks()
     {
@@ -118,23 +119,25 @@ public sealed partial class MainWindow
                 NotesPanel.Visibility = Visibility.Visible;
                 NotesPanel.Header = $"v{info.Version} 版本说明";
             }
+            string channel = result.FromPage ? "已通过 GitHub 发布页确认" : "已通过 GitHub API 确认";
             switch (result.State)
             {
                 case ReleaseState.Available:
                     _available = result.Release!;
                     UpdateBadge.Visibility = Visibility.Visible;
                     ShowPackage();
+                    if (result.FromPage) UpdateDetail.Text += "   ·   " + channel;
                     if (background && !Notice.IsOpen)
                         Notify($"发现 FluentUartAssist v{_available.Version}，可从左下角「关于和更新」查看。", InfoBarSeverity.Informational);
                     break;
                 case ReleaseState.Current:
-                    SetUpdateStatus("无需更新", $"GitHub 最新正式版为 v{result.Release!.Version}。", "\uE73E");
+                    SetUpdateStatus("无需更新", $"{channel}，最新正式版为 v{result.Release!.Version}。", "\uE73E");
                     break;
                 case ReleaseState.Empty:
                     SetUpdateStatus("暂未找到正式版", "GitHub 当前没有可用的正式发布。草稿和预发布版会被忽略。");
                     break;
                 case ReleaseState.Throttled:
-                    SetUpdateStatus("GitHub 请求受限", "请稍后重试，或前往下方 GitHub 发布页查看。", "\uE7BA");
+                    SetUpdateStatus("GitHub 请求受限", $"GitHub API 暂时限流，备用发布页也无法访问。{_checks.ApiRetryAt?.LocalDateTime:MM-dd HH:mm:ss} 后恢复 API 检查，期间仍可检查发布页。", "\uE7BA");
                     break;
             }
         }
@@ -143,14 +146,19 @@ public sealed partial class MainWindow
         {
             if (_closed) return;
             if (ex is not HttpRequestException) _checks = _checks with { Cache = null, ETag = null };
-            SetUpdateStatus("检查失败", ex is HttpRequestException
-                ? "无法访问 GitHub。请检查网络连接，或稍后重试。" : "无法解析版本信息，请稍后重试。", "\uE7BA");
+            SetUpdateStatus("检查失败", ex switch
+            {
+                HttpRequestException { StatusCode: { } status } => $"GitHub 发布页响应异常（HTTP {(int)status}），请从下方链接检查网络访问。",
+                HttpRequestException or IOException => "无法连接 GitHub API 和发布页，请检查网络或代理设置。",
+                _ => "GitHub 返回了无法识别的版本信息，未更改当前版本。"
+            }, "\uE7BA");
         }
         finally { if (!_closed) { SetBusy(null); SaveChecks(); } }
     }
 
     private void ShowCancelled(CancellationTokenSource cancel) =>
-        SetUpdateStatus(cancel.IsCancellationRequested ? "已取消" : "请求超时", "当前版本未更改。可稍后重试。");
+        SetUpdateStatus(cancel.IsCancellationRequested ? "已取消" : "请求超时",
+            cancel.IsCancellationRequested ? "当前版本未更改。" : "连接 GitHub 超时。请检查网络或代理设置，当前版本未更改。");
 
     private void PackageChanged(object sender, SelectionChangedEventArgs args)
     {
@@ -166,7 +174,7 @@ public sealed partial class MainWindow
         GetPackage.IsEnabled = _available.CanDownload(portable);
         SetUpdateStatus($"发现新版本 v{_available.Version}", GetPackage.IsEnabled
             ? _available.FileName(portable) + "    ·    下载前验证发布清单签名，完成后核对 SHA-256。"
-            : "此版本缺少对应的包或签名。请选择其他包或查看 GitHub 发布页。", "\uE895");
+            : "暂时无法确认该包或清单签名。下载已禁用，可重新检查或查看 GitHub 发布页。", "\uE895");
     }
 
     private void DownloadClicked(object sender, RoutedEventArgs args)

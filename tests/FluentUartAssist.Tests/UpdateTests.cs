@@ -82,6 +82,127 @@ public class UpdateTests
         await Assert.ThrowsAsync<HttpRequestException>(() => service.CheckAsync("1.0.0", new(), default));
     }
 
+    [Theory]
+    [InlineData(403)]
+    [InlineData(429)]
+    [InlineData(503)]
+    [InlineData(0)]
+    public async Task OfficialPageProvidesLatestTagWhenApiIsUnavailable(int status)
+    {
+        int calls = 0;
+        var reset = DateTimeOffset.UtcNow.AddMinutes(20).ToUnixTimeSeconds();
+        using var client = new HttpClient(new Handler(request =>
+        {
+            if (request.RequestUri!.Host == "api.github.com")
+            {
+                calls++;
+                if (status == 0) throw new HttpRequestException("connection reset");
+                var failed = new HttpResponseMessage((HttpStatusCode)status);
+                failed.Headers.Add("X-RateLimit-Remaining", "0");
+                failed.Headers.Add("X-RateLimit-Reset", reset.ToString());
+                return failed;
+            }
+            Assert.Equal("https://github.com/doublemarkpro/FluentUartAssist/releases/latest", request.RequestUri.AbsoluteUri);
+            return new(HttpStatusCode.Found) { Headers = { Location = new("/doublemarkpro/FluentUartAssist/releases/tag/v1.2.0", UriKind.Relative) } };
+        }));
+        var service = new UpdateService(client, "");
+        var result = await service.CheckAsync("1.2.2", new(), default);
+        Assert.True(result.FromPage);
+        Assert.Equal(ReleaseState.Current, result.State);
+        Assert.Equal("v1.2.0", result.Settings.LastTag);
+        Assert.NotNull(result.Settings.LastSuccess);
+        if (status is 403 or 429)
+        {
+            Assert.Equal(reset, result.Settings.ApiRetryAt!.Value.ToUnixTimeSeconds());
+            Assert.True((await service.CheckAsync("1.2.2", result.Settings, default)).FromPage);
+            Assert.Equal(1, calls);
+        }
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{}")]
+    [InlineData("{\"draft\":\"false\"}")]
+    public async Task BadApiCacheFallsBackAndClearsEtag(string cache)
+    {
+        using var client = new HttpClient(new Handler(request => request.RequestUri!.Host == "api.github.com"
+            ? new(HttpStatusCode.NotModified)
+            : new(HttpStatusCode.Found) { Headers = { Location = new("/doublemarkpro/FluentUartAssist/releases/tag/v1.2.2", UriKind.Relative) } }));
+        var check = await new UpdateService(client, "").CheckAsync("1.2.2", new(Cache: cache, ETag: "\"old\""), default);
+        Assert.True(check.FromPage);
+        Assert.Null(check.Settings.ETag);
+        Assert.Null(check.Settings.Cache);
+    }
+
+    [Fact]
+    public async Task HonorRetryAfterAndPreserveLastSuccessWhenPageIsDown()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var settings = new UpdateSettings(LastSuccess: now.AddDays(-1), LastTag: "v1.1.0");
+        using var client = new HttpClient(new Handler(request =>
+        {
+            if (request.RequestUri!.Host != "api.github.com") throw new HttpRequestException("offline");
+            return new(HttpStatusCode.TooManyRequests) { Headers = { RetryAfter = new(TimeSpan.FromMinutes(2)) } };
+        }));
+        var check = await new UpdateService(client, "").CheckAsync("1.2.2", settings, default);
+        Assert.Equal(ReleaseState.Throttled, check.State);
+        Assert.True(check.Settings.ApiRetryAt >= now.AddMinutes(2));
+        Assert.Equal(settings.LastSuccess, check.Settings.LastSuccess);
+        Assert.Null(check.Release);
+    }
+
+    [Fact]
+    public async Task CancellationDoesNotStartAnotherRequest()
+    {
+        int calls = 0;
+        using var cancel = new CancellationTokenSource();
+        using var client = new HttpClient(new Handler(_ =>
+        {
+            calls++;
+            cancel.Cancel();
+            return new(HttpStatusCode.TooManyRequests);
+        }));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new UpdateService(client, "").CheckAsync("1.2.2", new(), cancel.Token));
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/another/FluentUartAssist/releases/tag/v1.3.0")]
+    [InlineData("https://example.com/doublemarkpro/FluentUartAssist/releases/tag/v1.3.0")]
+    [InlineData("https://github.com/doublemarkpro/FluentUartAssist/releases/tag/v1.3.0-beta")]
+    [InlineData("https://github.com/doublemarkpro/FluentUartAssist/releases/tag/v1.3.0?extra=1")]
+    public async Task RejectUntrustedFallback(string link)
+    {
+        using var client = new HttpClient(new Handler(_ => new(HttpStatusCode.Found) { Headers = { Location = new(link) } }));
+        var service = new UpdateService(client, "");
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.CheckAsync("1.2.2",
+            new(ApiRetryAt: DateTimeOffset.UtcNow.AddMinutes(2)), default));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FallbackDownloadsRequireMatchingSignedManifest(bool valid)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var sums = Encoding.ASCII.GetBytes(new string('0', 64) + "  FluentUartAssist-1.3.0-win-x64.zip\n");
+        var sig = key.SignData(sums, HashAlgorithmName.SHA256);
+        if (!valid) sig[0] ^= 1;
+        using var client = new HttpClient(new Handler(request => request.RequestUri!.Segments.Last() switch
+        {
+            "latest" => new(HttpStatusCode.Found) { Headers = { Location = new("https://github.com/doublemarkpro/FluentUartAssist/releases/tag/v1.3.0") } },
+            "SHA256SUMS" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(sums) },
+            "SHA256SUMS.sig" => new(HttpStatusCode.OK) { Content = new StringContent(Convert.ToBase64String(sig)) },
+            _ => throw new InvalidOperationException()
+        }));
+        var check = await new UpdateService(client, key.ExportSubjectPublicKeyInfoPem()).CheckAsync("1.2.2",
+            new(ApiRetryAt: DateTimeOffset.UtcNow.AddMinutes(1)), default);
+        Assert.Equal(ReleaseState.Available, check.State);
+        Assert.Equal(valid, check.Release!.CanDownload(true));
+        Assert.False(check.Release.CanDownload(false));
+    }
+
     [Fact]
     public void StartupCheckRequiresOptInAndWaitsOneDay()
     {
