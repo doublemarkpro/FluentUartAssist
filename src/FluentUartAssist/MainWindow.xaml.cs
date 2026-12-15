@@ -147,6 +147,7 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        _tcp?.Dispose();
         _updateTask?.Cancel();
         _job?.Cancel();
         _display.Stop();
@@ -284,6 +285,7 @@ public sealed partial class MainWindow : Window
             var session = await SerialSession.ConnectAsync(options, _vm.Log);
             if (_closed || _exiting) { await session.DisposeAsync(); return; }
             _session = session;
+            if (BusSource.SelectedIndex is 1 or 2) { ResetBusData(); RenderBus(); }
             _options = options with { BaudRate = _options.BaudRate };
             SavePreferences();
             _elapsed.Restart();
@@ -313,6 +315,7 @@ public sealed partial class MainWindow : Window
         await old.DisposeAsync();
         await StopCapture();
         _session = null;
+        if (BusSource.SelectedIndex is 1 or 2) { ResetBusData(); RenderBus(); }
         _windows.Release(this);
         _busy = false;
         if (_closed) return;

@@ -142,6 +142,11 @@
                     <TextBlock x:Name="StateLabel" Text="未连接" VerticalAlignment="Center" FontSize="13"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
+                <StackPanel x:Name="TcpBar" Grid.Column="3" Orientation="Horizontal" Spacing="8" Visibility="Collapsed" VerticalAlignment="Center">
+                    <TextBox x:Name="TcpHost" Width="186" Text="127.0.0.1" MaxLength="253" AutomationProperties.Name="TCP 主机"/>
+                    <TextBox x:Name="TcpPort" Width="76" Text="502" MaxLength="5" AutomationProperties.Name="TCP 端口"/>
+                    <Button x:Name="TcpConnect" Click="ToggleTcp" Content="连接 TCP" Style="{StaticResource AccentButtonStyle}"/>
+                </StackPanel>
                 <StackPanel x:Name="SerialBar" Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ComboBox x:Name="Ports" Width="185" PlaceholderText="选择串口" AutomationProperties.Name="串口"
                               DropDownOpened="RefreshPorts" SelectionChanged="PortSelected"/>
@@ -545,6 +550,7 @@
                         <SelectorBarItem x:Name="RawTab" Text="原始数据"/>
                         <SelectorBarItem x:Name="TrendTab" Text="趋势"/>
                         <SelectorBarItem x:Name="AlarmTab" Text="报警"/>
+                        <SelectorBarItem x:Name="FrameTab" Text="通信"/>
                     </SelectorBar>
                     <Grid x:Name="FieldView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,4,0,4">
                         <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
@@ -587,6 +593,16 @@
                         <TextBlock Grid.Row="2" x:Name="TraceRange" Style="{StaticResource Caption}"/>
                     </Grid>
                     <ListView x:Name="AlarmView" Grid.Row="1" Visibility="Collapsed" AutomationProperties.Name="报警和恢复记录"/>
+                    <Grid x:Name="FrameView" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*" Padding="16,8,16,12" RowSpacing="8">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                            <TextBlock x:Name="FrameStats" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <Button Grid.Column="1" Content="复制" Click="CopyFrames"/>
+                            <Button Grid.Column="2" Content="清空" Click="ClearFrames"/>
+                        </Grid>
+                        <ScrollViewer Grid.Row="1">
+                            <TextBlock x:Name="FrameText" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        </ScrollViewer>
+                    </Grid>
                     <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,*" Margin="0,6,0,0">
                         <Grid Margin="18,4,18,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
                             <TextBlock Text="地址" Style="{StaticResource Caption}"/>

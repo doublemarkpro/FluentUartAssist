@@ -37,6 +37,7 @@ public sealed partial class MainWindow
         if (!_exiting || _busy || _draining || _closed) return;
         _draining = true;
         await StopBus();
+        _tcp?.Dispose();
         await CloseCsv();
         await StopAnswer();
         if (_session is { } session)

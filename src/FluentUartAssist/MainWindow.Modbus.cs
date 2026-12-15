@@ -23,15 +23,15 @@ public sealed partial class MainWindow
     private Task _busTask = Task.CompletedTask;
     private DemoModbusClient _demoBus = new();
     private bool _busSerial, _busReady;
-    private ModbusMode BusMode => BusSource.SelectedIndex == 2 ? ModbusMode.Ascii : ModbusMode.Rtu;
+    private ModbusMode BusMode => BusSource.SelectedIndex switch { 2 => ModbusMode.Ascii, 3 => ModbusMode.Tcp, _ => ModbusMode.Rtu };
 
     private void InitializeBus()
     {
-        BusSource.ItemsSource = new[] { "模拟设备", "RTU · 串口", "ASCII · 串口" };
+        BusSource.ItemsSource = new[] { "模拟设备", "RTU · 串口", "ASCII · 串口", "TCP · 网络" };
         BusSource.SelectedIndex = 0;
         BusSource.SelectionChanged += (_, _) =>
         {
-            foreach (var group in _groups) ClearData(group);
+            ResetBusData();
             UpdateHeader();
             RenderBus();
             UpdateBus();
@@ -78,7 +78,11 @@ public sealed partial class MainWindow
     {
         if (!_busReady) return;
         bool busy = _busCancel != null;
-        BusSource.IsEnabled = BusEdit.IsEnabled = !busy;
+        BusEdit.IsEnabled = !busy;
+        BusSource.IsEnabled = !busy && _tcp == null;
+        TcpHost.IsEnabled = TcpPort.IsEnabled = !busy && _tcp == null;
+        TcpConnect.Content = _tcp != null ? "断开 TCP" : "连接 TCP";
+        TcpConnect.IsEnabled = !busy;
         BusRead.IsEnabled = !busy;
         BusPoll.Content = busy ? "停止" : "开始轮询";
         BusDot.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
@@ -96,8 +100,10 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(BusDescription, BusDescription.Text);
         BusState.Text = g.State.Length > 0 ? g.State : BusSource.SelectedIndex == 0
             ? "模拟设备  ·  不会连接实际设备，配置中可修改起始地址和周期。"
-            : "请先连接串口。地址从 0 开始，支持十进制或 0x 前缀。";
+            : BusMode == ModbusMode.Tcp ? _tcp != null ? "已连接 TCP，等待读取。" : "请先连接 TCP 主机。"
+            : _session != null && !_session.Options.IsLocal ? "串口已连接，等待读取。" : "请先连接串口。地址从 0 开始，支持十进制或 0x 前缀。";
         BusBytes.Text = "Payload  " + (g.Bytes == null ? "—" : Packet.FormatHex(g.Bytes));
+        RenderFrames();
         RenderMonitor(g);
         RenderFields(g);
         bool raw = BusViews.SelectedItem == RawTab;
@@ -183,12 +189,14 @@ public sealed partial class MainWindow
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        Item("写入线圈或寄存器…", WriteBus, _busCancel == null);
+        menu.Items.Add(new MenuFlyoutSeparator());
         Item("新增读取组…", () => ConfigureGroup(true), _busCancel == null && _groups.Count < 32);
         Item("删除当前组…", RemoveGroup, _busCancel == null && _groups.Count > 1);
         menu.Items.Add(new MenuFlyoutSeparator());
-        Item("导入设备模板…", ImportTemplate, _busCancel == null);
+        Item("导入设备模板…", ImportTemplate, _busCancel == null && _tcp == null);
         Item("导出设备模板…", ExportTemplate);
-        Item("载入传感器示例…", RestoreDemo, _busCancel == null);
+        Item("载入传感器示例…", RestoreDemo, _busCancel == null && _tcp == null);
         menu.Items.Add(new MenuFlyoutSeparator());
         Item("复制 Payload", () => CopyValue(Packet.FormatHex(SelectedGroup.Bytes!)), SelectedGroup.Bytes != null);
         Item("打开报文生成器", () => { OpenTerminal(sender, args); ShowTool(ToolPane.Modbus); });
@@ -207,11 +215,16 @@ public sealed partial class MainWindow
         await _busTask;
     }
 
-    private void StartBus(bool repeat)
+    private void StartBus(bool repeat, ModbusRequest? write = null)
     {
         if (_closed || _exiting || _busCancel != null) return;
         ModbusClient client = _demoBus;
-        if (BusSource.SelectedIndex > 0)
+        if (BusMode == ModbusMode.Tcp)
+        {
+            if (_tcp == null) { Notify("请先连接 TCP 主机。"); return; }
+            client = _tcp;
+        }
+        else if (BusSource.SelectedIndex > 0)
         {
             if (!CanSend || _session == null || _session.Options.IsLocal || _answer != null)
             {
@@ -224,13 +237,18 @@ public sealed partial class MainWindow
         Notice.IsOpen = false;
         _busCancel = new();
         UpdateSend();
-        _busTask = RunBus(client, repeat, _busCancel.Token);
+        _busTask = RunBus(client, repeat, write, _busCancel.Token);
     }
 
-    private async Task RunBus(ModbusClient client, bool repeat, CancellationToken token)
+    private async Task RunBus(ModbusClient client, bool repeat, ModbusRequest? write, CancellationToken token)
     {
         try
         {
+            if (write != null)
+            {
+                await RunWrite(client, write, token);
+                return;
+            }
             var targets = repeat ? _groups.Where(g => g.Group.Enabled).ToArray() : [SelectedGroup];
             foreach (var group in targets) group.Group.Read(BusMode).Build();
             var schedule = new PollSchedule(targets.Select(g => g.Group.Period));
@@ -259,6 +277,7 @@ public sealed partial class MainWindow
                     g.Bad++;
                     g.State = $"失败 {g.Bad}  ·  {error}  ·  {(g.Bytes == null ? "无有效数据" : "保留上次数据")}";
                 }
+                LogFrame(g.Group, client, watch.ElapsedMilliseconds, error);
                 try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error); }
                 catch (Exception ex) { Notify(ex.Message); await CloseCsv(); }
                 if (BusLayout.Visibility == Visibility.Visible)
@@ -273,7 +292,12 @@ public sealed partial class MainWindow
         catch (Exception ex) { if (!_closed) Notify(ex.Message); }
         finally
         {
-            client.Dispose();
+            if (client.IsBroken && client == _tcp)
+            {
+                _tcp.Dispose();
+                _tcp = null;
+                if (!_exiting && !_closed) Notify("TCP 已断开，请检查连接后手动重连。", InfoBarSeverity.Warning);
+            }
             _busSerial = false;
             _busCancel?.Dispose();
             _busCancel = null;

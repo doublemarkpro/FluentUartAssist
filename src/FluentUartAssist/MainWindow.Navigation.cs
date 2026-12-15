@@ -48,7 +48,9 @@ public sealed partial class MainWindow
 
     private void UpdateHeader()
     {
-        bool config = (BusLayout.Visibility == Visibility.Visible && BusSource.SelectedIndex == 0)
+        bool bus = BusLayout.Visibility == Visibility.Visible;
+        TcpBar.Visibility = bus && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+        bool config = (bus && BusSource.SelectedIndex is 0 or 3)
             || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
