@@ -1,0 +1,130 @@
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow
+{
+    private PollCsv? _csv;
+    private Task _csvDrain = Task.CompletedTask;
+
+    private async void RemoveGroup()
+    {
+        int index = BusGroup.SelectedIndex;
+        var confirm = Dialog("删除读取组", $"将删除「{SelectedGroup.Group.Name}」和本组的字段。", "删除");
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary || _closed || _busCancel != null) return;
+        _groups.RemoveAt(index);
+        SelectGroup(Math.Min(index, _groups.Count - 1));
+        SaveTemplate();
+        RenderBus();
+    }
+
+    private async void ToggleCsv(object sender, RoutedEventArgs args)
+    {
+        if (_csv != null) { await CloseCsv(); return; }
+        CsvToggle.IsEnabled = false;
+        try
+        {
+            if (await PickSave($"Modbus-{DateTime.Now:yyyyMMdd-HHmmss}", ".csv", "CSV 数据") is not string path ||
+                _closed || _exiting) return;
+            _csv = new(path);
+            CsvToggle.Content = "停止记录";
+            ToolTipService.SetToolTip(CsvToggle, path);
+        }
+        catch (Exception ex) { if (!_closed) Notify("无法记录 CSV。" + ex.Message); }
+        finally { if (!_closed) CsvToggle.IsEnabled = true; }
+    }
+
+    private Task CloseCsv()
+    {
+        if (_csv == null) return _csvDrain;
+        var csv = _csv;
+        _csv = null;
+        return _csvDrain = FinishCsv(csv);
+    }
+
+    private async Task FinishCsv(PollCsv csv)
+    {
+        CsvToggle.IsEnabled = false;
+        try { await csv.DisposeAsync(); }
+        catch (Exception ex) { if (!_closed) Notify("CSV 记录未完整保存。" + ex.Message); }
+        finally
+        {
+            if (!_closed)
+            {
+                CsvToggle.Content = "记录 CSV";
+                ToolTipService.SetToolTip(CsvToggle, "记录所有组的后续读取结果");
+                CsvToggle.IsEnabled = true;
+            }
+        }
+    }
+
+    private void RefreshAlarms()
+    {
+        int total = _groups.Sum(g => g.Monitor.Alarms);
+        AlarmTab.Text = total == 0 ? "报警" : $"报警 {total}";
+        if (BusViews.SelectedItem != AlarmTab) return;
+        string[] events = _groups.SelectMany(g => g.Monitor.Events.Select(line => $"{line}   ·   {g.Group.Name}"))
+            .OrderDescending().Take(200).ToArray();
+        AlarmView.ItemsSource = events.Length > 0 ? events : new[] { "尚无报警，编辑字段可设置上下限。" };
+    }
+
+    private void RenderMonitor(GroupState g)
+    {
+        TrendView.Visibility = BusViews.SelectedItem == TrendTab ? Visibility.Visible : Visibility.Collapsed;
+        AlarmView.Visibility = BusViews.SelectedItem == AlarmTab ? Visibility.Visible : Visibility.Collapsed;
+        RefreshAlarms();
+        if (TrendView.Visibility != Visibility.Visible) return;
+        var names = g.Group.Fields.Where(f => !f.Textual).Select(f => f.Name).ToArray();
+        if (TraceField.ItemsSource is not string[] old || !old.SequenceEqual(names))
+        {
+            TraceField.ItemsSource = names;
+            TraceField.SelectedIndex = Array.IndexOf(names, "湿度") is int i && i >= 0 ? i : names.Length == 0 ? -1 : 0;
+        }
+        DrawTrace();
+    }
+
+    private void TraceSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (_busReady) DrawTrace();
+    }
+
+    private void DrawTrace()
+    {
+        TraceCanvas.Children.Clear();
+        TraceValue.Text = TraceRange.Text = "";
+        if (TraceField.SelectedItem is not string field) { TraceRange.Text = "请先添加数值字段。"; return; }
+        var g = SelectedGroup;
+        var values = g.Monitor.Trend(field);
+        if (values.Length == 0) { TraceRange.Text = "等待读取数据…"; return; }
+        var latest = values[^1];
+        var spec = g.Group.Fields.First(f => f.Name == field);
+        TraceValue.Text = $"{latest.Value:G8} {spec.Unit}    ·    {values.Length} 个采样点";
+        double lo = values.Min(p => p.Value), hi = values.Max(p => p.Value);
+        TraceRange.Text = $"{values[0].Time:HH:mm:ss} – {latest.Time:HH:mm:ss}   ·   最小 {lo:G6}   ·   最大 {hi:G6}   ·   最近 600 点";
+        double w = TraceCanvas.ActualWidth, h = TraceCanvas.ActualHeight;
+        if (w < 2 || h < 2) return;
+        for (int i = 0; i <= 4; i++)
+            TraceCanvas.Children.Add(new Line { X2 = w, Y1 = h * i / 4, Y2 = h * i / 4, Stroke = TraceValue.Foreground, Opacity = 0.12 });
+        var line = new Polyline { Stroke = (Brush)Root.Resources["Receive"], StrokeThickness = 2 };
+        double range = hi - lo;
+        double duration = (latest.Time - values[0].Time).TotalMilliseconds;
+        for (int i = 0; i < values.Length; i++)
+        {
+            double ratio = duration > 0 ? Math.Clamp((values[i].Time - values[0].Time).TotalMilliseconds / duration, 0, 1)
+                : (double)i / Math.Max(1, values.Length - 1);
+            double y = range > 0 && double.IsFinite(range) ? (values[i].Value - lo) / range : 0.5;
+            line.Points.Add(new Point(w * ratio, h * (0.93 - y * 0.86)));
+        }
+        TraceCanvas.Children.Add(line);
+        var dot = new Ellipse { Width = 7, Height = 7, Fill = line.Stroke };
+        var end = line.Points[line.Points.Count - 1];
+        Canvas.SetLeft(dot, end.X - 3.5);
+        Canvas.SetTop(dot, end.Y - 3.5);
+        TraceCanvas.Children.Add(dot);
+    }
+}

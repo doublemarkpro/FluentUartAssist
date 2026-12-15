@@ -532,16 +532,19 @@
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                         </Button>
                     </Grid>
-                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                         <TextBlock x:Name="BusDescription" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                        <Button x:Name="BusRead" Grid.Column="1" Content="读取一次" Click="ReadBusOnce"/>
-                        <Button x:Name="BusPoll" Grid.Column="2" Style="{StaticResource AccentButtonStyle}" MinWidth="100" Content="开始轮询" Click="PollBus"/>
+                        <Button x:Name="CsvToggle" Grid.Column="1" Content="记录 CSV" Click="ToggleCsv"/>
+                        <Button x:Name="BusRead" Grid.Column="2" Content="读取一次" Click="ReadBusOnce"/>
+                        <Button x:Name="BusPoll" Grid.Column="3" Style="{StaticResource AccentButtonStyle}" MinWidth="100" Content="开始轮询" Click="PollBus"/>
                     </Grid>
                 </Grid>
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*">
                     <SelectorBar x:Name="BusViews" SelectionChanged="BusViewChanged">
                         <SelectorBarItem x:Name="FieldTab" Text="解析字段" IsSelected="True"/>
                         <SelectorBarItem x:Name="RawTab" Text="原始数据"/>
+                        <SelectorBarItem x:Name="TrendTab" Text="趋势"/>
+                        <SelectorBarItem x:Name="AlarmTab" Text="报警"/>
                     </SelectorBar>
                     <Grid x:Name="FieldView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,4,0,4">
                         <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
@@ -573,6 +576,17 @@
                             </ListView.ItemTemplate>
                         </ListView>
                     </Grid>
+                    <Grid x:Name="TrendView" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" Padding="16,8,16,12" RowSpacing="8">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <ComboBox x:Name="TraceField" Width="168" AutomationProperties.Name="曲线数据源" PlaceholderText="选择数值字段"/>
+                            <TextBlock Grid.Column="1" x:Name="TraceValue" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                        <Grid Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="6" Padding="10">
+                            <Canvas x:Name="TraceCanvas" SizeChanged="TraceSizeChanged"/>
+                        </Grid>
+                        <TextBlock Grid.Row="2" x:Name="TraceRange" Style="{StaticResource Caption}"/>
+                    </Grid>
+                    <ListView x:Name="AlarmView" Grid.Row="1" Visibility="Collapsed" AutomationProperties.Name="报警和恢复记录"/>
                     <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,*" Margin="0,6,0,0">
                         <Grid Margin="18,4,18,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
                             <TextBlock Text="地址" Style="{StaticResource Caption}"/>

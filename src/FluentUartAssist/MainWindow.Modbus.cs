@@ -14,6 +14,7 @@ public sealed partial class MainWindow
         public byte[]? Bytes;
         public string State = "";
         public long Good, Bad;
+        public PollMonitor Monitor = new();
     }
 
     private readonly List<GroupState> _groups = [new(PollGroup.Demo())];
@@ -42,13 +43,14 @@ public sealed partial class MainWindow
             catch (Exception ex) { Notify("读取设备模板失败，已载入示例。" + ex.Message); }
         }
         SelectGroup(0);
+        TraceField.SelectionChanged += (_, _) => DrawTrace();
         _busReady = true;
         RenderBus();
     }
 
     private void SelectGroup(int index)
     {
-        BusGroup.ItemsSource = _groups.Select(g => g.Group.Name).ToArray();
+        BusGroup.ItemsSource = _groups.Select(g => g.Group.Name + (g.Group.Enabled ? "" : " · 已停用")).ToArray();
         BusGroup.SelectedIndex = index;
     }
 
@@ -69,6 +71,7 @@ public sealed partial class MainWindow
         g.Bytes = null;
         g.State = "";
         g.Good = g.Bad = 0;
+        g.Monitor = new();
     }
 
     private void UpdateBus()
@@ -89,11 +92,13 @@ public sealed partial class MainWindow
     private void RenderBus()
     {
         var g = SelectedGroup;
-        BusDescription.Text = g.Group.Description;
+        BusDescription.Text = g.Group.Description + (g.Group.Enabled ? "" : "  ·  已停用");
+        ToolTipService.SetToolTip(BusDescription, BusDescription.Text);
         BusState.Text = g.State.Length > 0 ? g.State : BusSource.SelectedIndex == 0
             ? "模拟设备  ·  不会连接实际设备，配置中可修改起始地址和周期。"
             : "请先连接串口。地址从 0 开始，支持十进制或 0x 前缀。";
         BusBytes.Text = "Payload  " + (g.Bytes == null ? "—" : Packet.FormatHex(g.Bytes));
+        RenderMonitor(g);
         RenderFields(g);
         bool raw = BusViews.SelectedItem == RawTab;
         RawView.Visibility = raw ? Visibility.Visible : Visibility.Collapsed;
@@ -121,10 +126,13 @@ public sealed partial class MainWindow
         return row;
     }
 
-    private async void EditBusGroup(object sender, RoutedEventArgs args)
+    private void EditBusGroup(object sender, RoutedEventArgs args) => ConfigureGroup(false);
+
+    private async void ConfigureGroup(bool add)
     {
         if (_busCancel != null) return;
-        var original = SelectedGroup.Group;
+        var original = add ? new PollGroup { Name = $"设备 {_groups.Count + 1}" } : SelectedGroup.Group;
+        var enabled = new CheckBox { Content = "参与轮询", IsChecked = original.Enabled };
         var name = InputBox("组名", original.Name, 48);
         var function = OptionsBox("功能码", Functions.Take(4).Select(f => $"{f.Code:X2}  {f.Label}").ToArray(), original.Function - 1);
         var unit = InputBox("站号", original.Unit);
@@ -135,8 +143,9 @@ public sealed partial class MainWindow
         var clear = new CheckBox { Content = "移除原有字段（缩小范围或切换位表时可选）" };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Width = 410, Spacing = 10, Children =
-            { name, FormLine(unit, function), FormLine(start, count), FormLine(period, timeout), clear, error } };
-        var dialog = Dialog("读取配置", new ScrollViewer { Content = form }, "保存");
+            { name, FormLine(unit, function), FormLine(start, count), FormLine(period, timeout), enabled, clear, error } };
+        if (original.Fields.Length == 0) clear.Visibility = Visibility.Collapsed;
+        var dialog = Dialog(add ? "新增读取组" : "读取配置", new ScrollViewer { Content = form }, "保存");
         PollGroup? updated = null;
         dialog.PrimaryButtonClick += (_, e) =>
         {
@@ -144,19 +153,21 @@ public sealed partial class MainWindow
             {
                 updated = original with
                 {
-                    Fields = clear.IsChecked == true ? [] : original.Fields,
+                    Enabled = enabled.IsChecked == true, Fields = clear.IsChecked == true ? [] : original.Fields,
                     Name = name.Text.Trim(), Unit = PollGroup.Parse(unit.Text, "站号"), Function = (byte)(function.SelectedIndex + 1),
                     Address = PollGroup.Parse(start.Text, "地址"), Count = PollGroup.Parse(count.Text, "数量"),
                     Period = PollGroup.Parse(period.Text, "周期"), Timeout = PollGroup.Parse(timeout.Text, "超时")
                 };
+                if (_groups.Any(g => (add || g != SelectedGroup) && string.Equals(g.Group.Name, updated.Name, StringComparison.OrdinalIgnoreCase)))
+                    throw new ArgumentException("读取组名称重复。");
                 updated.Validate();
                 updated.Read(BusMode).Build();
             }
             catch (ArgumentException ex) { e.Cancel = true; error.Text = ex.Message; }
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || updated == null || _closed) return;
-        int index = BusGroup.SelectedIndex;
-        _groups[index] = new(updated);
+        int index = add ? _groups.Count : BusGroup.SelectedIndex;
+        if (add) _groups.Add(new(updated)); else _groups[index] = new(updated);
         SaveTemplate();
         if (updated.Fields.Length == 0) BusViews.SelectedItem = RawTab;
         SelectGroup(index);
@@ -172,6 +183,9 @@ public sealed partial class MainWindow
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        Item("新增读取组…", () => ConfigureGroup(true), _busCancel == null && _groups.Count < 32);
+        Item("删除当前组…", RemoveGroup, _busCancel == null && _groups.Count > 1);
+        menu.Items.Add(new MenuFlyoutSeparator());
         Item("导入设备模板…", ImportTemplate, _busCancel == null);
         Item("导出设备模板…", ExportTemplate);
         Item("载入传感器示例…", RestoreDemo, _busCancel == null);
@@ -217,26 +231,42 @@ public sealed partial class MainWindow
     {
         try
         {
-            var g = SelectedGroup;
-            var request = g.Group.Read(BusMode);
-            request.Build();
+            var targets = repeat ? _groups.Where(g => g.Group.Enabled).ToArray() : [SelectedGroup];
+            foreach (var group in targets) group.Group.Read(BusMode).Build();
+            var schedule = new PollSchedule(targets.Select(g => g.Group.Period));
+            var clock = Stopwatch.StartNew();
             do
             {
+                var (index, delay) = schedule.Take(clock.ElapsedMilliseconds);
+                // Yield even when the slowest device keeps the schedule fully occupied.
+                if (delay > 0) await Task.Delay(delay, token);
+                else await Task.Yield();
+                token.ThrowIfCancellationRequested();
+                var g = targets[index];
+                var request = g.Group.Read(BusMode);
                 var watch = Stopwatch.StartNew();
+                string? error = null;
                 try
                 {
                     g.Bytes = await client.ExecuteAsync(request, g.Group.Timeout, token);
                     g.Good++;
                     g.State = $"{DateTime.Now:HH:mm:ss.fff}   ·   {watch.ElapsedMilliseconds} ms   ·   成功 {g.Good}   ·   失败 {g.Bad}";
+                    g.Monitor.Append(DateTime.Now, g.Group.Fields.Select(f => f.Decode(g.Bytes)));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    error = ex.Message;
                     g.Bad++;
-                    g.State = $"失败 {g.Bad}  ·  {ex.Message}  ·  { (g.Bytes == null ? "无有效数据" : "保留上次数据") }";
+                    g.State = $"失败 {g.Bad}  ·  {error}  ·  {(g.Bytes == null ? "无有效数据" : "保留上次数据")}";
                 }
-                if (g == SelectedGroup && BusLayout.Visibility == Visibility.Visible) RenderBus();
+                try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error); }
+                catch (Exception ex) { Notify(ex.Message); await CloseCsv(); }
+                if (BusLayout.Visibility == Visibility.Visible)
+                {
+                    if (g == SelectedGroup) RenderBus();
+                    else RefreshAlarms();
+                }
                 if (!repeat || client.IsBroken) break;
-                await Task.Delay((int)Math.Max(1, g.Group.Period - watch.ElapsedMilliseconds), token);
             } while (!token.IsCancellationRequested);
         }
         catch (OperationCanceledException) { }

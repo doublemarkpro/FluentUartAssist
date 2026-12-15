@@ -44,6 +44,8 @@ public sealed partial class MainWindow
     private void SetFields(GroupState g, PayloadField[] fields)
     {
         g.Group = g.Group with { Fields = fields };
+        g.Monitor = new();
+        if (g.Bytes != null) g.Monitor.Append(DateTime.Now, fields.Select(f => f.Decode(g.Bytes)));
         SaveTemplate();
         RenderBus();
     }
