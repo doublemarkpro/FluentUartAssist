@@ -22,6 +22,7 @@ public sealed partial class MainWindow
         {
             _tcp.Dispose();
             _tcp = null;
+            _linkedSlave = false;
             UpdateBus();
             foreach (var g in _groups) g.State = "TCP 已断开，显示上次读取结果。";
             RenderBus();
@@ -87,6 +88,7 @@ public sealed partial class MainWindow
         };
     private void UpdateTotals()
     {
+        if (SlaveSelected) { ShowSlaveTotals(); return; }
         BusTotals.Text = $"{BusEndpoint}    ·    {_groups.Count} 组    ·    请求 {_requests}    ·    失败 {_errors}    ·    超时 {_timeouts}";
     }
 

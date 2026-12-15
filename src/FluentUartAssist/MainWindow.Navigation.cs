@@ -52,14 +52,15 @@ public sealed partial class MainWindow
         bool terminal = TerminalLayout.Visibility == Visibility.Visible;
         bool focused = terminal && FocusLog.IsChecked == true;
         WorkspaceHeader.Visibility = focused ? Visibility.Collapsed : Visibility.Visible;
-        WorkspaceHeader.Height = terminal ? 52 : 70;
+        WorkspaceHeader.Height = terminal || BusLayout.Visibility == Visibility.Visible ? 52 : 70;
         TerminalLayout.Margin = new Thickness(0, focused ? 6 : 0, 0, 0);
         FocusIcon.Glyph = focused ? "\uE73F" : "\uE740";
         bool bus = BusLayout.Visibility == Visibility.Visible;
+        if (bus && SlaveSelected) SlaveLink.Content = Root.ActualWidth < 730 ? "联调…" : "主站联调…";
         SerialFooter.Visibility = bus ? Visibility.Collapsed : Visibility.Visible;
         BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
-        TcpBar.Visibility = bus && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-        bool config = (bus && BusSource.SelectedIndex is 0 or 3)
+        TcpBar.Visibility = bus && !SlaveSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+        bool config = (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
             || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;

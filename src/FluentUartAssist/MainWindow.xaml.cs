@@ -108,6 +108,7 @@ public sealed partial class MainWindow : Window
         InitializeLibrary();
         BuildRail();
         InitializeBus();
+        InitializeSlave();
         RefreshPorts(this, null);
         UpdateConnection();
         ValidateDraft();
@@ -137,6 +138,7 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        await StopSlave();
         EndReorder(false);
         _vm.Log.DataAvailable -= QueueLogRefresh;
         _logTimer?.Stop();
@@ -306,6 +308,7 @@ public sealed partial class MainWindow : Window
         _busy = true;
         _job?.Cancel();
         if (_busSerial) await StopBus();
+        if (_slaveSerial) await StopSlave();
         _elapsed.Stop();
         UpdateConnection();
         await StopAnswer();
@@ -389,6 +392,7 @@ public sealed partial class MainWindow : Window
         if (_sessionRows.Count > 0 && Environment.TickCount64 >= _refreshSessionsAt) RefreshSessionRows();
         if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
         if (!_busy) CheckAutomation();
+        SlaveTick();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         FlushTerminal();
         CheckLogPosition();

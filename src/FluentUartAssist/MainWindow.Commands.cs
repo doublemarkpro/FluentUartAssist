@@ -375,7 +375,7 @@ public sealed partial class MainWindow
         if (ShowingHistory) RenderLibrary();
     }
 
-    private bool CanSend => !_busSerial && !_busy && !_sending && _job == null && _session != null && !_closed && !_exiting;
+    private bool CanSend => !_slaveSerial && !_busSerial && !_busy && !_sending && _job == null && _session != null && !_closed && !_exiting;
 
     private void UpdateSend()
     {

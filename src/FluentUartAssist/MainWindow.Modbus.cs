@@ -101,8 +101,9 @@ public sealed partial class MainWindow
         BusRead.Content = _schedule == null ? "读取一次" : "优先读取";
         GroupPause.Visibility = _schedule == null ? Visibility.Collapsed : Visibility.Visible;
         BusPoll.Content = busy ? "停止" : "开始轮询";
-        BusDot.Visibility = busy || _csv != null ? Visibility.Visible : Visibility.Collapsed;
+        BusDot.Visibility = busy || _slave != null || _csv != null ? Visibility.Visible : Visibility.Collapsed;
         BusActivity.Text = (busy ? "任务进行中" : "就绪") + (_csv != null ? "   ·   CSV 记录中" : "");
+        UpdateSlaveControls();
         UpdateTotals();
     }
 
@@ -317,7 +318,7 @@ public sealed partial class MainWindow
 
     private void StartBus(bool repeat, ModbusRequest? write = null)
     {
-        if (_closed || _exiting || _busCancel != null) return;
+        if (_closed || _exiting || _busCancel != null || !_slaveDrain.IsCompleted && _linkedSlave) return;
         ModbusClient client = _demoBus;
         if (BusMode == ModbusMode.Tcp)
         {
@@ -394,7 +395,7 @@ public sealed partial class MainWindow
                 LogFrame(g, request, client, g.Elapsed, failure);
                 try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error, BusEndpoint); }
                 catch (Exception ex) { Notify(ex.Message); await CloseCsv(); }
-                if (BusLayout.Visibility == Visibility.Visible)
+                if (BusLayout.Visibility == Visibility.Visible && !SlaveSelected)
                 {
                     if (g == SelectedGroup) RenderBus();
                     else { RefreshAlarms(); UpdateTotals(); RenderFrames(); RenderBoard(g); }
@@ -416,7 +417,8 @@ public sealed partial class MainWindow
             {
                 _tcp.Dispose();
                 _tcp = null;
-                if (!_exiting && !_closed) Notify("TCP 已断开，请检查连接后手动重连。", InfoBarSeverity.Warning);
+                _linkedSlave = false;
+                if (!_exiting && !_closed && _slaveDrain.IsCompleted) Notify("TCP 已断开，请检查连接后手动重连。", InfoBarSeverity.Warning);
             }
             _busTime.Stop();
             _schedule = null;

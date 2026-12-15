@@ -556,7 +556,16 @@
                 </Grid>
             </Grid>
             </Grid>
-            <Grid x:Name="BusLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+            <Grid x:Name="BusLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <SelectorBar x:Name="BusRole" Margin="-8,0,0,0">
+                        <SelectorBarItem x:Name="MasterRole" Text="主站轮询" IsSelected="True"/>
+                        <SelectorBarItem x:Name="SlaveRole" Text="从站模拟"/>
+                    </SelectorBar>
+                    <TextBlock x:Name="SlaveInfo" Grid.Column="1" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="2" x:Name="StopListener" Visibility="Collapsed" Click="ToggleSlave" Content="停止从站"/>
+                </Grid>
+                <Grid x:Name="MasterPane" Grid.Row="1" RowDefinitions="Auto,*,Auto" RowSpacing="10">
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="12,10" RowSpacing="8">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
                         <ComboBox x:Name="BusSource" Width="128" AutomationProperties.Name="Modbus 通信方式"/>
@@ -726,6 +735,89 @@
                     <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                         <TextBlock x:Name="BusBytes" FontFamily="Consolas" FontSize="13" Text="Payload  —" IsTextSelectionEnabled="True"/>
                     </ScrollViewer>
+                </Grid>
+                </Grid>
+                <Grid x:Name="SlavePane" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="10">
+                    <Grid Style="{StaticResource Panel}" Padding="12,10" RowDefinitions="Auto,Auto" RowSpacing="8">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                            <ComboBox x:Name="SlaveProtocol" Width="120" AutomationProperties.Name="从站协议"/>
+                            <Grid Grid.Column="1">
+                                <Grid x:Name="SlaveTcp" ColumnDefinitions="*,Auto" ColumnSpacing="6" MaxWidth="335" HorizontalAlignment="Left">
+                                    <TextBox x:Name="BindAddress" Text="127.0.0.1" MinWidth="114" MaxLength="48" PlaceholderText="本机 IP" AutomationProperties.Name="监听 IP" ToolTipService.ToolTip="默认只允许本机。指定网卡 IPv4 可供其他设备联调"/>
+                                    <TextBox x:Name="BindPort" Grid.Column="1" Text="1502" Width="70" MaxLength="5" PlaceholderText="端口" AutomationProperties.Name="监听端口"/>
+                                </Grid>
+                                <TextBlock x:Name="SlaveSerialHint" Style="{StaticResource Caption}" Text="使用上方已连接的串口" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                            <Button Grid.Column="2" x:Name="SlaveLink" Content="主站联调…" Click="LinkMaster" ToolTipService.ToolTip="用本窗口主站连接正在监听的 TCP 从站"/>
+                            <Button Grid.Column="3" x:Name="SlaveStart" Style="{StaticResource AccentButtonStyle}" Content="开始监听" Click="ToggleSlave"/>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="7">
+                            <ComboBox x:Name="SlaveUnits" HorizontalAlignment="Stretch" AutomationProperties.Name="模拟站号"/>
+                            <CheckBox Grid.Column="1" x:Name="SlaveOnline" Content="在线" MinWidth="0" Click="ToggleUnit"/>
+                            <Button Grid.Column="2" x:Name="UnitEdit" Content="配置站点…" Click="EditStation"/>
+                            <Button Grid.Column="3" x:Name="UnitNew" Content="＋ 新增站" Click="NewStation"/>
+                            <Button Grid.Column="4" x:Name="UnitRemove" AutomationProperties.Name="删除站点" Click="RemoveStation" ToolTipService.ToolTip="删除当前站点"><FontIcon Glyph="&#xE74D;" FontSize="15"/></Button>
+                            <Button Grid.Column="5" Click="StationMenu" AutomationProperties.Name="从站模板" ToolTipService.ToolTip="导入、导出和恢复示例"><FontIcon Glyph="&#xE712;" FontSize="16"/></Button>
+                        </Grid>
+                    </Grid>
+                    <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*">
+                        <SelectorBar x:Name="SlaveTabs">
+                            <SelectorBarItem Text="线圈"/>
+                            <SelectorBarItem Text="离散输入"/>
+                            <SelectorBarItem Text="保持寄存器" IsSelected="True"/>
+                            <SelectorBarItem Text="输入寄存器"/>
+                            <SelectorBarItem Text="通信记录"/>
+                        </SelectorBar>
+                        <Grid x:Name="SlaveData" Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*" Margin="0,4,0,6">
+                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" Margin="14,0,12,6">
+                                <TextBlock x:Name="AreaTitle" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                <Button Grid.Column="1" x:Name="PrevArea" Click="StepPage" ToolTipService.ToolTip="上一页" AutomationProperties.Name="上一页"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
+                                <TextBox Grid.Column="2" x:Name="AreaJump" Width="86" MaxLength="6" AutomationProperties.Name="零基地址" PlaceholderText="零基地址" KeyDown="JumpKey"/>
+                                <Button Grid.Column="3" Click="JumpArea" Content="定位"/>
+                                <Button Grid.Column="4" x:Name="NextArea" Click="StepPage" ToolTipService.ToolTip="下一页" AutomationProperties.Name="下一页"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
+                                <Button Grid.Column="5" Content="修改数值…" Click="EditCells"/>
+                            </Grid>
+                            <TextBlock Grid.Row="1" x:Name="AreaHint" Margin="15,0,12,8" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <Grid Grid.Row="2" Margin="18,3,20,6" ColumnDefinitions="1.15*,1.1*,*,*,*,1.9*">
+                                <TextBlock Text="地址" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="1" Text="PLC" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="2" Text="HEX" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="3" Text="无符号" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="4" Text="有符号" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="5" Text="二进制" Style="{StaticResource Caption}"/>
+                            </Grid>
+                            <ListView x:Name="SlaveRows" Grid.Row="3" DoubleTapped="CellsTapped" AutomationProperties.Name="从站数据表">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="core:RegisterRow">
+                                        <Grid ColumnDefinitions="1.15*,1.1*,*,*,*,1.9*" Height="32">
+                                            <TextBlock Text="{x:Bind Address}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Offset}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Hex}" VerticalAlignment="Center" FontFamily="Consolas"/>
+                                            <TextBlock Grid.Column="3" Text="{x:Bind Value}" VerticalAlignment="Center" Foreground="{ThemeResource Receive}" FontWeight="SemiBold"/>
+                                            <TextBlock Grid.Column="4" Text="{x:Bind Signed}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="5" Text="{x:Bind Binary}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Grid>
+                        <Grid x:Name="SlaveHistory" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" Padding="12,4,12,12" RowSpacing="8">
+                            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                                <TextBlock Text="最近 200 次通信 · 选中冻结" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+                                <ToggleButton x:Name="FreezeSlave" Grid.Column="1" Click="RefreshSlaveLog" Content="冻结"/>
+                                <Button Grid.Column="2" Click="CopySlaveLog" Content="复制详情"/>
+                                <Button Grid.Column="3" Click="ClearSlaveLog" Content="清空"/>
+                            </Grid>
+                            <ListView x:Name="SlaveFrames" Grid.Row="1" SelectionChanged="SelectSlaveFrame" AutomationProperties.Name="从站请求与响应">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis" FontSize="13"/></DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <ScrollViewer Grid.Row="2" MaxHeight="140">
+                                <TextBlock x:Name="SlaveFrameText" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
                 </Grid>
             </Grid>
             <ScrollViewer x:Name="SettingsLayout" Grid.Row="2" Visibility="Collapsed">
