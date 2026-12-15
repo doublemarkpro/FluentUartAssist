@@ -18,6 +18,9 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
     // Subscribers enqueue only. No file I/O, parsing or UI work on the serial thread.
     internal event Action<TrafficEntry>? Appended;
 
+    // A display wake-up does not need to hold the capture lock.
+    public event Action? DataAvailable;
+
     public void BeginSession() { lock (_gate) _session++; }
     public void ResetCounters() { lock (_gate) _rx = _tx = 0; }
     public long Clear()
@@ -55,6 +58,7 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
             _bytes += data.Length;
             Appended?.Invoke(_ring[slot]!);
         }
+        DataAvailable?.Invoke();
     }
 
     public LogSlice Read(long after = 0, int limit = int.MaxValue)

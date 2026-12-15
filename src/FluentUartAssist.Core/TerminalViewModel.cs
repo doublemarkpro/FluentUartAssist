@@ -23,7 +23,8 @@ public sealed class TerminalViewModel
     public string Describe(LogState state, bool holding)
     {
         string prefix = Paused ? "已暂停" : holding ? "选区保持中" : "";
-        if (prefix.Length > 0) prefix += $" · 新增 {state.LastId - _cursor:N0} 条   ";
+        if (Paused) prefix += $" · 新增 {state.LastId - _cursor:N0} 条";
+        if (prefix.Length > 0) prefix += "   ";
         string count = state.Count > _visible.Count && !holding && !Paused
             ? $"最近 {_visible.Count:N0} 条 · 缓冲 {state.Count:N0} 条" : $"{state.Count:N0} 条记录";
         return prefix + count + (state.Evicted == 0 ? "" : $" · 已覆盖 {state.Evicted:N0} 条");
@@ -78,8 +79,50 @@ public sealed class TerminalViewModel
         return new(removed, added.ToArray());
     }
 
+    // RichEdit reflows the whole document when a paragraph is added. Keep a smaller live
+    // tail in the control. The full searchable/copyable text and the byte ring stay independent.
+    public int ScreenOffset { get; private set; }
+    public int ScreenLength => Length - ScreenOffset;
+    private int _layoutCost;
+    private static int Cost(LogFragment row) => row.Text.Length + 32 * row.Text.AsSpan().Count('\r');
+
+    public LogChange Project(LogChange change, bool follow, bool reset = false)
+    {
+        const int high = 32768, low = 16384;
+        if (reset) _layoutCost = ScreenOffset = 0;
+        int removed = Math.Max(0, change.Removed - ScreenOffset);
+        ScreenOffset = Math.Max(0, ScreenOffset - change.Removed);
+        _layoutCost = Math.Max(0, _layoutCost - removed) + change.Added.Sum(Cost);
+        if (!follow || _layoutCost <= high) return new(removed, change.Added);
+
+        int chars = 0, cost = 0, count = 0;
+        foreach (var row in _visible.Reverse())
+        {
+            chars += row.Fragment.Text.Length;
+            cost += Cost(row.Fragment);
+            count++;
+            if (cost >= low) break;
+        }
+        _layoutCost = cost;
+        int cut = Math.Max(0, ScreenLength - chars);
+        ScreenOffset += cut;
+        if (count >= change.Added.Length) return new(removed + cut, change.Added);
+        var tail = change.Added[^count..];
+        return new(removed + cut - change.Added[..^count].Sum(f => f.Text.Length), tail);
+    }
+
+    public LogChange ExpandScreen()
+    {
+        int before = ScreenLength;
+        ScreenOffset = 0;
+        LogFragment[] all = _visible.Select(row => row.Fragment).ToArray();
+        _layoutCost = all.Sum(Cost);
+        return new(before, all);
+    }
+
     public void Clear()
     {
+        ScreenOffset = _layoutCost = 0;
         _cursor = Log.Clear();
         Apply([], true);
     }

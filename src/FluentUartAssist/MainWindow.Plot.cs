@@ -33,6 +33,8 @@ public sealed partial class MainWindow
         TerminalLayout.Visibility = Visibility.Visible;
         SyncRail();
         PlotLayout.Visibility = Visibility.Collapsed;
+        _scrolling = false;
+        FlushTerminal();
         ScrollToLatest();
     }
 

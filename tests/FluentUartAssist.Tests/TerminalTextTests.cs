@@ -12,7 +12,7 @@ public class TerminalTextTests
     [Fact]
     public void CrlfAcrossReadsIsOneParagraphAndEmptyLinesSurvive()
     {
-        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(), null);
+        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Grouped: false), null);
         var result = text.Append(Entry(1, "第一行\r")).Text + text.Append(Entry(2, "\n")).Text
             + text.Append(Entry(3, "second\n\nthird\rend\tA\0")).Text;
         Assert.Equal("↙ RX   第一行\r↙ RX   second\r\rthird\rend\tA\\x00", result);
@@ -22,7 +22,7 @@ public class TerminalTextTests
     [Fact]
     public void TransmitDoesNotBreakAReceiveDelimiterAndDelayedLfDoesNotAddABlankLine()
     {
-        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(), null);
+        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Grouped: false), null);
         Assert.Equal("↙ RX   a\r", text.Append(Entry(1, "a\r")).Text);
         Assert.Equal("↗ TX   b\r", text.Append(Entry(2, "b\r\n", Direction.TX)).Text);
         Assert.Equal("↙ RX   c", text.Append(Entry(3, "\nc")).Text);
@@ -61,7 +61,7 @@ public class TerminalTextTests
     [Fact]
     public void SelectionOffsetsUseDocumentUnitsAndSearchHonorsCase()
     {
-        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(), null);
+        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(Grouped: false), null);
         var first = fmt.Append(Entry(1, "Test 中文😀"));
         var next = fmt.Append(Entry(2, "test", Direction.TX));
         Assert.Equal("Test 中文😀", first.Text[first.BodyStart..]);

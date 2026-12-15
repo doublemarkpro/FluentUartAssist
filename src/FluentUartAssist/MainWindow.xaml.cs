@@ -60,6 +60,7 @@ public sealed partial class MainWindow : Window
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
         LoadLayout(saved);
         _style = saved.Terminal;
+        LogLayout.SelectedIndex = _style.Grouped ? 0 : 1;
         ApplyFont();
         Records.Document.UndoLimit = 0;
         Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(TerminalShortcuts), true);
@@ -100,21 +101,7 @@ public sealed partial class MainWindow : Window
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
         Root.SizeChanged += (_, _) => UpdateHeader();
-        // A user scrolling up can review older data without being pulled to the bottom.
-        Records.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
-        {
-            if (e.GetCurrentPoint(Records).Properties.MouseWheelDelta > 0) Follow.IsChecked = false;
-        }), true);
-        Records.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _scrolling = true), true);
-        Records.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
-        Records.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
-        Records.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
-        _logScroll = FindScroll(Records);
-        if (_logScroll is { } scroll)
-            scroll.ViewChanging += (_, e) =>
-            {
-                if (_scrolling && e.NextView.VerticalOffset < scroll.VerticalOffset - 2) Follow.IsChecked = false;
-            };
+        InitializeTerminal();
         InitializeLibrary();
         BuildRail();
         InitializeBus();
@@ -147,6 +134,8 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        _vm.Log.DataAvailable -= QueueLogRefresh;
+        _logTimer?.Stop();
         _tcp?.Dispose();
         _updateTask?.Cancel();
         _job?.Cancel();
@@ -395,15 +384,7 @@ public sealed partial class MainWindow : Window
         if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
         if (!_busy) CheckAutomation();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
-        // Minimized windows still acquire, log, respond and count. Catch up from the ring on restore.
-        if (!_scrolling && !HoldingSelection &&
-            AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized } &&
-            _vm.Refresh() is { } change)
-        {
-            RenderLog(change);
-            ScrollToLatest();
-            RenderStatus();
-        }
+        FlushTerminal();
         var elapsed = _elapsed.Elapsed;
         string time = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
         if (Duration.Text != time) Duration.Text = time;
@@ -415,6 +396,7 @@ public sealed partial class MainWindow : Window
         var state = _vm.Log.State;
         _lastState = state;
         RecordCount.Text = _vm.Describe(state, HoldingSelection);
+        UpdateFollowState();
         Empty.Visibility = _vm.HasRecords ? Visibility.Collapsed : Visibility.Visible;
         FilteredEmpty.Visibility = _vm.HasRecords && _vm.Length == 0 && LogDirection.SelectedIndex > 0
             ? Visibility.Visible : Visibility.Collapsed;
@@ -426,21 +408,6 @@ public sealed partial class MainWindow : Window
         Clear.IsEnabled = state.Count > 0;
     }
 
-    private void ScrollToLatest()
-    {
-        if (_scrollPending || _vm.Length == 0 || Follow.IsChecked != true || HoldingSelection) return;
-        // Wait for the new paragraphs to be measured, combining pending scrolls within a UI frame.
-        _scrollPending = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            _scrollPending = false;
-            if (_closed || _vm.Length == 0 || _scrolling || HoldingSelection ||
-                Follow.IsChecked != true || TerminalLayout.Visibility != Visibility.Visible) return;
-            if (_logScroll is { } scroll) scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
-            else Records.Document.GetRange(_vm.Length, _vm.Length).ScrollIntoView(Microsoft.UI.Text.PointOptions.None);
-        });
-    }
-
-    private void FollowChanged(object sender, RoutedEventArgs args) => ScrollToLatest();
     private void TimestampChanged(object sender, RoutedEventArgs args) => Reformat();
     private void ViewChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args) { if (_ready) Reformat(); }
 
@@ -460,8 +427,9 @@ public sealed partial class MainWindow : Window
         bool hex = ViewFormat.SelectedItem == ViewHex;
         ReceiveCharset.IsEnabled = !hex;
         Direction? filter = LogDirection.SelectedIndex switch { 1 => Direction.RX, 2 => Direction.TX, _ => null };
-        Timestamp.IsEnabled = _style.Labels;
-        RenderLog(_vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true, RxEncoding, _style, filter), true);
+        Timestamp.IsEnabled = LogLayout.IsEnabled = _style.Labels;
+        var reformatted = _vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true, RxEncoding, _style, filter);
+        RenderLog(_vm.Project(reformatted, Following && SearchBar.Visibility != Visibility.Visible, reset: true), true);
         ScrollToLatest();
         if (_ready) RenderStatus();
     }
@@ -469,6 +437,7 @@ public sealed partial class MainWindow : Window
     private void TogglePause(object sender, RoutedEventArgs args)
     {
         _vm.Paused = !_vm.Paused;
+        if (_vm.Paused && !HoldingSelection) ExpandLogHistory();
         PauseLabel.Text = _vm.Paused ? "继续" : "暂停";
         PauseGlyph.Glyph = _vm.Paused ? "\uE768" : "\uE769";
         Tick();
@@ -478,6 +447,8 @@ public sealed partial class MainWindow : Window
     private void ClearLog(object sender, RoutedEventArgs args)
     {
         _vm.Clear();
+        _reviewing = false;
+        _unseen = 0;
         Reformat();
         if (!IsDemo) _sampler = null;
     }

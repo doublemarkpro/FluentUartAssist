@@ -302,7 +302,8 @@ public sealed partial class MainWindow
         SaveCommand.IsEnabled = _packet.Bytes.Length > 0;
         SendLabel.Text = _job != null ? "停止" + _jobName : Repeat.IsChecked == true ? "开始定时" : "发送";
         Repeat.IsEnabled = _answer == null && _job == null;
-        CheckMode.IsEnabled = Draft.IsEnabled = SendFormat.IsEnabled = Ending.IsEnabled = _job == null;
+        CheckMode.IsEnabled = SendFormat.IsEnabled = Ending.IsEnabled = _job == null;
+        Draft.IsReadOnly = _job != null;
         SendCharset.IsEnabled = Escapes.IsEnabled = _job == null && _draftMode == 0;
         RepeatInterval.IsEnabled = _job == null && Repeat.IsChecked == true;
         foreach (var button in _quickSend) button.IsEnabled = CanSend;

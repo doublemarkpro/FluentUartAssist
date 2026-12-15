@@ -210,7 +210,7 @@ public sealed class SerialSession : IAsyncDisposable
                 }
                 int received = device.ReadAvailable(buffer);
                 if (received > 0) _log.Append(Direction.RX, buffer.AsSpan(0, received));
-                else _wake.WaitOne(12);
+                else _wake.WaitOne(4);
             }
         }
         catch (Exception ex)

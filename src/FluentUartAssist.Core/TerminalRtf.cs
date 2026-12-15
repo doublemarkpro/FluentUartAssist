@@ -59,6 +59,8 @@ public static class TerminalRtf
         {
             if (part.Text.Length == 0) continue;
             Encode(part.Text.AsSpan(0, part.TimeStart));
+            bool grouped = style.Grouped && style.Labels;
+            if (grouped && part.BodyStart > part.LabelStart) rtf.Append(@"\pard\sb90 ");
             if (part.LabelStart > part.TimeStart)
             {
                 rtf.Append(@"\cf2 ");
@@ -67,8 +69,14 @@ public static class TerminalRtf
             if (part.BodyStart > part.LabelStart)
             {
                 rtf.Append(part.Direction == Direction.RX ? @"\cf3 " : @"\cf4 ");
+                if (grouped) rtf.Append(@"\b ");
                 Encode(part.Text.AsSpan(part.LabelStart, part.BodyStart - part.LabelStart));
-                rtf.Append(@"\cf1 ");
+                rtf.Append(grouped ? @"\b0 " : @"\cf1 ");
+            }
+            if (grouped)
+            {
+                rtf.Append(@"\pard\li180 ");
+                rtf.Append(part.Direction == Direction.RX ? @"\cf3 " : @"\cf4 ");
             }
             Encode(part.Text.AsSpan(part.BodyStart), true);
         }

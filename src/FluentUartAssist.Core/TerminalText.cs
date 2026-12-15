@@ -3,7 +3,7 @@ using System.Text;
 namespace FluentUartAssist.Core;
 
 public sealed record TerminalStyle(string Latin = "Consolas", string Chinese = "Microsoft YaHei UI",
-    int Size = 14, bool Escaped = false, bool Labels = true)
+    int Size = 14, bool Escaped = false, bool Labels = true, bool Grouped = true)
 {
     public TerminalStyle Validated()
     {
@@ -33,6 +33,7 @@ public sealed class TerminalText(WireFormat format, Charset charset, bool timest
     private bool _lineStart = true;
     private int? _pendingRxCr;
     private TrafficEntry? _previous;
+    private DateTime _headingTime;
 
     public LogFragment Append(TrafficEntry entry)
     {
@@ -58,10 +59,20 @@ public sealed class TerminalText(WireFormat format, Charset charset, bool timest
         var output = new StringBuilder(data.Length + 24);
         if (!_lineStart && (!flow || !continuous)) output.Append('\r');
         int time = output.Length;
-        bool prefix = style.Labels && (_lineStart || output.Length > 0);
+        // One heading per burst, even when CRLF-delimited replies span many device reads.
+        bool grouped = style.Labels && style.Grouped;
+        bool sameGroup = grouped && flow && continuous &&
+            (entry.Time - _previous!.Time).TotalMilliseconds < 250 &&
+            (entry.Time - _headingTime).TotalSeconds < 1;
+        bool prefix = style.Labels && (_lineStart || output.Length > 0) && !sameGroup;
         if (prefix && timestamp) output.Append(entry.Time.ToString("HH:mm:ss.fff")).Append("   ");
         int label = output.Length;
-        if (prefix) output.Append(entry.Direction == Direction.RX ? "↙ RX   " : "↗ TX   ");
+        if (prefix)
+        {
+            _headingTime = entry.Time;
+            output.Append(entry.Direction == Direction.RX ? "↙ RX" : "↗ TX");
+            output.Append(grouped ? "\r" : "   ");
+        }
         int body = output.Length;
         output.Append(data);
         _lineStart = data.EndsWith('\r');

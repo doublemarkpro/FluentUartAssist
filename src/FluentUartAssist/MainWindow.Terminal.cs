@@ -54,6 +54,7 @@ public sealed partial class MainWindow
         bool selected = Records.Document.Selection.Length > 0;
         if (selected == _selectedText) return;
         _selectedText = selected;
+        if (!selected) ScrollToLatest();
         RenderStatus();
     }
 
@@ -61,6 +62,8 @@ public sealed partial class MainWindow
     {
         if (!reset && change.Removed == 0 && !change.Added.Any(f => f.Text.Length > 0)) return;
         var doc = Records.Document;
+        int start = doc.Selection.StartPosition, end = doc.Selection.EndPosition;
+        bool preserve = !reset && end > start;
         _rendering = true;
         // WinUI enforces read-only for programmatic edits too. Render synchronously on the UI thread.
         Records.IsReadOnly = false;
@@ -86,18 +89,27 @@ public sealed partial class MainWindow
                 uint muted = Root.ActualTheme == ElementTheme.Dark ? 0xAEB1B9U : 0x656A75U;
                 string rtf = TerminalRtf.Build(change.Added, _style, Rgb(Records.Foreground), muted,
                     Rgb(RxMark.Foreground), Rgb(TxMark.Foreground));
-                int offset = _vm.Length - added;
+                int offset = _vm.ScreenLength - added;
                 doc.GetRange(offset, offset).SetText(TextSetOptions.FormatRtf, rtf);
             }
             if (reset) doc.Selection.SetRange(0, 0);
+            else if (preserve)
+            {
+                // Do not extend a selection ending at the previous tail into newly arrived bytes.
+                int first = Math.Max(0, start - change.Removed);
+                int last = Math.Max(0, end - change.Removed);
+                if (doc.Selection.StartPosition != first || doc.Selection.EndPosition != last)
+                    doc.Selection.SetRange(first, last);
+            }
         }
         finally
         {
             doc.ApplyDisplayUpdates();
             Records.IsReadOnly = true;
+            _selectedText = doc.Selection.Length > 0;
             _rendering = false;
         }
-        if (_ready && SearchBar.Visibility == Visibility.Visible) Search();
+        if (_ready && SearchBar.Visibility == Visibility.Visible) Search(keepPosition: !reset);
     }
 
     private static bool IsDown(VirtualKey key) =>
@@ -105,8 +117,20 @@ public sealed partial class MainWindow
 
     private void LogKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Escape) Records.Document.Selection.SetRange(_vm.Length, _vm.Length);
-        else if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.A) Records.Document.Selection.SetRange(0, _vm.Length);
+        if (args.Key == VirtualKey.End && IsDown(VirtualKey.Control)) JumpToLatest(sender, args);
+        else if (args.Key == VirtualKey.Escape) Records.Document.Selection.SetRange(_vm.ScreenLength, _vm.ScreenLength);
+        else if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.A)
+        {
+            ExpandLogHistory();
+            Records.Document.Selection.SetRange(0, _vm.Length);
+        }
+        else if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.Home)
+        {
+            ReviewHistory();
+            ExpandLogHistory();
+            Records.Document.Selection.SetRange(0, 0);
+            Records.Document.Selection.ScrollIntoView(PointOptions.Start);
+        }
         else if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.C) CopyLog(sender, args);
         else return;
         args.Handled = true;
@@ -134,8 +158,9 @@ public sealed partial class MainWindow
 
     private void OpenSearch(object sender, RoutedEventArgs args)
     {
-        SearchBar.Visibility = Visibility.Visible;
         string selected = Records.Document.Selection.Text;
+        ExpandLogHistory();
+        SearchBar.Visibility = Visibility.Visible;
         if (!string.IsNullOrEmpty(selected) && selected.Length <= 100 && !selected.Contains('\r')) Query.Text = selected;
         Query.Focus(FocusState.Programmatic);
         Query.SelectAll();
@@ -146,7 +171,7 @@ public sealed partial class MainWindow
     {
         SearchBar.Visibility = Visibility.Collapsed;
         _hits.Clear();
-        Records.Document.Selection.SetRange(_vm.Length, _vm.Length);
+        Records.Document.Selection.SetRange(_vm.ScreenLength, _vm.ScreenLength);
         Records.Focus(FocusState.Programmatic);
         ScrollToLatest();
     }
@@ -163,15 +188,23 @@ public sealed partial class MainWindow
         MoveMatch(IsDown(VirtualKey.Shift) ? -1 : 1);
     }
 
-    private void Search()
+    private void Search(bool keepPosition = false)
     {
         _hits = Query.Text.Length > 0 ? TerminalText.Matches(_vm.Text, Query.Text, CaseMatch.IsChecked == true) : [];
+        if (keepPosition)
+        {
+            _hit = _selectedText ? _hits.BinarySearch(Records.Document.Selection.StartPosition) : -1;
+            if (_hit < 0) _hit = -1;
+            HitCount.Text = Query.Text.Length == 0 ? "" : _hits.Count == 0 ? "无匹配" :
+                _hit < 0 ? $"{_hits.Count} 处" : $"{_hit + 1} / {_hits.Count}";
+            return;
+        }
         _hit = -1;
         if (_hits.Count > 0) MoveMatch(1);
         else
         {
             HitCount.Text = Query.Text.Length > 0 ? "无匹配" : "";
-            if (_selectedText) Records.Document.Selection.SetRange(_vm.Length, _vm.Length);
+            if (_selectedText) Records.Document.Selection.SetRange(_vm.ScreenLength, _vm.ScreenLength);
         }
     }
 
@@ -233,7 +266,7 @@ public sealed partial class MainWindow
         PreviewStyle();
         if (await Dialog("字体与显示", panel, "应用").ShowAsync() != ContentDialogResult.Primary) return;
         _style = new TerminalStyle(latin.SelectedItem as string ?? _style.Latin, chinese.SelectedItem as string ?? _style.Chinese,
-            double.IsFinite(size.Value) ? (int)Math.Round(size.Value) : 14, raw.IsChecked == true, labels.IsChecked == true).Validated();
+            double.IsFinite(size.Value) ? (int)Math.Round(size.Value) : 14, raw.IsChecked == true, labels.IsChecked == true, LogLayout.SelectedIndex == 0).Validated();
         ApplyFont();
         Reformat();
         SavePreferences();
