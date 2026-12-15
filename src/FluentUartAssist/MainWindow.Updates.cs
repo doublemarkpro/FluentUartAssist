@@ -48,6 +48,8 @@ public sealed partial class MainWindow
         NavUpdate.IsChecked = false;
         SettingsLayout.Visibility = Visibility.Collapsed;
         NavSettings.IsChecked = false;
+        BusLayout.Visibility = Visibility.Collapsed;
+        NavBus.IsChecked = false;
     }
 
     private void ShowLastCheck() => LastCheck.Text = _checks.LastAttempt is { } when

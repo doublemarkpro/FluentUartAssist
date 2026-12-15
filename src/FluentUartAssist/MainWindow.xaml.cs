@@ -117,6 +117,7 @@ public sealed partial class MainWindow : Window
             };
         InitializeLibrary();
         BuildRail();
+        InitializeBus();
         RefreshPorts(this, null);
         UpdateConnection();
         ValidateDraft();
@@ -164,8 +165,8 @@ public sealed partial class MainWindow : Window
         var prefs = new Preferences
         {
             SessionName = _sessionName,
-            ToolWidth = _toolWidth, ToolOrder = _order.Select(p => p.ToString()).ToArray(),
-            HiddenTools = _hidden.Select(p => p.ToString()).ToArray(),
+            ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),
+            HiddenTools = string.Join(",", _hidden),
             Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },
             Terminal = _style,
             Receive = RxEncoding, Send = TxEncoding, Timestamp = Timestamp.IsChecked == true,
@@ -305,6 +306,7 @@ public sealed partial class MainWindow : Window
         if (_busy || _session is not { } old) return;
         _busy = true;
         _job?.Cancel();
+        if (_busSerial) await StopBus();
         _elapsed.Stop();
         UpdateConnection();
         await StopAnswer();

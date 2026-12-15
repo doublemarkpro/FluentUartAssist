@@ -23,10 +23,10 @@ public sealed partial class MainWindow
         _toolWidth = Math.Clamp(prefs.ToolWidth, 380, 720);
         _order = DefaultTools.OrderBy(p =>
         {
-            int i = Array.IndexOf(prefs.ToolOrder ?? [], p.ToString());
+            int i = Array.IndexOf(prefs.ToolOrder?.Split(',') ?? [], p.ToString());
             return i < 0 ? int.MaxValue : i;
         }).ToList();
-        _hidden = DefaultTools.Where(p => (prefs.HiddenTools ?? []).Contains(p.ToString())).ToHashSet();
+        _hidden = DefaultTools.Where(p => (prefs.HiddenTools?.Split(',') ?? []).Contains(p.ToString())).ToHashSet();
         if (_hidden.Count == _order.Count) _hidden.Clear();
         ThemeChoice.ItemsSource = new[] { "跟随系统", "浅色", "深色" };
         ThemeChoice.SelectionChanged += (_, _) =>
@@ -48,7 +48,8 @@ public sealed partial class MainWindow
 
     private void UpdateHeader()
     {
-        bool config = SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
+        bool config = (BusLayout.Visibility == Visibility.Visible && BusSource.SelectedIndex == 0)
+            || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
         Heading.Visibility = !config && Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;

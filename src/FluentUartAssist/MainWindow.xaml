@@ -111,6 +111,12 @@
             <ToggleButton x:Name="NavPlot" Width="40" Height="40" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
                 <PathIcon Width="19" Height="17" Data="M0,12 L6,12 10,2 16,23 21,6 25,12 32,12 32,14 24,14 21.5,10 16,28 9.6,8 7.5,14 0,14 Z"/>
             </ToggleButton>
+            <Grid>
+                <ToggleButton x:Name="NavBus" Width="40" Height="40" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
+                    <FontIcon Glyph="&#xE9D9;" FontSize="17"/>
+                </ToggleButton>
+                <Ellipse x:Name="BusDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+            </Grid>
             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
             <StackPanel x:Name="ToolRail" Spacing="6"/>
         </StackPanel>
@@ -515,6 +521,59 @@
                     <Button x:Name="PlanStart" Grid.Row="5" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" Click="RunPlan" Content="开始批量发送"/>
                 </Grid>
             </Grid>
+            </Grid>
+            <Grid x:Name="BusLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="12,10" RowSpacing="8">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                        <ComboBox x:Name="BusSource" Width="128" AutomationProperties.Name="Modbus 通信方式"/>
+                        <ComboBox x:Name="BusGroup" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="轮询组"/>
+                        <Button Grid.Column="2" Content="配置…" x:Name="BusEdit" Click="EditBusGroup"/>
+                        <Button Grid.Column="3" Click="BusMenu" AutomationProperties.Name="更多 Modbus 工具" ToolTipService.ToolTip="更多 Modbus 工具">
+                            <FontIcon Glyph="&#xE712;" FontSize="16"/>
+                        </Button>
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock x:Name="BusDescription" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="BusRead" Grid.Column="1" Content="读取一次" Click="ReadBusOnce"/>
+                        <Button x:Name="BusPoll" Grid.Column="2" Style="{StaticResource AccentButtonStyle}" MinWidth="100" Content="开始轮询" Click="PollBus"/>
+                    </Grid>
+                </Grid>
+                <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*">
+                    <SelectorBar x:Name="BusViews" SelectionChanged="BusViewChanged">
+                        <SelectorBarItem x:Name="RawTab" Text="原始数据" IsSelected="True"/>
+                    </SelectorBar>
+                    <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,*" Margin="0,6,0,0">
+                        <Grid Margin="18,4,18,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
+                            <TextBlock Text="地址" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="1" Text="字节.位" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="2" Text="HEX" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="3" Text="无符号" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="4" Text="有符号" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="5" Text="二进制" Style="{StaticResource Caption}"/>
+                        </Grid>
+                        <ListView Grid.Row="1" x:Name="RawRows" AutomationProperties.Name="寄存器与线圈">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="core:RegisterRow">
+                                    <Grid ColumnDefinitions="1.4*,*,*,*,*,1.8*" Height="32" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Address}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Offset}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind Hex}" FontFamily="Consolas" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="3" Text="{x:Bind Value}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{x:Bind Signed}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="5" Text="{x:Bind Binary}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+                    <TextBlock x:Name="BusEmpty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Text="点击「读取一次」查看设备数据" Style="{StaticResource Caption}"/>
+                </Grid>
+                <Grid Grid.Row="2" Style="{StaticResource Panel}" Padding="14,10" RowDefinitions="Auto,Auto" RowSpacing="6">
+                    <TextBlock x:Name="BusState" FontSize="13" TextWrapping="Wrap" MaxLines="2" IsTextSelectionEnabled="True"/>
+                    <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <TextBlock x:Name="BusBytes" FontFamily="Consolas" FontSize="13" Text="Payload  —" IsTextSelectionEnabled="True"/>
+                    </ScrollViewer>
+                </Grid>
             </Grid>
             <ScrollViewer x:Name="SettingsLayout" Grid.Row="2" Visibility="Collapsed">
                 <StackPanel MaxWidth="720" Spacing="12" Padding="0,0,10,16">

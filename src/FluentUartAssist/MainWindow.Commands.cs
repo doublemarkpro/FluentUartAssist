@@ -286,12 +286,13 @@ public sealed partial class MainWindow
         if (ShowingHistory) RenderLibrary();
     }
 
-    private bool CanSend => !_busy && !_sending && _job == null && _session != null && !_closed && !_exiting;
+    private bool CanSend => !_busSerial && !_busy && !_sending && _job == null && _session != null && !_closed && !_exiting;
 
     private void UpdateSend()
     {
         StopFromUpdate.Visibility = StopSending.Visibility = _job != null ? Visibility.Visible : Visibility.Collapsed;
         SyncRail();
+        UpdateBus();
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
         FileSend.IsEnabled = CanSend && _answer == null;
         Answer.Content = _answer == null ? "自动应答" : "管理应答";

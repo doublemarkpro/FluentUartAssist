@@ -10,7 +10,7 @@ public sealed record ModbusRequest(ModbusMode Mode, byte Function, string Unit, 
 {
     public bool Write => Function is 5 or 6 or 15 or 16;
 
-    private static int Number(string text, string name, int min = 0, int max = 65535)
+    internal static int Number(string text, string name, int min = 0, int max = 65535)
     {
         string s = text.Trim();
         bool hex = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
@@ -20,7 +20,9 @@ public sealed record ModbusRequest(ModbusMode Mode, byte Function, string Unit, 
         return (int)n;
     }
 
-    public byte[] Build()
+    public byte[] Build() => Encode(Body());
+
+    internal byte[] Body()
     {
         bool tcp = Mode == ModbusMode.Tcp;
         int unit = Number(Unit, tcp ? "单元 ID" : "从站地址", tcp || Write ? 0 : 1, tcp ? 255 : 247);
@@ -66,7 +68,11 @@ public sealed record ModbusRequest(ModbusMode Mode, byte Function, string Unit, 
             default: throw new ArgumentException("不支持的功能码。");
         }
 
-        byte[] data = frame.ToArray();
+        return frame.ToArray();
+    }
+
+    internal byte[] Encode(byte[] data)
+    {
         switch (Mode)
         {
             case ModbusMode.Rtu:
