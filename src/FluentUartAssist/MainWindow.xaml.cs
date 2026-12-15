@@ -32,7 +32,13 @@ public sealed partial class MainWindow : Window
     private bool _ready, _busy, _sending, _closed, _refreshing, _saving;
     private LogState? _lastState;
     private string[]? _knownPorts;
-    private bool _scrolling;
+    private bool _scrolling, _changingLine;
+    private Dictionary<string, string> _names = [];
+    private readonly Preferences _saved = Preferences.Load(LocalFiles.PathFor("settings.json"));
+    private string? SelectedPort => Ports.SelectedItem is string label
+        ? _names.FirstOrDefault(pair => pair.Value == label).Key : null;
+    private Charset TxEncoding => (Charset)SendCharset.SelectedIndex;
+    private Charset RxEncoding => (Charset)ReceiveCharset.SelectedIndex;
 
     public MainWindow()
     {
@@ -43,7 +49,16 @@ public sealed partial class MainWindow : Window
         VersionLabel.Text = "v" + Assembly.GetExecutingAssembly().GetName().Version!.ToString(3);
         Records.ItemsSource = _vm.Rows;
         Baud.ItemsSource = new[] { "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000" };
-        Baud.SelectedIndex = 7;
+        _options = _saved.Port;
+        Summary.Text = _options.Summary;
+        Baud.Text = _options.BaudRate.ToString(CultureInfo.InvariantCulture);
+        ReceiveCharset.SelectedIndex = (int)_saved.Receive;
+        SendCharset.SelectedIndex = (int)_saved.Send;
+        Ending.SelectedIndex = (int)_saved.TextEnding;
+        Timestamp.IsChecked = _saved.Timestamp;
+        Root.RequestedTheme = (ElementTheme)_saved.Theme;
+        ViewFormat.SelectedItem = _saved.HexView ? ViewHex : ViewText;
+        Reformat();
         _display.Tick += (_, _) => Tick();
         _devices.Tick += RefreshPorts;
         Closed += OnClosed;
@@ -101,10 +116,26 @@ public sealed partial class MainWindow : Window
 
     private async void OnClosed(object sender, WindowEventArgs args)
     {
+        SavePreferences();
         _closed = true;
         _display.Stop();
         _devices.Stop();
         if (_session is { } session) await session.DisposeAsync();
+    }
+
+    private void SavePreferences()
+    {
+        int baud = int.TryParse(Baud.Text, out var speed) && speed > 0 ? speed : _options.BaudRate;
+        var prefs = new Preferences
+        {
+            Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },
+            Receive = RxEncoding, Send = TxEncoding, Timestamp = Timestamp.IsChecked == true,
+            Theme = (int)Root.RequestedTheme, HexView = ViewFormat.SelectedItem == ViewHex,
+            TextEnding = (LineEnding)(_draftMode == 0 ? Ending.SelectedIndex : _endings[0])
+        };
+        try { LocalFiles.Save(LocalFiles.PathFor("settings.json"), prefs); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { if (!_closed) Notify("参数无法保存。" + ex.Message); }
     }
 
     private void ThemeChanged(FrameworkElement sender, object args)
@@ -143,13 +174,16 @@ public sealed partial class MainWindow : Window
         {
             var names = await Task.Run(PortOptions.Available);
             if (_closed) return;
-            if (_knownPorts == null || !names.SequenceEqual(_knownPorts))
+            if (_knownPorts == null || !names.SequenceEqual(_knownPorts) || ReferenceEquals(sender, Refresh))
             {
-                string? previous = Ports.SelectedItem as string;
+                var details = await Task.Run(() => PortNames.Read(names));
+                if (_closed) return;
+                string? previous = SelectedPort ?? _options.PortName;
                 _knownPorts = names;
-                Ports.ItemsSource = names.Append(PortOptions.Local).ToArray();
-                Ports.SelectedItem = previous == PortOptions.Local || names.Contains(previous)
-                    ? previous : previous == null && names.Length == 1 ? names[0] : null;
+                _names = details;
+                Ports.ItemsSource = details.Values.ToArray();
+                Ports.SelectedItem = details.GetValueOrDefault(previous)
+                    ?? (previous.Length == 0 && names.Length == 1 ? details[names[0]] : null);
                 UpdateConnection();
             }
             if (!_busy && _session is { Options.IsLocal: false } live && !names.Contains(live.Options.PortName))
@@ -185,7 +219,7 @@ public sealed partial class MainWindow : Window
     {
         if (_busy) return;
         if (_session != null) { await DisconnectAsync(); return; }
-        if (Ports.SelectedItem is not string name) return;
+        if (SelectedPort is not string name) return;
         int speed = 115200;
         if (name != PortOptions.Local && (!int.TryParse(Baud.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out speed) || speed < 1))
         {
@@ -201,6 +235,8 @@ public sealed partial class MainWindow : Window
             var session = await SerialSession.ConnectAsync(options, _vm.Log);
             if (_closed) { await session.DisposeAsync(); return; }
             _session = session;
+            _options = options with { BaudRate = _options.BaudRate };
+            SavePreferences();
             _elapsed.Restart();
             if (_vm.Paused) TogglePause(this, args);
             Draft.Focus(FocusState.Programmatic);
@@ -229,7 +265,7 @@ public sealed partial class MainWindow : Window
     private void UpdateConnection()
     {
         bool online = _session != null;
-        bool local = (Ports.SelectedItem as string) == PortOptions.Local;
+        bool local = SelectedPort == PortOptions.Local;
         Ports.IsEnabled = Refresh.IsEnabled = !_busy && !online;
         Baud.IsEnabled = Parameters.IsEnabled = !_busy && !online && !local;
         ConnectButton.IsEnabled = !_busy && (online || Ports.SelectedItem != null);
@@ -246,13 +282,42 @@ public sealed partial class MainWindow : Window
             : "选择串口和波特率，然后点击连接。";
         TryLoopback.Visibility = online ? Visibility.Collapsed : Visibility.Visible;
         TryLoopback.IsEnabled = !_busy && _knownPorts != null;
+        ToolTipService.SetToolTip(Ports, Ports.SelectedItem as string ?? "选择串口");
         UpdateSend();
+        RenderLines();
+    }
+
+    private LineState? _previousLines;
+    private void RenderLines()
+    {
+        var lines = _session?.Lines;
+        _previousLines = lines;
+        Dtr.IsEnabled = !_busy && !_changingLine && lines != null;
+        Rts.IsEnabled = Dtr.IsEnabled && _session!.Options.ManualRts;
+        Dtr.IsChecked = lines?.Dtr == true;
+        Rts.IsChecked = lines?.Rts == true;
+        ToolTipService.SetToolTip(Rts, _session?.Options.ManualRts == false ? "硬件流控已接管 RTS" : "切换 RTS");
+        static string Bit(bool? state) => state switch { true => "1", false => "0", _ => "—" };
+        Cts.Text = "CTS " + Bit(lines?.Cts);
+        Dsr.Text = "DSR " + Bit(lines?.Dsr);
+    }
+
+    private async void ChangeLine(object sender, RoutedEventArgs args)
+    {
+        if (_session == null || _changingLine) return;
+        bool dtr = ReferenceEquals(sender, Dtr), enabled = (dtr ? Dtr : Rts).IsChecked == true;
+        _changingLine = true;
+        Dtr.IsEnabled = Rts.IsEnabled = false;
+        try { await _session.ChangeLineAsync(dtr, enabled); }
+        catch (Exception ex) { Notify("无法设置控制线。" + ex.Message); }
+        finally { _changingLine = false; if (!_closed) RenderLines(); }
     }
 
     private async void Tick()
     {
         if (_closed) return;
         if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
+        if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         if (_vm.Refresh()) ScrollToLatest();
         var elapsed = _elapsed.Elapsed;
         string time = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
@@ -282,11 +347,18 @@ public sealed partial class MainWindow : Window
     private void TimestampChanged(object sender, RoutedEventArgs args) => Reformat();
     private void ViewChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args) { if (_ready) Reformat(); }
 
+    private void EncodingChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_ready) return;
+        if (ReferenceEquals(sender, ReceiveCharset)) Reformat();
+        else ValidateDraft();
+    }
+
     private void Reformat()
     {
         bool hex = ViewFormat.SelectedItem == ViewHex;
-        EncodingLabel.Text = hex ? "十六进制" : "UTF-8";
-        _vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true);
+        ReceiveCharset.IsEnabled = !hex;
+        _vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true, RxEncoding);
         ScrollToLatest();
     }
 
@@ -346,10 +418,11 @@ public sealed partial class MainWindow : Window
             if (file == null || _closed) return;
             var snapshot = _vm.Log.Read();
             var format = _vm.Format;
+            var charset = _vm.Encoding;
             await Task.Run(async () =>
             {
                 await using var stream = new FileStream(file.Path, FileMode.Create, FileAccess.Write, FileShare.Read, 65536, true);
-                await TrafficLog.ExportAsync(stream, snapshot.Entries, format, binary);
+                await TrafficLog.ExportAsync(stream, snapshot.Entries, format, binary, charset);
             });
             Notify($"已保存 {file.Name}" + (snapshot.State.Evicted > 0 ? "，仅包含当前缓冲区中的记录。" : "。"), InfoBarSeverity.Success);
         }
@@ -363,7 +436,8 @@ public sealed partial class MainWindow : Window
         _drafts[_draftMode] = Draft.Text;
         _endings[_draftMode] = Ending.SelectedIndex;
         _draftMode = SendFormat.SelectedIndex;
-        Draft.PlaceholderText = _draftMode == 0 ? "输入 UTF-8 文本" : "输入十六进制字节，例如 01 03 00 00 00 02";
+        SendCharset.IsEnabled = _draftMode == 0;
+        Draft.PlaceholderText = _draftMode == 0 ? "输入文本" : "输入十六进制字节，例如 01 03 00 00 00 02";
         Draft.Text = _drafts[_draftMode];
         Ending.SelectedIndex = _endings[_draftMode];
         ValidateDraft();
@@ -375,7 +449,7 @@ public sealed partial class MainWindow : Window
 
     private void ValidateDraft()
     {
-        _packet = Packet.Create(Draft.Text, (WireFormat)_draftMode, (LineEnding)Ending.SelectedIndex);
+        _packet = Packet.Create(Draft.Text, (WireFormat)_draftMode, (LineEnding)Ending.SelectedIndex, TxEncoding);
         var prefix = _packet.Suffix.Length == 0 ? "" : $"附加 {_packet.Suffix}   ·   ";
         Preview.Text = _packet.Error ?? $"{prefix}{_packet.Bytes.Length:N0} B";
         if (_packet.Error != null) Preview.Foreground = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Colors.Salmon : Colors.Firebrick);

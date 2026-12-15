@@ -6,6 +6,7 @@ public sealed record PortOptions(string PortName, int BaudRate = 115200, int Dat
     Parity Parity = Parity.None, StopBits StopBits = StopBits.One, Handshake Handshake = Handshake.None)
 {
     public const string Local = "本地回环";
+    public bool ManualRts => Handshake is not (Handshake.RequestToSend or Handshake.RequestToSendXOnXOff);
     public bool IsLocal => PortName == Local;
     public string Summary => $"{DataBits}-{Parity.ToString()[0]}-{(StopBits == StopBits.OnePointFive ? "1.5" : ((int)StopBits).ToString())}";
     public static string[] Available() => [.. SerialPort.GetPortNames()
@@ -13,11 +14,14 @@ public sealed record PortOptions(string PortName, int BaudRate = 115200, int Dat
         .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n.Length).ThenBy(n => n, StringComparer.OrdinalIgnoreCase)];
 }
 
+public sealed record LineState(bool Dtr, bool Rts, bool? Cts, bool? Dsr);
 internal interface ISerialDevice : IDisposable
 {
     void Open();
     int ReadAvailable(byte[] bytes);
     void Write(byte[] bytes);
+    void SetLine(bool dtr, bool enabled) => throw new NotSupportedException();
+    LineState? ReadLines() => null;
 }
 
 internal sealed class ComDevice(PortOptions options) : ISerialDevice
@@ -37,6 +41,13 @@ internal sealed class ComDevice(PortOptions options) : ISerialDevice
         return count == 0 ? 0 : _port.Read(bytes, 0, count);
     }
     public void Write(byte[] bytes) => _port.Write(bytes, 0, bytes.Length);
+    public void SetLine(bool dtr, bool enabled)
+    {
+        if (dtr) _port.DtrEnable = enabled;
+        else _port.RtsEnable = enabled;
+    }
+    public LineState ReadLines() => new(_port.DtrEnable,
+        _port.Handshake is Handshake.None or Handshake.XOnXOff && _port.RtsEnable, _port.CtsHolding, _port.DsrHolding);
     public void Dispose() => _port.Dispose();
 }
 
@@ -65,6 +76,32 @@ public sealed class SerialSession : IAsyncDisposable
     private readonly Task _worker;
     private WriteRequest? _write;
     private bool _closing;
+    private (bool Dtr, bool Enabled, TaskCompletionSource Done)? _line;
+    private volatile LineState? _lines;
+    public LineState? Lines => _lines;
+
+    public Task ChangeLineAsync(bool dtr, bool enabled)
+    {
+        lock (_gate)
+        {
+            if (_closing || _lines is null) throw new InvalidOperationException("当前设备不支持控制线");
+            if (!dtr && !Options.ManualRts) throw new InvalidOperationException("硬件流控已接管 RTS");
+            if (_line != null) throw new InvalidOperationException("正在设置控制线");
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _line = (dtr, enabled, done);
+            _wake.Set();
+            return done.Task;
+        }
+    }
+
+    private void UpdateLines(ISerialDevice device)
+    {
+        try { _lines = device.ReadLines(); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or NotSupportedException)
+        {
+            _lines = null;
+        }
+    }
 
     public PortOptions Options { get; }
     public Task Completion => _worker;
@@ -118,15 +155,35 @@ public sealed class SerialSession : IAsyncDisposable
             using var device = create();
             device.Open();
             _log.BeginSession();
+            UpdateLines(device);
+            long poll = Environment.TickCount64;
             _opened.SetResult();
             var buffer = new byte[4096];
             while (true)
             {
+                (bool Dtr, bool Enabled, TaskCompletionSource Done)? line;
                 lock (_gate)
                 {
                     if (_closing) return;
+                    line = _line;
+                    _line = null;
                     active = _write;
                     _write = null;
+                }
+                if (line is { } control)
+                {
+                    try
+                    {
+                        device.SetLine(control.Dtr, control.Enabled);
+                        UpdateLines(device);
+                        control.Done.TrySetResult();
+                    }
+                    catch (Exception ex) { control.Done.TrySetException(ex); }
+                }
+                if (Environment.TickCount64 >= poll)
+                {
+                    poll = Environment.TickCount64 + 250;
+                    UpdateLines(device);
                 }
                 if (active is { } request)
                 {
@@ -151,6 +208,8 @@ public sealed class SerialSession : IAsyncDisposable
             lock (_gate)
             {
                 _closing = true;
+                _line?.Done.TrySetCanceled();
+                _line = null;
                 _write?.Completion.TrySetCanceled();
                 _write = null;
             }

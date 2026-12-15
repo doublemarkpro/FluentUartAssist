@@ -72,7 +72,7 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <ComboBox x:Name="Ports" Width="140" PlaceholderText="选择串口" AutomationProperties.Name="串口"
+                    <ComboBox x:Name="Ports" Width="185" PlaceholderText="选择串口" AutomationProperties.Name="串口"
                               DropDownOpened="RefreshPorts" SelectionChanged="PortSelected"/>
                     <Button x:Name="Refresh" Click="RefreshPorts" Padding="9,6" ToolTipService.ToolTip="刷新串口" AutomationProperties.Name="刷新串口">
                         <FontIcon Glyph="&#xE72C;" FontSize="15"/>
@@ -102,7 +102,10 @@
                         <SelectorBarItem x:Name="ViewHex" Text="HEX"/>
                     </SelectorBar>
                     <Border Grid.Column="1" Style="{StaticResource Divider}"/>
-                    <TextBlock Grid.Column="2" x:Name="EncodingLabel" Text="UTF-8" Style="{StaticResource Caption}" Margin="7,0"/>
+                    <ComboBox Grid.Column="2" x:Name="ReceiveCharset" Width="94" VerticalAlignment="Center" SelectedIndex="0"
+                              SelectionChanged="EncodingChanged" ToolTipService.ToolTip="接收编码" AutomationProperties.Name="接收编码">
+                        <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
+                    </ComboBox>
                     <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="5">
                         <Button x:Name="Pause" Style="{StaticResource Tool}" Click="TogglePause" ToolTipService.ToolTip="只暂停显示，继续接收和计数">
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -147,7 +150,7 @@
                                                FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource Receive}"/>
                                     <TextBlock Text="↗ TX" Grid.Column="1" FontFamily="Cascadia Mono, Consolas" Visibility="{x:Bind Tx}"
                                                FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource Transmit}"/>
-                                    <TextBlock Grid.Column="2" Text="{x:Bind Body}" FontFamily="Cascadia Mono, Consolas" FontSize="14"
+                                    <TextBlock Grid.Column="2" Text="{x:Bind ShortText}" FontFamily="Cascadia Mono, Consolas" FontSize="14"
                                                IsTextSelectionEnabled="True" TextWrapping="Wrap" MaxLines="5" TextTrimming="CharacterEllipsis"
                                                DoubleTapped="Inspect" ToolTipService.ToolTip="双击查看完整记录"/>
                                 </Grid>
@@ -179,24 +182,28 @@
                 </Grid>
                 <TextBox Grid.Row="1" x:Name="Draft" Height="78" FontSize="14" FontFamily="Cascadia Mono, Consolas"
                          AcceptsReturn="True" TextWrapping="Wrap" MaxLength="196608" IsSpellCheckEnabled="False"
-                         ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="输入 UTF-8 文本" Padding="10,7"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="输入文本" Padding="10,7"
                          TextChanged="DraftChanged" PreviewKeyDown="DraftKeyDown" AutomationProperties.Name="待发送内容"/>
-                <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
+                <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
                     <ComboBox x:Name="SendFormat" Width="94" AutomationProperties.Name="发送格式" SelectionChanged="SendModeChanged" SelectedIndex="0">
                         <ComboBoxItem Content="文本"/>
                         <ComboBoxItem Content="HEX"/>
                     </ComboBox>
-                    <ComboBox Grid.Column="1" x:Name="Ending" Width="106" SelectedIndex="0" SelectionChanged="EndingChanged" AutomationProperties.Name="附加行尾">
+                    <ComboBox Grid.Column="1" x:Name="SendCharset" Width="94" SelectedIndex="0" SelectionChanged="EncodingChanged"
+                              AutomationProperties.Name="发送编码" ToolTipService.ToolTip="发送编码">
+                        <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
+                    </ComboBox>
+                    <ComboBox Grid.Column="2" x:Name="Ending" Width="106" SelectedIndex="0" SelectionChanged="EndingChanged" AutomationProperties.Name="附加行尾">
                         <ComboBoxItem Content="无附加"/>
                         <ComboBoxItem Content="CRLF"/>
                         <ComboBoxItem Content="LF"/>
                         <ComboBoxItem Content="CR"/>
                     </ComboBox>
-                    <Button Grid.Column="2" Style="{StaticResource Tool}" Click="ClearDraft" ToolTipService.ToolTip="清空输入" AutomationProperties.Name="清空输入">
+                    <Button Grid.Column="3" Style="{StaticResource Tool}" Click="ClearDraft" ToolTipService.ToolTip="清空输入" AutomationProperties.Name="清空输入">
                         <FontIcon Glyph="&#xE74D;" FontSize="15"/>
                     </Button>
-                    <TextBlock Grid.Column="4" Style="{StaticResource Caption}" Text="Ctrl + Enter" Margin="0,0,4,0"/>
-                    <Button Grid.Column="5" x:Name="Send" AutomationProperties.AutomationId="Send" Style="{StaticResource AccentButtonStyle}"
+                    <TextBlock Grid.Column="5" Style="{StaticResource Caption}" Text="Ctrl + Enter" Margin="0,0,4,0"/>
+                    <Button Grid.Column="6" x:Name="Send" AutomationProperties.AutomationId="Send" Style="{StaticResource AccentButtonStyle}"
                             MinWidth="112" Click="SendClick" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="9">
                             <FontIcon Glyph="&#xE724;" FontSize="16"/>
@@ -215,7 +222,12 @@
                 <FontIcon Glyph="&#xE7A7;" FontSize="14"/>
             </Button>
             <TextBlock x:Name="SessionInfo" Grid.Column="5" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="7">
+            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="8">
+                <ToggleButton x:Name="Dtr" Content="DTR" Padding="6,2" FontSize="12" IsEnabled="False" Click="ChangeLine"/>
+                <ToggleButton x:Name="Rts" Content="RTS" Padding="6,2" FontSize="12" IsEnabled="False" Click="ChangeLine"/>
+                <TextBlock x:Name="Cts" Text="CTS —" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="Dsr" Text="DSR —" Style="{StaticResource Caption}"/>
+                <Border Style="{StaticResource Divider}"/>
                 <FontIcon Glyph="&#xE823;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 <TextBlock x:Name="Duration" Text="00:00:00" Style="{StaticResource Caption}"/>
             </StackPanel>

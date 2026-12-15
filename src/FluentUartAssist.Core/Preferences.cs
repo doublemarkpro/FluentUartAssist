@@ -1,0 +1,63 @@
+using System.Text;
+using System.Text.Json;
+
+namespace FluentUartAssist.Core;
+
+public enum Charset { Utf8, Gbk }
+
+public static class Charsets
+{
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
+    private static readonly Encoding Gbk = CodePagesEncodingProvider.Instance.GetEncoding(936)!;
+    private static readonly Encoding StrictGbk = CodePagesEncodingProvider.Instance.GetEncoding(936,
+        EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
+
+    public static Encoding EncodingFor(this Charset charset, bool strict = false) => charset switch
+    {
+        Charset.Gbk => strict ? StrictGbk : Gbk,
+        _ => strict ? StrictUtf8 : Encoding.UTF8
+    };
+}
+
+public sealed record Preferences
+{
+    public PortOptions Port { get; init; } = new("");
+    public Charset Receive { get; init; }
+    public Charset Send { get; init; }
+    public bool HexView { get; init; }
+    public bool Timestamp { get; init; } = true;
+    public int Theme { get; init; }
+    public LineEnding TextEnding { get; init; }
+
+    public static Preferences Load(string path)
+    {
+        try
+        {
+            var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path));
+            if (p?.Port is not { PortName: not null, BaudRate: > 0, DataBits: >= 5 and <= 8 } port ||
+                !Enum.IsDefined(port.StopBits) || port.StopBits == System.IO.Ports.StopBits.None ||
+                !Enum.IsDefined(port.Parity) || !Enum.IsDefined(port.Handshake) || !Enum.IsDefined(p.TextEnding) ||
+                !Enum.IsDefined(p.Send) || !Enum.IsDefined(p.Receive) || p.Theme is < 0 or > 2) return new();
+            return p;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+    }
+}
+
+public static class LocalFiles
+{
+    public static string PathFor(string name) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FluentUartAssist", name);
+
+    public static void Save<T>(string path, T data)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temp, path, true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}

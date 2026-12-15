@@ -8,15 +8,15 @@ public enum LineEnding { None, CrLf, Lf, Cr }
 public sealed record Packet(byte[] Bytes, string Suffix, string? Error)
 {
     public const int MaxLength = 64 * 1024;
-    private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    public static Packet Create(string input, WireFormat format, LineEnding ending)
+
+    public static Packet Create(string input, WireFormat format, LineEnding ending, Charset charset = Charset.Utf8)
     {
         byte[] payload;
         if (format == WireFormat.Text)
         {
-            try { payload = Utf8.GetBytes(input); }
-            catch (EncoderFallbackException) { return Invalid("文本包含无效的 Unicode 字符"); }
+            try { payload = charset.EncodingFor(true).GetBytes(input); }
+            catch (EncoderFallbackException) { return Invalid("当前编码无法表示输入的字符"); }
         }
         else
         {

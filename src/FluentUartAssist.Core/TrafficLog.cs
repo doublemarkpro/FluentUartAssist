@@ -65,7 +65,7 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
         }
     }
 
-    public static async Task ExportAsync(Stream output, IEnumerable<TrafficEntry> entries, WireFormat format, bool rawRx)
+    public static async Task ExportAsync(Stream output, IEnumerable<TrafficEntry> entries, WireFormat format, bool rawRx, Charset charset = Charset.Utf8)
     {
         if (rawRx)
         {
@@ -75,17 +75,17 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
             return;
         }
 
-        var formatter = new TrafficFormatter(format);
+        var formatter = new TrafficFormatter(format, charset);
         await using var text = new StreamWriter(output, new UTF8Encoding(false), 65536, leaveOpen: true);
         foreach (var row in entries)
             await text.WriteLineAsync($"{row.Time:yyyy-MM-dd HH:mm:ss.fff}\t{row.Direction}\t{formatter.Format(row)}").ConfigureAwait(false);
     }
 }
 
-public sealed class TrafficFormatter(WireFormat format)
+public sealed class TrafficFormatter(WireFormat format, Charset charset = Charset.Utf8)
 {
-    // UTF-8 code points can span reads. TX must never complete an RX sequence.
-    private readonly Decoder _decoder = Encoding.UTF8.GetDecoder();
+    // Multibyte characters can span reads. TX must never complete an RX sequence.
+    private readonly Decoder _decoder = charset.EncodingFor().GetDecoder();
     private int _session = -1;
 
     public string Format(TrafficEntry row)
@@ -97,10 +97,10 @@ public sealed class TrafficFormatter(WireFormat format)
             _session = row.Session;
         }
         string value;
-        if (row.Direction == Direction.TX) value = Encoding.UTF8.GetString(row.Bytes);
+        if (row.Direction == Direction.TX) value = charset.EncodingFor().GetString(row.Bytes);
         else
         {
-            var buffer = new char[Encoding.UTF8.GetMaxCharCount(row.Bytes.Length)];
+            var buffer = new char[charset.EncodingFor().GetMaxCharCount(row.Bytes.Length)];
             int n = _decoder.GetChars(row.Bytes, buffer, false);
             value = new string(buffer, 0, n);
         }

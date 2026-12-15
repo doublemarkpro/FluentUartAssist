@@ -11,6 +11,7 @@ public sealed class LogRow(TrafficEntry entry, string body, bool time)
     public Visibility Rx { get; } = entry.Direction == Direction.RX ? Visibility.Visible : Visibility.Collapsed;
     public Visibility Tx { get; } = entry.Direction == Direction.TX ? Visibility.Visible : Visibility.Collapsed;
     public string Body { get; } = body;
+    public string ShortText => Body.Length <= 512 ? Body : Body[..(char.IsHighSurrogate(Body[511]) ? 511 : 512)] + "…";
 
     public override string ToString() => $"{(time ? Time + "  " : "")}{entry.Direction}  {Body}";
 }
@@ -26,6 +27,7 @@ internal sealed class TerminalViewModel
     public TrafficLog Log { get; } = new();
     public ObservableCollection<LogRow> Rows { get; } = [];
     public WireFormat Format { get; private set; }
+    public Charset Encoding { get; private set; }
     public bool Paused { get; set; }
 
     public string Describe(LogState state)
@@ -35,11 +37,12 @@ internal sealed class TerminalViewModel
         return prefix + count + (state.Evicted == 0 ? "" : $" · 已覆盖 {state.Evicted:N0} 条");
     }
 
-    public void Reformat(WireFormat format, bool time)
+    public void Reformat(WireFormat format, bool time, Charset encoding)
     {
         Format = format;
         _time = time;
-        _formatter = new(format);
+        Encoding = encoding;
+        _formatter = new(format, encoding);
         Rows.Clear();
         foreach (var entry in _visible) Rows.Add(new(entry, _formatter.Format(entry), time));
     }
@@ -53,7 +56,7 @@ internal sealed class TerminalViewModel
         {
             _visible.Clear();
             Rows.Clear();
-            _formatter = new(Format);
+            _formatter = new(Format, Encoding);
         }
         foreach (var entry in batch.Entries)
         {
@@ -74,6 +77,6 @@ internal sealed class TerminalViewModel
         _cursor = Log.Clear();
         _visible.Clear();
         Rows.Clear();
-        _formatter = new(Format);
+        _formatter = new(Format, Encoding);
     }
 }
