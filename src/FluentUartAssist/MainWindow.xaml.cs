@@ -137,6 +137,7 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        EndReorder(false);
         _vm.Log.DataAvailable -= QueueLogRefresh;
         _logTimer?.Stop();
         _tcp?.Dispose();
@@ -181,6 +182,7 @@ public sealed partial class MainWindow : Window
 
     private void ApplyTheme()
     {
+        EndReorder(false);
         bool dark = Root.ActualTheme == ElementTheme.Dark;
         ApplyTrafficColors(dark);
         ThemeIcon.Glyph = dark ? "\uE706" : "\uE708";
@@ -459,13 +461,16 @@ public sealed partial class MainWindow : Window
     }
     private void Reset(object sender, RoutedEventArgs args) { _vm.Log.ResetCounters(); RenderStatus(); }
 
-    private void CopyLog(object sender, RoutedEventArgs args)
+    private void CopyLog(object sender, RoutedEventArgs args) => CopyLogText(allowAll: true);
+
+    private void CopyLogText(bool allowAll)
     {
         try
         {
             var data = new DataPackage();
             var selection = Records.Document.Selection;
-            var text = selection.Length > 0 ? selection.Text : _vm.Text;
+            // ITextSelection.Length is signed when dragging backwards. Ctrl+C never falls back to the entire log.
+            var text = selection.Length != 0 ? selection.Text : allowAll ? _vm.Text : "";
             if (string.IsNullOrEmpty(text)) return;
             data.SetText(TerminalText.ClipboardText(text));
             Clipboard.SetContent(data);
@@ -539,7 +544,9 @@ public sealed partial class MainWindow : Window
 
     private void ValidateDraft()
     {
-        _packet = CurrentCommand().Build();
+        var command = CurrentCommand();
+        _inputLines = TerminalText.InputLines(command.Payload);
+        _packet = command.Build();
         var prefix = _packet.Suffix.Length == 0 ? "" : $"附加 {_packet.Suffix}   ·   ";
         var flags = (Escapes.IsChecked == true && _draftMode == 0 ? "转义 · " : "") +
             (CheckMode.SelectedIndex > 0 ? ((ComboBoxItem)CheckMode.SelectedItem).Content + " · " : "");

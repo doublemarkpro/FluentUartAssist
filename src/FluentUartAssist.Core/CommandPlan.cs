@@ -25,7 +25,8 @@ public sealed class CommandPlan(bool replies)
         if (previous.Count == library.Count)
             for (int i = 0; i < previous.Count; i++)
             {
-                if (ReferenceEquals(previous[i], library[i])) continue;
+                // Library-only sorting must not reorder a task or turn duplicates into the same entry.
+                if (ReferenceEquals(previous[i], library[i]) || incoming.Contains(previous[i])) continue;
                 int position = _items.FindIndex(c => ReferenceEquals(c, previous[i]));
                 if (position >= 0 && Include(library[i])) _items[position] = library[i];
             }

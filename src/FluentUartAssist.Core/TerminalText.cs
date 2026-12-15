@@ -84,6 +84,13 @@ public sealed class TerminalText(WireFormat format, Charset charset, bool timest
         return new(output.ToString(), time, label, body, entry.Direction);
     }
 
+    public static int InputLines(string text)
+    {
+        int count = 0;
+        foreach (var _ in text.AsSpan().EnumerateLines()) count++;
+        return Math.Max(1, count);
+    }
+
     public static string ClipboardText(string text) => text.ReplaceLineEndings("\r\n");
 
     public static List<int> Matches(string text, string query, bool exactCase)

@@ -36,6 +36,8 @@ public sealed partial class MainWindow
         InitializeTools();
         ResizeDock();
         Root.SizeChanged += (_, _) => ResizeDock();
+        Composer.SizeChanged += (_, e) =>
+            ShortcutLabel.Visibility = e.NewSize.Width >= 750 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ResizeDock()
@@ -46,7 +48,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(Dock, _compact ? 0 : 1);
         Dock.HorizontalAlignment = _compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         bool narrow = Root.ActualWidth < 710;
-        Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 16);
+        Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 8);
         Ports.Width = narrow ? 125 : Root.ActualWidth < 870 ? 144 : 185;
         LogTools.Spacing = narrow ? 2 : 5;
         LineTools.Spacing = narrow ? 4 : 8;
@@ -57,7 +59,6 @@ public sealed partial class MainWindow
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         Heading.Visibility = Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
-        ShortcutLabel.Visibility = Root.ActualWidth < 940 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private bool ShowingHistory => LibraryTab.SelectedItem == Recents;
@@ -93,6 +94,7 @@ public sealed partial class MainWindow
 
     private void RenderLibrary()
     {
+        EndReorder(false);
         Library.Children.Clear();
         _quickSend.Clear();
         _libraryChecks.Clear();
@@ -154,7 +156,8 @@ public sealed partial class MainWindow
                 row.Children.Add(check);
                 Grid.SetColumn(select, 1);
             }
-            Grid.SetColumn(action, _editing ? 2 : 1);
+            if (!history) AddReorderGrip(row, select, command, Library.Children.Count);
+            Grid.SetColumn(action, row.ColumnDefinitions.Count - 1);
             row.Children.Add(select);
             row.Children.Add(action);
             Library.Children.Add(row);
@@ -386,7 +389,9 @@ public sealed partial class MainWindow
         Capture.IsEnabled = _record != null || _session != null && !_busy;
         Repeat.IsChecked = _answer != null ? false : Repeat.IsChecked;
         SaveCommand.IsEnabled = _packet.Bytes.Length > 0;
-        SendLabel.Text = _job != null ? "停止" + _jobName : Repeat.IsChecked == true ? "开始定时" : "发送";
+        string sendText = Repeat.IsChecked == true ? "开始定时" : "发送";
+        SendLabel.Text = _job != null ? "停止" + _jobName :
+            _inputLines > 1 ? $"{sendText} {_inputLines} 行" : sendText;
         Repeat.IsEnabled = _answer == null && _job == null;
         CheckMode.IsEnabled = SendFormat.IsEnabled = Ending.IsEnabled = _job == null;
         Draft.IsReadOnly = _job != null;

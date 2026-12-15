@@ -26,10 +26,18 @@ public sealed partial class MainWindow
         ResizeInput();
     }
 
+    private int _inputLines = 1;
+
+    private void FocusLogClicked(object sender, RoutedEventArgs args) => UpdateHeader();
+
     private void ResizeInput()
     {
         bool expanded = ExpandDraft.IsChecked == true;
-        Draft.Height = expanded ? 115 : Math.Max(38, _style.Size * 1.5 + 16);
+        // Let TextBox measure actual wrapped lines, including mixed CJK and Latin fonts.
+        double single = Math.Max(36, _style.Size * 1.5 + 14);
+        Draft.MinHeight = single;
+        Draft.MaxHeight = expanded ? 184 : Math.Min(136, single + 3 * _style.Size * 1.55);
+        Draft.Height = expanded ? Draft.MaxHeight : double.NaN;
         ExpandIcon.Glyph = expanded ? "\uE70D" : "\uE70E";
     }
 
@@ -51,7 +59,7 @@ public sealed partial class MainWindow
     private void LogSelectionChanged(object sender, RoutedEventArgs args)
     {
         if (!_ready || _rendering || _closed) return;
-        bool selected = Records.Document.Selection.Length > 0;
+        bool selected = Records.Document.Selection.Length != 0;
         if (selected == _selectedText) return;
         _selectedText = selected;
         if (!selected) ScrollToLatest();
@@ -106,7 +114,7 @@ public sealed partial class MainWindow
         {
             doc.ApplyDisplayUpdates();
             Records.IsReadOnly = true;
-            _selectedText = doc.Selection.Length > 0;
+            _selectedText = doc.Selection.Length != 0;
             _rendering = false;
         }
         if (_ready && SearchBar.Visibility == Visibility.Visible) Search(keepPosition: !reset);
@@ -131,13 +139,19 @@ public sealed partial class MainWindow
             Records.Document.Selection.SetRange(0, 0);
             Records.Document.Selection.ScrollIntoView(PointOptions.Start);
         }
-        else if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.C) CopyLog(sender, args);
+        else if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.C) CopyLogText(allowAll: false);
         else return;
         args.Handled = true;
     }
 
     private void TerminalShortcuts(object sender, KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Escape && _reorder != null)
+        {
+            EndReorder(false);
+            args.Handled = true;
+            return;
+        }
         if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.Tab)
         {
             args.Handled = true;
@@ -145,7 +159,15 @@ public sealed partial class MainWindow
             return;
         }
         if (TerminalLayout.Visibility != Visibility.Visible) return;
-        if (args.Key == VirtualKey.F && IsDown(VirtualKey.Control)) OpenSearch(sender, args);
+        if (args.Key == VirtualKey.F11)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+            {
+                FocusLog.IsChecked = FocusLog.IsChecked != true;
+                UpdateHeader();
+            }
+        }
+        else if (args.Key == VirtualKey.F && IsDown(VirtualKey.Control)) OpenSearch(sender, args);
         else if (args.Key == VirtualKey.F3)
         {
             if (SearchBar.Visibility != Visibility.Visible) OpenSearch(sender, args);

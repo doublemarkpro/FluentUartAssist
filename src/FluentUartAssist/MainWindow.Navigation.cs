@@ -49,6 +49,12 @@ public sealed partial class MainWindow
     private void UpdateHeader()
     {
         if (SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
+        bool terminal = TerminalLayout.Visibility == Visibility.Visible;
+        bool focused = terminal && FocusLog.IsChecked == true;
+        WorkspaceHeader.Visibility = focused ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceHeader.Height = terminal ? 52 : 70;
+        TerminalLayout.Margin = new Thickness(0, focused ? 6 : 0, 0, 0);
+        FocusIcon.Glyph = focused ? "\uE73F" : "\uE740";
         bool bus = BusLayout.Visibility == Visibility.Visible;
         SerialFooter.Visibility = bus ? Visibility.Collapsed : Visibility.Visible;
         BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
@@ -125,7 +131,7 @@ public sealed partial class MainWindow
         foreach (var pane in _order.Where(p => !_hidden.Contains(p)))
         {
             var (title, icon) = Tools[(int)pane];
-            var button = new ToggleButton { Width = 40, Height = 40, Content = new FontIcon { Glyph = icon, FontSize = 17 } };
+            var button = new ToggleButton { Width = 40, Height = 40, Padding = new Thickness(0), Content = new FontIcon { Glyph = icon, FontSize = 17 } };
             ToolTipService.SetToolTip(button, title);
             AutomationProperties.SetName(button, title);
             button.Click += (sender, args) =>

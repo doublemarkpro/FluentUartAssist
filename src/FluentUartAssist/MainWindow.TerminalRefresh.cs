@@ -28,6 +28,7 @@ public sealed partial class MainWindow
             if (e.WindowActivationState != WindowActivationState.Deactivated) return;
             _scrolling = false;
             _draftAnchor = -1;
+            EndReorder(false);
         };
         _logTimer = _logQueue.CreateTimer();
         _logTimer.IsRepeating = false;

@@ -36,6 +36,11 @@
                     <Setter Property="MinHeight" Value="32"/>
                     <Setter Property="Padding" Value="8,4"/>
                 </Style>
+                <DataTemplate x:Key="CommandGrip">
+                    <Border Width="24" Background="Transparent" VerticalAlignment="Stretch" ManipulationMode="None">
+                        <PathIcon Width="9" Height="15" Opacity="0.58" Data="M0,0 h3 v3 h-3 Z M6,0 h3 v3 h-3 Z M0,6 h3 v3 h-3 Z M6,6 h3 v3 h-3 Z M0,12 h3 v3 h-3 Z M6,12 h3 v3 h-3 Z"/>
+                    </Border>
+                </DataTemplate>
                 <Style x:Key="Caption" TargetType="TextBlock">
                     <Setter Property="VerticalAlignment" Value="Center"/>
                     <Setter Property="FontSize" Value="12"/>
@@ -105,14 +110,14 @@
         </Grid>
         <ScrollViewer Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,0,0,108" VerticalScrollBarVisibility="Hidden">
         <StackPanel Spacing="6" Padding="6,8">
-            <ToggleButton x:Name="NavTerminal" Width="40" Height="40" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
+            <ToggleButton x:Name="NavTerminal" Width="40" Height="40" Padding="0" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
                 <FontIcon Glyph="&#xE756;" FontSize="17"/>
             </ToggleButton>
-            <ToggleButton x:Name="NavPlot" Width="40" Height="40" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
+            <ToggleButton x:Name="NavPlot" Width="40" Height="40" Padding="0" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
                 <PathIcon Width="19" Height="17" Data="M0,12 L6,12 10,2 16,23 21,6 25,12 32,12 32,14 24,14 21.5,10 16,28 9.6,8 7.5,14 0,14 Z"/>
             </ToggleButton>
             <Grid>
-                <ToggleButton x:Name="NavBus" Width="40" Height="40" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
+                <ToggleButton x:Name="NavBus" Width="40" Height="40" Padding="0" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
                     <FontIcon Glyph="&#xE9D9;" FontSize="17"/>
                 </ToggleButton>
                 <Ellipse x:Name="BusDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -121,22 +126,24 @@
             <StackPanel x:Name="ToolRail" Spacing="6"/>
         </StackPanel>
         </ScrollViewer>
-        <ToggleButton x:Name="NavSettings" Grid.Row="1" Height="40" Width="40" HorizontalAlignment="Left"
+        <ToggleButton x:Name="NavSettings" Grid.Row="1" Height="40" Width="40" Padding="0" HorizontalAlignment="Left"
             Margin="6,0,0,58" VerticalAlignment="Bottom" Click="OpenSettings" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置">
             <FontIcon Glyph="&#xE713;" FontSize="17"/>
         </ToggleButton>
-        <ToggleButton x:Name="NavUpdate" Grid.Row="1" Height="40" Width="40" HorizontalAlignment="Left"
+        <ToggleButton x:Name="NavUpdate" Grid.Row="1" Height="40" Width="40" Padding="0" HorizontalAlignment="Left"
             Margin="6,0,0,12" VerticalAlignment="Bottom" Click="OpenUpdates" AutomationProperties.Name="关于和更新"
             ToolTipService.ToolTip="关于和更新">
-            <FontIcon Glyph="&#xE946;" FontSize="18"/>
+            <PathIcon Width="18" Height="18" Data="F0 M9,0 A9,9 0 0 1 9,18 A9,9 0 0 1 9,0 Z
+                M9,1.5 A7.5,7.5 0 0 1 9,16.5 A7.5,7.5 0 0 1 9,1.5 Z
+                M9,4 A1,1 0 0 1 9,6 A1,1 0 0 1 9,4 Z M8.2,7.6 H9.8 V14 H8.2 Z"/>
         </ToggleButton>
         <Ellipse x:Name="UpdateBadge" Grid.Row="1" Fill="{ThemeResource AccentFillColorDefaultBrush}" Width="9" Height="9"
                  HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="36,0,0,44" IsHitTestVisible="False" Visibility="Collapsed"/>
-        <Grid x:Name="Workspace" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="52,0,10,0" Padding="16,0,16,16"
+        <Grid x:Name="Workspace" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="52,0,10,0" Padding="16,0,16,8"
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               CornerRadius="9" BorderThickness="1">
-            <Grid Height="70" ColumnDefinitions="Auto,Auto,*,Auto">
-                <TextBlock x:Name="Heading" Text="串口终端" FontWeight="SemiBold" FontSize="26" VerticalAlignment="Center"/>
+            <Grid x:Name="WorkspaceHeader" Height="52" ColumnDefinitions="Auto,Auto,*,Auto">
+                <TextBlock x:Name="Heading" Text="串口终端" FontWeight="SemiBold" FontSize="23" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" x:Name="ConnectedState" Margin="16,0,0,0" Orientation="Horizontal" Spacing="8">
                     <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{ThemeResource TextFillColorTertiaryBrush}"/>
                     <TextBlock x:Name="StateLabel" Text="未连接" VerticalAlignment="Center" FontSize="13"
@@ -172,7 +179,7 @@
             </Grid>
             <InfoBar Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
             <Grid x:Name="TerminalLayout" Grid.Row="2" ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
-            <Grid x:Name="TerminalPanel" RowDefinitions="48,Auto,*,42" Style="{StaticResource Panel}">
+            <Grid x:Name="TerminalPanel" RowDefinitions="42,Auto,*,38" Style="{StaticResource Panel}">
                 <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="6,0,10,0">
                     <SelectorBar x:Name="ViewFormat" VerticalAlignment="Center" SelectionChanged="ViewChanged">
                         <SelectorBarItem x:Name="ViewText" Text="文本" IsSelected="True"/>
@@ -184,6 +191,10 @@
                         <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
                     </ComboBox>
                     <StackPanel x:Name="LogTools" Grid.Column="4" Orientation="Horizontal" Spacing="5">
+                        <ToggleButton x:Name="FocusLog" Width="32" Height="32" Padding="0" Click="FocusLogClicked"
+                                      ToolTipService.ToolTip="显示或隐藏连接栏 (F11)" AutomationProperties.Name="专注模式">
+                            <FontIcon x:Name="FocusIcon" Glyph="&#xE740;" FontSize="15"/>
+                        </ToggleButton>
                         <Button Style="{StaticResource Tool}" Click="OpenSearch" ToolTipService.ToolTip="查找 (Ctrl+F)" AutomationProperties.Name="查找日志">
                             <FontIcon Glyph="&#xE721;" FontSize="15"/>
                         </Button>
@@ -277,28 +288,28 @@
                     <TextBlock Grid.Column="5" x:Name="RecordCount" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextAlignment="Right"/>
                 </Grid>
             </Grid>
-            <Grid x:Name="Composer" Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto" Margin="0,10,0,0" Padding="10,9">
+            <Grid x:Name="Composer" Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto" Margin="0,6,0,0" Padding="9,6">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
-                    <TextBox x:Name="Draft" Height="38" FontSize="14" FontFamily="Consolas"
+                    <TextBox x:Name="Draft" MinHeight="36" FontSize="14" FontFamily="Consolas"
                              AcceptsReturn="True" TextWrapping="Wrap" MaxLength="196608" IsSpellCheckEnabled="False"
                              SelectionHighlightColorWhenNotFocused="#485E9A" IsTextPredictionEnabled="False"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="输入文本" Padding="10,8,10,9"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="输入文本" Padding="10,6,10,7"
                              TextChanged="DraftChanged" PreviewKeyDown="DraftKeyDown" AutomationProperties.Name="待发送内容"/>
                     <ToggleButton Grid.Column="1" x:Name="ExpandDraft" Width="34" Height="36" VerticalAlignment="Bottom"
-                            Padding="4" Click="ExpandInput" ToolTipService.ToolTip="展开或收起多行输入" AutomationProperties.Name="多行输入">
+                            Padding="4" Click="ExpandInput" ToolTipService.ToolTip="展开编辑区或恢复自动高度" AutomationProperties.Name="多行输入">
                         <FontIcon x:Name="ExpandIcon" Glyph="&#xE70E;" FontSize="14"/>
                     </ToggleButton>
                     <Button Grid.Column="2" x:Name="StopReply" Visibility="Collapsed" Content="停止应答" Click="StopReplyClicked"
                             Height="38" VerticalAlignment="Bottom" ToolTipService.ToolTip="停止自动应答并取消等待中的回复"/>
                     <Button Grid.Column="3" x:Name="Send" AutomationProperties.AutomationId="Send" Style="{StaticResource AccentButtonStyle}"
-                            Height="38" MinWidth="112" VerticalAlignment="Bottom" Click="SendClick" ToolTipService.ToolTip="发送 (Ctrl+Enter)" IsEnabled="False">
+                            Height="36" MinWidth="112" VerticalAlignment="Bottom" Click="SendClick" ToolTipService.ToolTip="发送 (Ctrl+Enter)" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="9">
                             <FontIcon Glyph="&#xE724;" FontSize="16"/>
                             <TextBlock x:Name="SendLabel" Text="发送"/>
                         </StackPanel>
                     </Button>
                 </Grid>
-                <Grid Grid.Row="1" Margin="0,6,0,0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="6">
+                <Grid Grid.Row="1" Margin="0,4,0,0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="6">
                     <ComboBox x:Name="SendFormat" Width="85" AutomationProperties.Name="发送格式" SelectionChanged="SendModeChanged" SelectedIndex="0">
                         <ComboBoxItem Content="文本"/><ComboBoxItem Content="HEX"/>
                     </ComboBox>
