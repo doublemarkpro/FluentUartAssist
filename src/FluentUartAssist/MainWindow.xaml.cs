@@ -103,6 +103,7 @@ public sealed partial class MainWindow : Window
         RenderStatus();
         _display.Start();
         _devices.Start();
+        InitializeUpdates();
     }
 
     private void SetMinimumSize()
@@ -125,6 +126,7 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        _updateTask?.Cancel();
         _job?.Cancel();
         _display.Stop();
         _devices.Stop();

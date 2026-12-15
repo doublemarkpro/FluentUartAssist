@@ -1,0 +1,201 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow
+{
+    private readonly string _updatePath = LocalFiles.PathFor("updates.json");
+    private readonly UpdateService _updates = new();
+    private UpdateSettings _checks = new();
+    private ReleaseInfo? _available;
+    private CancellationTokenSource? _updateTask;
+    private Task _downloading = Task.CompletedTask;
+    private string? _verifiedFile;
+    private bool _initializedUpdates;
+
+    private void InitializeUpdates()
+    {
+        bool installed = File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
+        PackageKind.SelectedIndex = installed ? 0 : 1;
+        InstalledVersion.Text = $"{VersionLabel.Text}    ·    Windows x64    ·    {(installed ? "安装版" : "便携版")}";
+        _checks = UpdateSettings.Load(_updatePath);
+        AutoCheck.IsOn = _checks.Automatic;
+        _initializedUpdates = true;
+        ShowLastCheck();
+        if (_checks.Due(DateTimeOffset.UtcNow)) _ = CheckVersions(true);
+    }
+
+    private void OpenUpdates(object sender, RoutedEventArgs args)
+    {
+        _plotTimer.Stop();
+        _onPlot = false;
+        NavTerminal.IsChecked = NavPlot.IsChecked = false;
+        NavUpdate.IsChecked = true;
+        Heading.Text = "关于和更新";
+        TerminalLayout.Visibility = PlotLayout.Visibility = Visibility.Collapsed;
+        UpdateLayout.Visibility = Visibility.Visible;
+    }
+
+    private void HideUpdates()
+    {
+        UpdateLayout.Visibility = Visibility.Collapsed;
+        NavUpdate.IsChecked = false;
+    }
+
+    private void ShowLastCheck() => LastCheck.Text = _checks.LastAttempt is { } when
+        ? $"上次尝试    {when.LocalDateTime:yyyy-MM-dd HH:mm}" : "尚未检查";
+
+    private void SaveChecks()
+    {
+        ShowLastCheck();
+        try { LocalFiles.Save(_updatePath, _checks); }
+        catch (Exception ex) { Notify("更新设置无法保存。" + ex.Message); }
+    }
+
+    private void AutoCheckToggled(object sender, RoutedEventArgs args)
+    {
+        if (!_initializedUpdates) return;
+        _checks = _checks with { Automatic = AutoCheck.IsOn };
+        SaveChecks();
+    }
+
+    private void SetUpdateStatus(string title, string detail, string glyph = "\uE946")
+    {
+        UpdateTitle.Text = title;
+        UpdateDetail.Text = detail;
+        UpdateGlyph.Glyph = glyph;
+    }
+
+    private void SetBusy(CancellationTokenSource? task)
+    {
+        _updateTask = task;
+        UpdateProgress.Visibility = CancelUpdate.Visibility = task != null ? Visibility.Visible : Visibility.Collapsed;
+        CheckUpdate.IsEnabled = AutoCheck.IsEnabled = task == null;
+        PackageOptions.Visibility = task == null && _available != null ? Visibility.Visible : Visibility.Collapsed;
+        GetPackage.IsEnabled = _available?.CanDownload(PackageKind.SelectedIndex == 1) == true;
+    }
+
+    private async void CheckClicked(object sender, RoutedEventArgs args) => await CheckVersions(false);
+    private void CancelUpdateClicked(object sender, RoutedEventArgs args) => _updateTask?.Cancel();
+    private void LaterClicked(object sender, RoutedEventArgs args) => OpenTerminal(sender, args);
+
+    private async Task CheckVersions(bool background)
+    {
+        if (_updateTask != null) return;
+        using var cancel = new CancellationTokenSource();
+        _available = null;
+        _verifiedFile = null;
+        RevealPackage.Visibility = NotesPanel.Visibility = UpdateBadge.Visibility = Visibility.Collapsed;
+        SetBusy(cancel);
+        SetUpdateStatus("正在检查更新…", "正在向 GitHub 请求最新正式版信息。", "\uE895");
+        _checks = _checks with { LastAttempt = DateTimeOffset.UtcNow };
+        try
+        {
+            var result = await _updates.CheckAsync(VersionLabel.Text[1..], _checks, cancel.Token);
+            if (_closed) return;
+            _checks = result.Settings;
+            if (result.Release is { } info && !string.IsNullOrWhiteSpace(info.Notes))
+            {
+                ReleaseNotes.Text = info.Notes;
+                NotesPanel.Visibility = Visibility.Visible;
+                NotesPanel.Header = $"v{info.Version} 版本说明";
+            }
+            switch (result.State)
+            {
+                case ReleaseState.Available:
+                    _available = result.Release!;
+                    UpdateBadge.Visibility = Visibility.Visible;
+                    ShowPackage();
+                    if (background && !Notice.IsOpen)
+                        Notify($"发现 FluentUartAssist v{_available.Version}，可从左下角「关于和更新」查看。", InfoBarSeverity.Informational);
+                    break;
+                case ReleaseState.Current:
+                    SetUpdateStatus("无需更新", $"GitHub 最新正式版为 v{result.Release!.Version}。", "\uE73E");
+                    break;
+                case ReleaseState.Empty:
+                    SetUpdateStatus("暂未找到正式版", "GitHub 当前没有可用的正式发布。草稿和预发布版会被忽略。");
+                    break;
+                case ReleaseState.Throttled:
+                    SetUpdateStatus("GitHub 请求受限", "请稍后重试，或前往下方 GitHub 发布页查看。", "\uE7BA");
+                    break;
+            }
+        }
+        catch (OperationCanceledException) { if (!_closed) ShowCancelled(cancel); }
+        catch (Exception ex)
+        {
+            if (_closed) return;
+            if (ex is not HttpRequestException) _checks = _checks with { Cache = null, ETag = null };
+            SetUpdateStatus("检查失败", ex is HttpRequestException
+                ? "无法访问 GitHub。请检查网络连接，或稍后重试。" : "无法解析版本信息，请稍后重试。", "\uE7BA");
+        }
+        finally { if (!_closed) { SetBusy(null); SaveChecks(); } }
+    }
+
+    private void ShowCancelled(CancellationTokenSource cancel) =>
+        SetUpdateStatus(cancel.IsCancellationRequested ? "已取消" : "请求超时", "当前版本未更改。可稍后重试。");
+
+    private void PackageChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_available != null) ShowPackage();
+    }
+
+    private void ShowPackage()
+    {
+        if (_available == null) return;
+        _verifiedFile = null;
+        RevealPackage.Visibility = Visibility.Collapsed;
+        bool portable = PackageKind.SelectedIndex == 1;
+        GetPackage.IsEnabled = _available.CanDownload(portable);
+        SetUpdateStatus($"发现新版本 v{_available.Version}", GetPackage.IsEnabled
+            ? _available.FileName(portable) + "    ·    下载前验证发布清单签名，完成后核对 SHA-256。"
+            : "此版本缺少对应的包或签名。请选择其他包或查看 GitHub 发布页。", "\uE895");
+    }
+
+    private void DownloadClicked(object sender, RoutedEventArgs args)
+    {
+        if (_updateTask == null && _available is { } release)
+            _downloading = DownloadPackage(release, PackageKind.SelectedIndex == 1);
+    }
+
+    private async Task DownloadPackage(ReleaseInfo release, bool portable)
+    {
+        using var cancel = new CancellationTokenSource();
+        SetBusy(cancel);
+        RevealPackage.Visibility = Visibility.Collapsed;
+        SetUpdateStatus("正在验证签名并下载…", release.FileName(portable), "\uE896");
+        var progress = new Progress<long>(size =>
+        {
+            if (!_closed && _updateTask == cancel) UpdateDetail.Text = $"{release.FileName(portable)}    ·    {size / 1048576.0:F1} MiB";
+        });
+        try
+        {
+            _verifiedFile = await _updates.DownloadAsync(release, portable, LocalFiles.PathFor("Updates"), progress, cancel.Token);
+            if (_closed) return;
+            SetUpdateStatus("签名和 SHA-256 校验通过", "请先保存日志、断开串口并退出程序。" +
+                (portable ? "请将 ZIP 解压到新目录。" : "再从下载目录手动运行安装程序。"), "\uE73E");
+            RevealPackage.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException) { if (!_closed) ShowCancelled(cancel); }
+        catch (Exception ex)
+        {
+            if (!_closed) SetUpdateStatus("下载或验证失败",
+                ex is CryptographicException or InvalidDataException ? ex.Message :
+                    "请检查网络连接和磁盘空间。当前版本未更改。", "\uE7BA");
+        }
+        finally { if (!_closed) SetBusy(null); }
+    }
+
+    private void RevealClicked(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            if (!File.Exists(_verifiedFile)) { ShowPackage(); return; }
+            Process.Start(new ProcessStartInfo(Path.GetDirectoryName(_verifiedFile)!) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Notify("无法打开更新目录。" + ex.Message); }
+    }
+}

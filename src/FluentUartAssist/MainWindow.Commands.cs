@@ -244,7 +244,7 @@ public sealed partial class MainWindow
 
     private void UpdateSend()
     {
-        StopSending.Visibility = _job != null ? Visibility.Visible : Visibility.Collapsed;
+        StopFromUpdate.Visibility = StopSending.Visibility = _job != null ? Visibility.Visible : Visibility.Collapsed;
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
         Batch.IsEnabled = FileSend.IsEnabled = CanSend && _answer == null;
         Answer.IsEnabled = _answer != null || CanSend && _job == null;

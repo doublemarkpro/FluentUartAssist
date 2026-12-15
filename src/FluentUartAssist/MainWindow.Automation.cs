@@ -19,11 +19,13 @@ public sealed partial class MainWindow
     private async void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
     {
         if (_exiting) { e.Cancel = true; return; }
-        if (_record == null && _answer == null && _job == null && !_captureStopping) return;
+        if (_record == null && _answer == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;
         _exiting = true;
         Root.IsHitTestVisible = false;
         _job?.Cancel();
+        _updateTask?.Cancel();
+        await _downloading;
         await StopAnswer();
         await StopCapture();
         await _captureDrain;
