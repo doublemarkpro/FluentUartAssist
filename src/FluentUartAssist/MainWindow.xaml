@@ -661,15 +661,34 @@
                         <TextBlock Grid.Row="2" x:Name="TraceRange" Style="{StaticResource Caption}"/>
                     </Grid>
                     <ListView x:Name="AlarmView" Grid.Row="1" Visibility="Collapsed" AutomationProperties.Name="报警和恢复记录"/>
-                    <Grid x:Name="FrameView" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*" Padding="16,8,16,12" RowSpacing="8">
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                            <TextBlock x:Name="FrameStats" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                            <Button Grid.Column="1" Content="复制" Click="CopyFrames"/>
-                            <Button Grid.Column="2" Content="清空" Click="ClearFrames"/>
+                    <Grid x:Name="FrameView" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,Auto,*" Padding="14,4,14,10" RowSpacing="8">
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+                            <ComboBox x:Name="FrameKind" Width="126" AutomationProperties.Name="诊断视图"/>
+                            <CheckBox Grid.Column="1" x:Name="FrameScope" Content="当前组" MinWidth="0"/>
+                            <ToggleButton Grid.Column="2" x:Name="FrameHold" Content="冻结" ToolTipService.ToolTip="仅冻结诊断视图，后台继续轮询和计数"/>
+                            <TextBlock Grid.Column="3" x:Name="FrameHint" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <Button Grid.Column="4" Content="复制详情" Click="CopyFrames"/>
+                            <Button Grid.Column="5" x:Name="CopyList" Content="复制列表" Click="CopyFrameList"/>
+                            <Button Grid.Column="6" Content="清空" Click="ClearFrames" ToolTipService.ToolTip="清除所有组的通信诊断和统计"/>
                         </Grid>
-                        <ScrollViewer Grid.Row="1">
-                            <TextBlock x:Name="FrameText" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-                        </ScrollViewer>
+                        <TextBlock x:Name="FrameStats" Grid.Row="1" TextWrapping="Wrap" FontSize="13" IsTextSelectionEnabled="True"/>
+                        <Grid Grid.Row="2" ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                            <ListView x:Name="FrameList" AutomationProperties.Name="最近 200 次通信" SelectionChanged="SelectFrame">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Padding="0,6" Spacing="2">
+                                            <TextBlock Text="{Binding Title}" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <Border Grid.Column="1" x:Name="FrameDetail" Padding="12,8" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="6">
+                                <ScrollViewer x:Name="FrameScroll">
+                                    <TextBlock x:Name="FrameText" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
                     </Grid>
                     <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,6,0,0">
                         <Grid ColumnDefinitions="*,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">

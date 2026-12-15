@@ -48,6 +48,26 @@ public sealed class RegisterEditorTests
     }
 
     [Fact]
+    public void OlderTemplatesLoadWithZeroBasedAddressesAndNewSettingsRoundTrip()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"Version":1,"Groups":[{"Address":5,"Count":2}]}""");
+            var old = DeviceTemplate.Load(path).Groups.Single();
+            Assert.Equal(AddressView.Zero, old.Addressing);
+            Assert.Equal(0, old.Retries);
+            var edited = old with { Addressing = AddressView.Plc, Gap = 15, Retries = 2, FailureLimit = 4, ProbePeriod = 8000, Priority = 2 };
+            new DeviceTemplate(1, [edited]).Save(path);
+            var saved = DeviceTemplate.Load(path).Groups.Single();
+            Assert.Equal("40006", saved.DisplayAddress(0));
+            Assert.Equal("5", saved.Read(ModbusMode.Rtu).Address);
+            Assert.Equal((15, 2, 4, 8000, 2), (saved.Gap, saved.Retries, saved.FailureLimit, saved.ProbePeriod, saved.Priority));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void ExplicitInverseIsRequiredForExpressions()
     {
         var field = new PayloadField { Scale = 0.1 };

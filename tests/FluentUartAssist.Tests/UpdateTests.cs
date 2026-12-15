@@ -203,6 +203,30 @@ public class UpdateTests
         Assert.False(check.Release.CanDownload(false));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, 2)]
+    [InlineData(HttpStatusCode.BadGateway, 2)]
+    [InlineData(HttpStatusCode.TooManyRequests, 1)]
+    public async Task FallbackRetriesTemporaryManifestErrorsOnly(HttpStatusCode status, int expected)
+    {
+        int attempts = 0;
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var sums = Encoding.ASCII.GetBytes(new string('0', 64) + "  FluentUartAssist-1.2.7-win-x64.zip\n");
+        var sig = key.SignData(sums, HashAlgorithmName.SHA256);
+        using var client = new HttpClient(new Handler(request => request.RequestUri!.Segments.Last() switch
+        {
+            "latest" => new(HttpStatusCode.Found) { Headers = { Location = new("https://github.com/doublemarkpro/FluentUartAssist/releases/tag/v1.2.7") } },
+            "SHA256SUMS" when ++attempts == 1 => new(status),
+            "SHA256SUMS" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(sums) },
+            "SHA256SUMS.sig" => new(HttpStatusCode.OK) { Content = new StringContent(Convert.ToBase64String(sig)) },
+            _ => throw new InvalidOperationException()
+        }));
+        var check = await new UpdateService(client, key.ExportSubjectPublicKeyInfoPem()).CheckAsync("1.2.6",
+            new(ApiRetryAt: DateTimeOffset.UtcNow.AddMinutes(1)), default);
+        Assert.Equal(expected, attempts);
+        Assert.Equal(expected == 2, check.Release!.CanDownload(true));
+    }
+
     [Fact]
     public void StartupCheckRequiresOptInAndWaitsOneDay()
     {

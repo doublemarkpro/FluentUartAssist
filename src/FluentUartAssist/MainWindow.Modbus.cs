@@ -11,6 +11,8 @@ public sealed partial class MainWindow
     private sealed class GroupState(PollGroup group)
     {
         public PollGroup Group = group;
+        public readonly Guid Id = Guid.NewGuid();
+        public BusStatistics Stats = new();
         public byte[]? Bytes;
         public string State = "";
         public long Good, Bad;
@@ -32,6 +34,7 @@ public sealed partial class MainWindow
 
     private void InitializeBus()
     {
+        InitializeDiagnostics();
         BusSource.ItemsSource = new[] { "模拟设备", "RTU · 串口", "ASCII · 串口", "TCP · 网络" };
         BusSource.SelectedIndex = 0;
         BusSource.SelectionChanged += (_, _) =>
@@ -334,6 +337,7 @@ public sealed partial class MainWindow
         Notice.IsOpen = false;
         _busCancel = new();
         UpdateSend();
+        _busTime.Start();
         _busTask = RunBus(client, repeat, write, _busCancel.Token);
     }
 
@@ -387,7 +391,7 @@ public sealed partial class MainWindow
                 var error = failure?.Message;
                 g.Elapsed = watch.ElapsedMilliseconds;
                 g.Failed = error != null;
-                LogFrame(g.Group, client, g.Elapsed, error);
+                LogFrame(g, request, client, g.Elapsed, failure);
                 try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error, BusEndpoint); }
                 catch (Exception ex) { Notify(ex.Message); await CloseCsv(); }
                 if (BusLayout.Visibility == Visibility.Visible)
@@ -414,6 +418,7 @@ public sealed partial class MainWindow
                 _tcp = null;
                 if (!_exiting && !_closed) Notify("TCP 已断开，请检查连接后手动重连。", InfoBarSeverity.Warning);
             }
+            _busTime.Stop();
             _schedule = null;
             _busSerial = false;
             _busCancel?.Dispose();

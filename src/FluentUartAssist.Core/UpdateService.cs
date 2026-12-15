@@ -182,10 +182,8 @@ public sealed class UpdateService
         // Enable downloads only for packages found in the signed manifest for this exact tag.
         try
         {
-            using var sums = await GetAsset(info.Tag, "SHA256SUMS", token).ConfigureAwait(false);
-            byte[] manifest = await Small(sums, 8192, token).ConfigureAwait(false);
-            using var signature = await GetAsset(info.Tag, "SHA256SUMS.sig", token).ConfigureAwait(false);
-            byte[] sig = await Small(signature, 512, token).ConfigureAwait(false);
+            byte[] manifest = await ReadPageAsset(info.Tag, "SHA256SUMS", 8192, token).ConfigureAwait(false);
+            byte[] sig = await ReadPageAsset(info.Tag, "SHA256SUMS.sig", 512, token).ConfigureAwait(false);
             foreach (bool portable in new[] { false, true })
             {
                 string name = info.FileName(portable);
@@ -204,6 +202,26 @@ public sealed class UpdateService
         }
         ct.ThrowIfCancellationRequested();
         return result;
+    }
+
+    // A release tag can become visible before a mirror serves both signed-manifest files.
+    // Retry only the small metadata fetch, under the page's existing deadline.
+    private async Task<byte[]> ReadPageAsset(string tag, string name, int limit, CancellationToken token)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var asset = await GetAsset(tag, name, token).ConfigureAwait(false);
+                return await Small(asset, limit, token).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex) when (attempt < 2 && ex.StatusCode is null or
+                HttpStatusCode.NotFound or HttpStatusCode.RequestTimeout or HttpStatusCode.InternalServerError or
+                HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
+            {
+                await Task.Delay(400 << attempt, token).ConfigureAwait(false);
+            }
+        }
     }
 
     private static ReleaseCheck Result(string local, ReleaseInfo release, UpdateSettings next, bool page)
@@ -253,7 +271,7 @@ public sealed class UpdateService
             using (response)
             {
                 if ((int)response.StatusCode is < 300 or >= 400 || response.Headers.Location is not { } destination)
-                    throw new HttpRequestException($"GitHub 下载失败（HTTP {(int)response.StatusCode}）。");
+                    throw new HttpRequestException($"GitHub 下载失败（HTTP {(int)response.StatusCode}）。", null, response.StatusCode);
                 uri = new Uri(uri, destination);
                 if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
                     uri.Host is not ("github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"))

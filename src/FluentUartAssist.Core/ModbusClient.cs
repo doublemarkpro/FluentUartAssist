@@ -54,8 +54,9 @@ public abstract class ModbusClient : IDisposable
         byte[] reply;
         if (cmd.Mode == ModbusMode.Rtu)
         {
-            if (rx.Length is < 5 or > 256 || !Checksums.Calculate(rx[..^2], Checksum.Modbus).AsSpan().SequenceEqual(rx.AsSpan(^2)))
-                throw new InvalidDataException("RTU 长度或 CRC 错误。");
+            if (rx.Length is < 5 or > 256) throw new InvalidDataException("RTU 帧长度错误。");
+            if (!Checksums.Calculate(rx[..^2], Checksum.Modbus).AsSpan().SequenceEqual(rx.AsSpan(^2)))
+                throw BusFrame.InvalidChecksum(BusResult.Crc);
             reply = rx[..^2];
         }
         else if (cmd.Mode == ModbusMode.Ascii)
@@ -65,7 +66,7 @@ public abstract class ModbusClient : IDisposable
             byte[] data;
             try { data = Convert.FromHexString(Encoding.ASCII.GetString(rx, 1, rx.Length - 3)); }
             catch (FormatException) { throw new InvalidDataException("ASCII 帧含无效十六进制数据。"); }
-            if (Checksums.Calculate(data, Checksum.Sum8)[0] != 0) throw new InvalidDataException("LRC 错误。");
+            if (Checksums.Calculate(data, Checksum.Sum8)[0] != 0) throw BusFrame.InvalidChecksum(BusResult.Lrc);
             reply = data[..^1];
         }
         else

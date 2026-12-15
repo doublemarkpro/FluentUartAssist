@@ -8,8 +8,6 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private TcpModbusClient? _tcp;
-    private readonly Queue<string> _frames = [];
-    private long _requests, _errors, _timeouts;
 
     private void ResetBusData()
     {
@@ -81,16 +79,6 @@ public sealed partial class MainWindow
         }
     }
 
-    private void LogFrame(PollGroup group, ModbusClient client, long ms, string? failure)
-    {
-        _requests++;
-        if (failure != null) _errors++;
-        if (failure?.Contains("超时") == true) _timeouts++;
-        if (_frames.Count == 100) _frames.Dequeue();
-        _frames.Enqueue($"{DateTime.Now:HH:mm:ss.fff}  {BusSource.SelectedItem}  ·  {group.Name}  ·  {ms} ms  {failure}\n" +
-            $"TX  {Packet.FormatHex(client.LastTx)}\nRX  {(client.LastRx.Length > 0 ? Packet.FormatHex(client.LastRx) : "—")}");
-    }
-
     private string BusEndpoint => BusSource.SelectedIndex switch
         {
             0 => "模拟设备 · 本地内存",
@@ -100,22 +88,6 @@ public sealed partial class MainWindow
     private void UpdateTotals()
     {
         BusTotals.Text = $"{BusEndpoint}    ·    {_groups.Count} 组    ·    请求 {_requests}    ·    失败 {_errors}    ·    超时 {_timeouts}";
-    }
-
-    private void RenderFrames()
-    {
-        FrameView.Visibility = BusViews.SelectedItem == FrameTab ? Visibility.Visible : Visibility.Collapsed;
-        if (FrameView.Visibility != Visibility.Visible) return;
-        FrameStats.Text = $"共 {_requests} 次   ·   成功 {_requests - _errors}   ·   失败 {_errors}   ·   超时 {_timeouts}";
-        FrameText.Text = _frames.Count == 0 ? "等待通信，显示最近 100 次请求和响应。" : string.Join("\n\n", _frames.Reverse());
-    }
-
-    private void CopyFrames(object sender, RoutedEventArgs args) => CopyValue(FrameText.Text);
-    private void ClearFrames(object sender, RoutedEventArgs args) { ResetFrames(); UpdateTotals(); RenderFrames(); }
-    private void ResetFrames()
-    {
-        _frames.Clear();
-        _requests = _errors = _timeouts = 0;
     }
 
     private void WriteBus() => EditWrite(-1);
@@ -192,7 +164,7 @@ public sealed partial class MainWindow
     private async Task RunWrite(ModbusClient client, ModbusRequest cmd, CancellationToken token)
     {
         var g = SelectedGroup;
-        string? failure = null;
+        Exception? failure = null;
         var watch = Stopwatch.StartNew();
         try
         {
@@ -201,10 +173,11 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            failure = ex is OperationCanceledException ? "写入等待已取消" : ex.Message;
-            g.State = $"{failure}  ·  未确认写入，请先读取核对。";
+            failure = ex;
+            string message = ex is OperationCanceledException ? "写入等待已取消" : ex.Message;
+            g.State = $"{message}  ·  未确认写入，请先读取核对。";
         }
-        LogFrame(g.Group, client, watch.ElapsedMilliseconds, failure);
+        LogFrame(g, cmd, client, watch.ElapsedMilliseconds, failure);
         if (!_closed) RenderBus();
     }
 }
