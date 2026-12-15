@@ -10,6 +10,20 @@ public sealed record PollGroup
     public int Period { get; init; } = 1000;
     public int Timeout { get; init; } = 1000;
     public bool Enabled { get; init; } = true;
+    public PayloadField[] Fields { get; init; } = [];
+    public static PollGroup Demo() => new()
+    {
+        Name = "传感器示例",
+        Fields =
+        [
+            new() { Name = "温度", Type = ValueTypeCode.Float32, Order = "CDAB", Digits = 1, Unit = "°C" },
+            new() { Name = "湿度", ByteOffset = 4, Scale = 0.1, Digits = 1, Unit = "%RH", High = 58 },
+            new() { Name = "转速", ByteOffset = 6, Unit = "rpm" },
+            new() { Name = "电压", Type = ValueTypeCode.Float32, ByteOffset = 8, Unit = "V" },
+            new() { Name = "状态", Type = ValueTypeCode.BitField, ByteOffset = 12, Bits = 3, Labels = "运行,故障,远程" }
+        ]
+    };
+
     public bool Bits => Function < 3;
     public int PayloadLength => Bits ? (Count + 7) / 8 : Count * 2;
     public string Description => $"站 {Unit}   ·   {Function:X2}   ·   {Address} – {Address + Count - 1}   ·   {Period} ms";
@@ -23,6 +37,10 @@ public sealed record PollGroup
         if (Period is < 50 or > 3600000 || Timeout is < 50 or > 60000)
             throw new ArgumentException("周期应为 50 至 3600000 ms，超时应为 50 至 60000 ms。");
         Read(ModbusMode.Tcp).Build();
+        if (Fields == null || Fields.Length > 128 || Fields.Any(f => f == null)) throw new ArgumentException("每组最多 128 个字段。");
+        foreach (var field in Fields) field.Validate(PayloadLength);
+        if (Fields.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Fields.Length)
+            throw new ArgumentException("同一组内字段名不能重复。");
     }
 
     public static int Parse(string value, string name) => ModbusRequest.Number(value, name, 0, 3600000);

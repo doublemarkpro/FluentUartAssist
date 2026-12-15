@@ -540,8 +540,39 @@
                 </Grid>
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*">
                     <SelectorBar x:Name="BusViews" SelectionChanged="BusViewChanged">
-                        <SelectorBarItem x:Name="RawTab" Text="原始数据" IsSelected="True"/>
+                        <SelectorBarItem x:Name="FieldTab" Text="解析字段" IsSelected="True"/>
+                        <SelectorBarItem x:Name="RawTab" Text="原始数据"/>
                     </SelectorBar>
+                    <Grid x:Name="FieldView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,4,0,4">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
+                            <TextBlock x:Name="FieldHint" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <Button Grid.Column="1" Content="＋ 新建字段" Click="AddField"/>
+                            <Button Grid.Column="2" x:Name="EditValue" Content="编辑…" Click="EditField"/>
+                            <Button Grid.Column="3" x:Name="DeleteValue" Click="DeleteField" AutomationProperties.Name="移除字段" ToolTipService.ToolTip="移除字段"><FontIcon Glyph="&#xE74D;" FontSize="15"/></Button>
+                        </Grid>
+                        <Grid Margin="18,4,18,8" Grid.Row="1" ColumnDefinitions="1.2*,2*,1.4*,1.6*,0.7*,0.9*">
+                            <TextBlock Text="名称" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="1" Text="偏移 · 类型 / 字节序" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="2" Text="原始字节" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="3" Text="解析值" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="4" Text="单位" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="5" Text="状态" Style="{StaticResource Caption}"/>
+                        </Grid>
+                        <ListView x:Name="FieldRows" Grid.Row="2" SelectionChanged="FieldSelected" DoubleTapped="FieldTapped" AutomationProperties.Name="解析字段">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="core:DecodedValue">
+                                    <Grid ColumnDefinitions="1.2*,2*,1.4*,1.6*,0.7*,0.9*" MinHeight="36">
+                                        <TextBlock Grid.Column="0" Text="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Format}" ToolTipService.ToolTip="{x:Bind Format}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind Raw}" ToolTipService.ToolTip="{x:Bind Raw}" FontSize="13" FontFamily="Consolas" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="3" Text="{x:Bind Text}" ToolTipService.ToolTip="{x:Bind Text}" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="4" Text="{x:Bind Unit}" ToolTipService.ToolTip="{x:Bind Unit}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="5" Text="{x:Bind Status}" ToolTipService.ToolTip="{x:Bind Status}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
                     <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,*" Margin="0,6,0,0">
                         <Grid Margin="18,4,18,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
                             <TextBlock Text="地址" Style="{StaticResource Caption}"/>

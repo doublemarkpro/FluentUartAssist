@@ -16,7 +16,7 @@ public sealed partial class MainWindow
         public long Good, Bad;
     }
 
-    private readonly List<GroupState> _groups = [new(new())];
+    private readonly List<GroupState> _groups = [new(PollGroup.Demo())];
     private GroupState SelectedGroup => _groups[Math.Max(0, BusGroup.SelectedIndex)];
     private CancellationTokenSource? _busCancel;
     private Task _busTask = Task.CompletedTask;
@@ -89,6 +89,7 @@ public sealed partial class MainWindow
             ? "模拟设备  ·  不会连接实际设备，配置中可修改起始地址和周期。"
             : "请先连接串口。地址从 0 开始，支持十进制或 0x 前缀。";
         BusBytes.Text = "Payload  " + (g.Bytes == null ? "—" : Packet.FormatHex(g.Bytes));
+        RenderFields(g);
         bool raw = BusViews.SelectedItem == RawTab;
         RawView.Visibility = raw ? Visibility.Visible : Visibility.Collapsed;
         BusEmpty.Visibility = raw && g.Bytes == null ? Visibility.Visible : Visibility.Collapsed;
@@ -126,9 +127,10 @@ public sealed partial class MainWindow
         var count = InputBox("数量", original.Count);
         var period = InputBox("轮询周期 (ms)", original.Period);
         var timeout = InputBox("响应超时 (ms)", original.Timeout);
+        var clear = new CheckBox { Content = "移除原有字段（缩小范围或切换位表时可选）" };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Width = 410, Spacing = 10, Children =
-            { name, FormLine(unit, function), FormLine(start, count), FormLine(period, timeout), error } };
+            { name, FormLine(unit, function), FormLine(start, count), FormLine(period, timeout), clear, error } };
         var dialog = Dialog("读取配置", new ScrollViewer { Content = form }, "保存");
         PollGroup? updated = null;
         dialog.PrimaryButtonClick += (_, e) =>
@@ -137,6 +139,7 @@ public sealed partial class MainWindow
             {
                 updated = original with
                 {
+                    Fields = clear.IsChecked == true ? [] : original.Fields,
                     Name = name.Text.Trim(), Unit = PollGroup.Parse(unit.Text, "站号"), Function = (byte)(function.SelectedIndex + 1),
                     Address = PollGroup.Parse(start.Text, "地址"), Count = PollGroup.Parse(count.Text, "数量"),
                     Period = PollGroup.Parse(period.Text, "周期"), Timeout = PollGroup.Parse(timeout.Text, "超时")
@@ -149,6 +152,7 @@ public sealed partial class MainWindow
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || updated == null || _closed) return;
         int index = BusGroup.SelectedIndex;
         _groups[index] = new(updated);
+        if (updated.Fields.Length == 0) BusViews.SelectedItem = RawTab;
         SelectGroup(index);
         RenderBus();
     }
