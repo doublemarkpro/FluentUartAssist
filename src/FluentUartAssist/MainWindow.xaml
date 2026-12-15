@@ -48,7 +48,7 @@
                 </Style>
             </ResourceDictionary>
         </Grid.Resources>
-        <Grid ColumnDefinitions="*,Auto,148">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,148" ColumnSpacing="2">
             <Grid x:Name="TitleDrag" Background="Transparent">
                 <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0">
                     <Image Source="ms-appx:///Assets/Logo.png" Width="24" Height="24"/>
@@ -56,7 +56,48 @@
                     <TextBlock x:Name="VersionLabel" Style="{StaticResource Caption}"/>
                 </StackPanel>
             </Grid>
-            <Button x:Name="ThemeButton" Grid.Column="1" Style="{StaticResource Tool}" Click="ToggleTheme"
+            <Button x:Name="Sessions" Grid.Column="1" Style="{StaticResource Tool}"
+                    ToolTipService.ToolTip="查看会话和收发计数，Ctrl+Tab 切换窗口" AutomationProperties.Name="会话列表">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Width="16" Height="16" Data="M1,4 L12,4 12,15 1,15 Z M2.3,5.3 L2.3,13.7 10.7,13.7 10.7,5.3 Z M4,1 H15 V12 H13.7 V2.3 H4 Z"/>
+                    <TextBlock x:Name="SessionLabel" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="13"
+                               TextTrimming="CharacterEllipsis" MaxWidth="176"/>
+                    <TextBlock x:Name="ActivePort" VerticalAlignment="Center" FontSize="13" Foreground="{ThemeResource Receive}"/>
+                    <TextBlock x:Name="WindowCount" Style="{StaticResource Caption}"/>
+                    <FontIcon Glyph="&#xE70D;" FontSize="10"/>
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout x:Name="SessionFlyout" Opening="SessionsOpening" Closed="SessionsClosed" Placement="BottomEdgeAlignedRight">
+                        <StackPanel Width="340" Spacing="10">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock x:Name="SessionsTitle" Text="串口会话" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Style="{StaticResource Tool}" Content="重命名当前会话" Click="RenameSession"/>
+                            </Grid>
+                            <ScrollViewer MaxHeight="312" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="SessionList" Spacing="4"/>
+                            </ScrollViewer>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <Button Style="{StaticResource Tool}" Click="NewSession">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE710;" FontSize="14"/>
+                                        <TextBlock Text="新建会话"/>
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Text="Ctrl + N" Style="{StaticResource Caption}" Grid.Column="1" Margin="0,0,8,0"/>
+                            </Grid>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button Grid.Column="2" Style="{StaticResource Tool}" Click="NewSession" AutomationProperties.Name="新建会话"
+                    ToolTipService.ToolTip="新建会话窗口 (Ctrl+N)">
+                <Button.KeyboardAccelerators>
+                    <KeyboardAccelerator Key="N" Modifiers="Control"/>
+                </Button.KeyboardAccelerators>
+                <FontIcon Glyph="&#xE710;" FontSize="15"/>
+            </Button>
+            <Button x:Name="ThemeButton" Grid.Column="3" Style="{StaticResource Tool}" Click="ToggleTheme"
                     AutomationProperties.Name="切换深浅色" ToolTipService.ToolTip="切换深浅色">
                 <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16"/>
             </Button>
@@ -122,11 +163,11 @@
                               SelectionChanged="EncodingChanged" ToolTipService.ToolTip="接收编码" AutomationProperties.Name="接收编码">
                         <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
                     </ComboBox>
-                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="5">
+                    <StackPanel x:Name="LogTools" Grid.Column="4" Orientation="Horizontal" Spacing="5">
                         <Button Style="{StaticResource Tool}" Click="OpenSearch" ToolTipService.ToolTip="查找 (Ctrl+F)" AutomationProperties.Name="查找日志">
                             <FontIcon Glyph="&#xE721;" FontSize="15"/>
                         </Button>
-                        <Button x:Name="Pause" Style="{StaticResource Tool}" Click="TogglePause" ToolTipService.ToolTip="只暂停显示，继续接收和计数">
+                        <Button x:Name="Pause" Style="{StaticResource Tool}" Click="TogglePause" AutomationProperties.Name="暂停或继续显示" ToolTipService.ToolTip="只暂停显示，继续接收和计数">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <FontIcon x:Name="PauseGlyph" Glyph="&#xE769;" FontSize="15"/>
                                 <TextBlock x:Name="PauseLabel" Text="暂停" FontSize="13"/>
@@ -398,7 +439,7 @@
                 <FontIcon Glyph="&#xE7A7;" FontSize="14"/>
             </Button>
             <TextBlock x:Name="SessionInfo" Grid.Column="5" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="8">
+            <StackPanel x:Name="LineTools" Grid.Column="6" Orientation="Horizontal" Spacing="8">
                 <ToggleButton x:Name="Dtr" Content="DTR" Padding="6,2" FontSize="12" IsEnabled="False" Click="ChangeLine"/>
                 <ToggleButton x:Name="Rts" Content="RTS" Padding="6,2" FontSize="12" IsEnabled="False" Click="ChangeLine"/>
                 <TextBlock x:Name="Cts" Text="CTS —" Style="{StaticResource Caption}"/>

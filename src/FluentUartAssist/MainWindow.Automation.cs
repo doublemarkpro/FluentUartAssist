@@ -13,22 +13,37 @@ public sealed partial class MainWindow
 {
     private LogConsumer? _record, _answer;
     private volatile string _progress = "";
-    private bool _exiting, _captureStopping;
+    private bool _exiting, _draining, _captureStopping;
     private Task _captureDrain = Task.CompletedTask;
 
-    private async void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
+    private void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
     {
         if (_exiting) { e.Cancel = true; return; }
-        if (_record == null && _answer == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
+        if (!_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;
         _exiting = true;
         Root.IsHitTestVisible = false;
+        _display.Stop();
+        _devices.Stop();
+        _plotTimer.Stop();
         _job?.Cancel();
         _updateTask?.Cancel();
-        await _downloading;
+        FinishPendingClose();
+    }
+
+    // An in-flight connection change calls this again when its device operation finishes.
+    private async void FinishPendingClose()
+    {
+        if (!_exiting || _busy || _draining || _closed) return;
+        _draining = true;
         await StopAnswer();
+        if (_session is { } session)
+        {
+            await session.DisposeAsync();
+            _session = null;
+        }
         await StopCapture();
-        await _captureDrain;
+        await _downloading;
         DispatcherQueue.TryEnqueue(() =>
         {
             AppWindow.Closing -= ClosingWindow;
@@ -92,7 +107,7 @@ public sealed partial class MainWindow
         bool binary = type.SelectedIndex == 0;
         try
         {
-            var path = await PickSave($"UART-live-{DateTime.Now:yyyyMMdd-HHmmss}", binary ? ".bin" : ".txt", "串口记录");
+            var path = await PickSave(LogFileName("live"), binary ? ".bin" : ".txt", "串口记录");
             if (path == null || _session != session || _busy) return;
             var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 65536, true);
             _record = LogConsumer.Record(_vm.Log, stream, binary);

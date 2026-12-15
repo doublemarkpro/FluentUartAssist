@@ -36,37 +36,45 @@ public sealed partial class MainWindow : Window
     private ScrollViewer? _logScroll;
     private bool _scrollPending;
     private Dictionary<string, string> _names = [];
-    private readonly Preferences _saved = Preferences.Load(LocalFiles.PathFor("settings.json"));
+    private readonly string _settingsPath;
     private string? SelectedPort => Ports.SelectedItem is string label
         ? _names.FirstOrDefault(pair => pair.Value == label).Key : null;
     private Charset TxEncoding => (Charset)SendCharset.SelectedIndex;
     private Charset RxEncoding => (Charset)ReceiveCharset.SelectedIndex;
 
-    public MainWindow()
+    internal MainWindow(SessionGroup<MainWindow> windows, MainWindow? source = null)
     {
         InitializeComponent();
+        _windows = windows;
+        _slot = windows.Add(this);
+        _settingsPath = LocalFiles.PathFor(SessionGroup<MainWindow>.SettingsFile(_slot));
+        var saved = source != null && !File.Exists(_settingsPath)
+            ? new Preferences { Terminal = source._style, Theme = (int)source.Root.RequestedTheme }
+            : Preferences.Load(_settingsPath);
+        _sessionName = saved.SessionName;
+        _launchFrom = source?.AppWindow.Id;
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleDrag);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo.ico"));
         VersionLabel.Text = "v" + Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
-        _style = _saved.Terminal;
+        _style = saved.Terminal;
         ApplyFont();
         Records.Document.UndoLimit = 0;
         Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(TerminalShortcuts), true);
-        _options = _saved.Port;
+        _options = saved.Port;
         Summary.Text = _options.Summary;
         string savedBaud = _options.BaudRate.ToString(CultureInfo.InvariantCulture);
         string[] baudRates = ["1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000"];
         if (!baudRates.Contains(savedBaud)) baudRates = [.. baudRates, savedBaud];
         Baud.ItemsSource = baudRates;
         Baud.SelectedIndex = Array.IndexOf(baudRates, savedBaud);
-        ReceiveCharset.SelectedIndex = (int)_saved.Receive;
-        SendCharset.SelectedIndex = (int)_saved.Send;
-        Ending.SelectedIndex = (int)_saved.TextEnding;
-        Timestamp.IsChecked = _saved.Timestamp;
-        Root.RequestedTheme = (ElementTheme)_saved.Theme;
-        ViewFormat.SelectedItem = _saved.HexView ? ViewHex : ViewText;
+        ReceiveCharset.SelectedIndex = (int)saved.Receive;
+        SendCharset.SelectedIndex = (int)saved.Send;
+        Ending.SelectedIndex = (int)saved.TextEnding;
+        Timestamp.IsChecked = saved.Timestamp;
+        Root.RequestedTheme = (ElementTheme)saved.Theme;
+        ViewFormat.SelectedItem = saved.HexView ? ViewHex : ViewText;
         Reformat();
         _display.Tick += (_, _) => Tick();
         _devices.Tick += RefreshPorts;
@@ -75,16 +83,19 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
         _ready = true;
         ApplyTheme();
+        UpdateSessionLabels();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
         Root.Loaded -= OnLoaded;
         double scale = Root.XamlRoot.RasterizationScale;
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        var area = DisplayArea.GetFromWindowId(_launchFrom ?? AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         int width = Math.Min((int)(1180 * scale), area.Width - 32);
         int height = Math.Min((int)(840 * scale), area.Height - 32);
-        AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        int offset = (int)(28 * scale) * ((_slot - 1) % 5);
+        AppWindow.MoveAndResize(new(area.X + Math.Min(area.Width - width, (area.Width - width) / 2 + offset),
+            area.Y + Math.Min(area.Height - height, (area.Height - height) / 2 + offset), width, height));
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
         Root.SizeChanged += (_, _) => ConnectedState.Visibility = Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
@@ -117,7 +128,7 @@ public sealed partial class MainWindow : Window
     {
         if (_closed || Root.XamlRoot is null || AppWindow.Presenter is not OverlappedPresenter presenter) return;
         double scale = Root.XamlRoot.RasterizationScale;
-        presenter.PreferredMinimumWidth = (int)(800 * scale);
+        presenter.PreferredMinimumWidth = (int)(MinimumWidth * scale);
         presenter.PreferredMinimumHeight = (int)(645 * scale);
     }
 
@@ -138,7 +149,11 @@ public sealed partial class MainWindow : Window
         _display.Stop();
         _devices.Stop();
         _plotTimer.Stop();
+        _sessionRows.Clear();
+        SessionList.Children.Clear();
         if (_session is { } session) await session.DisposeAsync();
+        _windows.Remove(this);
+        UpdateSessionLabels();
     }
 
     private void SavePreferences()
@@ -146,13 +161,14 @@ public sealed partial class MainWindow : Window
         int baud = int.TryParse(Baud.Text, out var speed) && speed > 0 ? speed : _options.BaudRate;
         var prefs = new Preferences
         {
+            SessionName = _sessionName,
             Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },
             Terminal = _style,
             Receive = RxEncoding, Send = TxEncoding, Timestamp = Timestamp.IsChecked == true,
             Theme = (int)Root.RequestedTheme, HexView = ViewFormat.SelectedItem == ViewHex,
             TextEnding = (LineEnding)(_draftMode == 0 ? Ending.SelectedIndex : _endings[0])
         };
-        try { LocalFiles.Save(LocalFiles.PathFor("settings.json"), prefs); }
+        try { LocalFiles.Save(_settingsPath, prefs); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { if (!_closed) Notify("参数无法保存。" + ex.Message); }
     }
@@ -189,22 +205,22 @@ public sealed partial class MainWindow : Window
 
     private async void RefreshPorts(object? sender, object? args)
     {
-        if (_refreshing || _closed) return;
+        if (_refreshing || _closed || _exiting) return;
         _refreshing = true;
         try
         {
             var names = await Task.Run(PortOptions.Available);
-            if (_closed) return;
+            if (_closed || _exiting) return;
             if (_knownPorts == null || !names.SequenceEqual(_knownPorts) || ReferenceEquals(sender, Refresh))
             {
                 var details = await Task.Run(() => PortNames.Read(names));
-                if (_closed) return;
+                if (_closed || _exiting) return;
                 string? previous = SelectedPort ?? _options.PortName;
                 _knownPorts = names;
                 _names = details;
                 Ports.ItemsSource = details.Values.ToArray();
                 Ports.SelectedItem = details.GetValueOrDefault(previous)
-                    ?? (previous.Length == 0 && names.Length == 1 ? details[names[0]] : null);
+                    ?? (previous.Length == 0 && names.Length == 1 && _windows.Owner(names[0]) == null ? details[names[0]] : null);
                 UpdateConnection();
             }
             if (!_busy && _session is { Options.IsLocal: false } live && !names.Contains(live.Options.PortName))
@@ -233,28 +249,35 @@ public sealed partial class MainWindow : Window
     {
         if (_busy || _session != null) return;
         Ports.SelectedItem = PortOptions.Local;
-        ToggleConnection(sender, args);
+        if (SelectedPort == PortOptions.Local) ToggleConnection(sender, args);
     }
 
     private async void ToggleConnection(object sender, RoutedEventArgs args)
     {
-        if (_busy) return;
+        if (_busy || _exiting || _closed) return;
         if (_session != null) { await DisconnectAsync(); return; }
         if (SelectedPort is not string name) return;
+        if (_windows.Owner(name) is { } owner)
+        {
+            ConnectButton.Focus(FocusState.Programmatic);
+            ShowSession(owner);
+            return;
+        }
         int speed = 115200;
         if (name != PortOptions.Local && (!int.TryParse(Baud.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out speed) || speed < 1))
         {
             Notify("请输入有效的正整数波特率。");
             return;
         }
+        if (!_windows.TryReserve(this, name)) return;
         _busy = true;
         Notice.IsOpen = false;
-        UpdateConnection();
+        UpdateSessionLabels();
         try
         {
             var options = _options with { PortName = name, BaudRate = speed };
             var session = await SerialSession.ConnectAsync(options, _vm.Log);
-            if (_closed) { await session.DisposeAsync(); return; }
+            if (_closed || _exiting) { await session.DisposeAsync(); return; }
             _session = session;
             _options = options with { BaudRate = _options.BaudRate };
             SavePreferences();
@@ -264,7 +287,13 @@ public sealed partial class MainWindow : Window
         }
         catch (UnauthorizedAccessException) { Notify($"无法打开 {name}，端口可能被其他程序占用或当前用户没有访问权限。"); }
         catch (Exception ex) { Notify($"无法打开 {name}。{ex.Message}"); }
-        finally { _busy = false; if (!_closed) UpdateConnection(); }
+        finally
+        {
+            if (_session == null) _windows.Release(this);
+            _busy = false;
+            UpdateSessionLabels();
+            FinishPendingClose();
+        }
     }
 
     private async Task DisconnectAsync(string? reason = null)
@@ -278,11 +307,13 @@ public sealed partial class MainWindow : Window
         await old.DisposeAsync();
         await StopCapture();
         _session = null;
+        _windows.Release(this);
         _busy = false;
         if (_closed) return;
         if (reason != null || old.Failure != null)
             Notify($"{DateTime.Now:HH:mm:ss}  " + (reason ?? $"连接已断开。{old.Failure!.Message}"));
-        UpdateConnection();
+        UpdateSessionLabels();
+        FinishPendingClose();
         Tick();
     }
 
@@ -290,23 +321,28 @@ public sealed partial class MainWindow : Window
     {
         bool online = _session != null;
         bool local = SelectedPort == PortOptions.Local;
+        var owner = _windows.Owner(SelectedPort);
+        bool taken = !online && owner != null && owner != this;
         Ports.IsEnabled = Refresh.IsEnabled = !_busy && !online;
         Baud.IsEnabled = Parameters.IsEnabled = !_busy && !online && !local;
         ConnectButton.IsEnabled = !_busy && (online || Ports.SelectedItem != null);
         ConnectButton.Style = (Style)Application.Current.Resources[online ? "DefaultButtonStyle" : "AccentButtonStyle"];
-        ConnectLabel.Text = online ? "断开" : "连接";
-        ConnectGlyph.Glyph = online ? "\uE711" : "\uE71B";
+        ConnectLabel.Text = online ? "断开" : taken ? "切换" : "连接";
+        ConnectGlyph.Glyph = online ? "\uE711" : taken ? "\uE8A7" : "\uE71B";
+        ToolTipService.SetToolTip(ConnectButton, taken ? $"已由 {owner!.SessionTitle} 占用，切换到该窗口" : null);
         StateLabel.Text = _busy ? (online ? "断开中…" : "连接中…") : online ? "已连接" : "未连接";
         StateDot.Fill = new SolidColorBrush(online ? Windows.UI.Color.FromArgb(255, 20, 160, 91) : Colors.Gray);
         SessionInfo.Text = _session is { } session
             ? session.Options.IsLocal ? "本地回环 · 未使用硬件" : $"{session.Options.PortName}  ·  {session.Options.BaudRate}  ·  {session.Options.Summary}"
             : "";
-        EmptyTitle.Text = online ? "等待收发数据" : "等待连接";
+        EmptyTitle.Text = online ? "等待收发数据" : taken ? $"{SelectedPort} 已占用" : "等待连接";
         EmptyHint.Text = online ? local ? "输入数据并发送，回环会原样返回。" : "已连接到 " + _session!.Options.PortName
+            : taken ? $"点击「切换」前往 {owner!.SessionTitle}，或选择其他串口。"
             : "选择串口和波特率，然后点击连接。";
         TryLoopback.Visibility = online ? Visibility.Collapsed : Visibility.Visible;
         TryLoopback.IsEnabled = !_busy && _knownPorts != null;
         ToolTipService.SetToolTip(Ports, Ports.SelectedItem as string ?? "选择串口");
+        UpdateSessionTitle();
         UpdateSend();
         RenderLines();
     }
@@ -339,11 +375,15 @@ public sealed partial class MainWindow : Window
 
     private async void Tick()
     {
-        if (_closed) return;
+        if (_closed || _exiting) return;
+        if (_sessionRows.Count > 0 && Environment.TickCount64 >= _refreshSessionsAt) RefreshSessionRows();
         if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
         if (!_busy) CheckAutomation();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
-        if (!_scrolling && !HoldingSelection && _vm.Refresh() is { } change)
+        // Minimized windows still acquire, log, respond and count. Catch up from the ring on restore.
+        if (!_scrolling && !HoldingSelection &&
+            AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized } &&
+            _vm.Refresh() is { } change)
         {
             RenderLog(change);
             ScrollToLatest();
@@ -454,7 +494,7 @@ public sealed partial class MainWindow : Window
         try
         {
             string text = TerminalText.ClipboardText(_vm.Text);
-            string? path = await PickSave($"UART-view-{DateTime.Now:yyyyMMdd-HHmmss}", ".txt", "当前显示文本");
+            string? path = await PickSave(LogFileName("view"), ".txt", "当前显示文本");
             if (path == null || _closed) return;
             await File.WriteAllTextAsync(path, text, new System.Text.UTF8Encoding(true));
             Notify($"已保存当前显示文本到 {Path.GetFileName(path)}。", InfoBarSeverity.Success);
@@ -470,7 +510,7 @@ public sealed partial class MainWindow : Window
         Save.IsEnabled = false;
         try
         {
-            var picker = new FileSavePicker { SuggestedFileName = $"UART-{DateTime.Now:yyyyMMdd-HHmmss}" };
+            var picker = new FileSavePicker { SuggestedFileName = LogFileName("log") };
             picker.FileTypeChoices.Add(binary ? "原始 RX 字节" : "收发日志", new[] { binary ? ".bin" : ".txt" });
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
             var file = await picker.PickSaveFileAsync();

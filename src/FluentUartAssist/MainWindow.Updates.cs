@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         AutoCheck.IsOn = _checks.Automatic;
         _initializedUpdates = true;
         ShowLastCheck();
-        if (_checks.Due(DateTimeOffset.UtcNow)) _ = CheckVersions(true);
+        if (_launchFrom == null && _checks.Due(DateTimeOffset.UtcNow)) _ = CheckVersions(true);
     }
 
     private void OpenUpdates(object sender, RoutedEventArgs args)
@@ -51,7 +51,14 @@ public sealed partial class MainWindow
 
     private void SaveChecks()
     {
-        ShowLastCheck();
+        foreach (var window in _windows.Members.Where(w => w._initializedUpdates && !w._closed))
+        {
+            window._checks = _checks;
+            window._initializedUpdates = false;
+            window.AutoCheck.IsOn = _checks.Automatic;
+            window._initializedUpdates = true;
+            window.ShowLastCheck();
+        }
         try { LocalFiles.Save(_updatePath, _checks); }
         catch (Exception ex) { Notify("更新设置无法保存。" + ex.Message); }
     }
@@ -86,6 +93,7 @@ public sealed partial class MainWindow
     private async Task CheckVersions(bool background)
     {
         if (_updateTask != null) return;
+        if (AnotherUpdateRunning()) return;
         using var cancel = new CancellationTokenSource();
         _available = null;
         _verifiedFile = null;
@@ -97,7 +105,7 @@ public sealed partial class MainWindow
         {
             var result = await _updates.CheckAsync(VersionLabel.Text[1..], _checks, cancel.Token);
             if (_closed) return;
-            _checks = result.Settings;
+            _checks = result.Settings with { Automatic = _checks.Automatic };
             if (result.Release is { } info && !string.IsNullOrWhiteSpace(info.Notes))
             {
                 ReleaseNotes.Text = info.Notes;
@@ -157,8 +165,16 @@ public sealed partial class MainWindow
 
     private void DownloadClicked(object sender, RoutedEventArgs args)
     {
-        if (_updateTask == null && _available is { } release)
+        if (_updateTask == null && _available is { } release && !AnotherUpdateRunning())
             _downloading = DownloadPackage(release, PackageKind.SelectedIndex == 1);
+    }
+
+    private bool AnotherUpdateRunning()
+    {
+        var active = _windows.Members.FirstOrDefault(w => w != this && !w._closed && w._updateTask != null);
+        if (active == null) return false;
+        Notify($"{active.SessionTitle} 正在检查或下载更新，请等待完成。", InfoBarSeverity.Informational);
+        return true;
     }
 
     private async Task DownloadPackage(ReleaseInfo release, bool portable)

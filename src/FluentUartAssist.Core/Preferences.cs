@@ -21,6 +21,7 @@ public static class Charsets
 
 public sealed record Preferences
 {
+    public string SessionName { get; init; } = "";
     public PortOptions Port { get; init; } = new("");
     public Charset Receive { get; init; }
     public Charset Send { get; init; }
@@ -39,7 +40,12 @@ public sealed record Preferences
                 !Enum.IsDefined(port.StopBits) || port.StopBits == System.IO.Ports.StopBits.None ||
                 !Enum.IsDefined(port.Parity) || !Enum.IsDefined(port.Handshake) || !Enum.IsDefined(p.TextEnding) ||
                 !Enum.IsDefined(p.Send) || !Enum.IsDefined(p.Receive) || p.Theme is < 0 or > 2) return new();
-            return p with { Terminal = p.Terminal?.Validated() ?? new() };
+            string name = p.SessionName?.Trim() ?? "";
+            return p with
+            {
+                SessionName = name.Length <= 24 && !name.Any(char.IsControl) ? name : "",
+                Terminal = p.Terminal?.Validated() ?? new()
+            };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
     }

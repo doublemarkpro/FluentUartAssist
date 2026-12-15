@@ -1,8 +1,8 @@
 # FluentUartAssist
 
-面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.1.1**，包含单串口终端、快捷指令、自动收发、文件记录和双轴数据曲线。可用内置回环完成无硬件验证。
+面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.1.2**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。可用内置回环完成无硬件验证。
 
-[1.1.1 发布说明](docs/发布说明-1.1.1.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[1.1.2 发布说明](docs/发布说明-1.1.2.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
@@ -15,16 +15,18 @@
 7. 打开左侧「数据曲线」，选「示例回放」可直接体验。切回「串口数据」后，默认从 RX 读取 `TEMP=24.6,HUM=52.3`。点击曲线冻结画面并查看对应原文。
 8. 点左下角「关于和更新」检查 GitHub 正式版。启动检查默认关闭，下载需手动确认，验证通过后自行安装。
 9. 按 Ctrl+F 查找，F3 和 Shift+F3 切换匹配。日志底部可筛选 RX / TX。点「Aa」设置中英文字体、字号、收发标记和控制符。发送区的箭头用于展开多行输入，「发送选项」包含定时、校验、批量、应答及发送文件。
+10. 点标题栏「＋」或按 Ctrl+N 新建会话。点会话名查看各路收发计数、重命名或并排显示两个窗口。Ctrl+Tab 切换到下一路，Ctrl+Shift+Tab 返回上一路。使用两个本地回环即可按[多会话验收步骤](docs/发布说明-1.1.2.md#快速验收)验证。
 
-## 1.1.1 的使用边界
+## 1.1.2 的使用边界
 
 - 收发编码可分别选择 UTF-8 或 GBK。支持 HEX、自定义波特率、数据位、奇偶校验、停止位和流控制。单次发送上限为 64 KiB，包含追加的行尾和校验。写入超时后请核对设备端实际接收量，程序不会自动重发。
 - 文本按 CR、LF、CRLF 换行，连续的接收片段可在同一行显示。单条 RX 记录不代表一帧协议报文。TX 表示系统写入调用成功，设备响应需看 RX。二进制建议使用 HEX 视图。
 - 视图最多保留 1,500 个读写块或 524,288 个 UTF-16 单元，内存保留最近 200,000 条或 32 MiB 原始数据，达到任一限制后覆盖最早记录并提示。复制优先使用选中的文字。可保存保留换行的当前显示文本，或保存整个缓冲区的带方向记录或原始接收数据。清屏、退出前请先保存。
 - 可导出带时间戳和方向的 UTF-8 文本，或仅包含原始接收字节的 BIN 文件。保存按钮导出一次快照。连接后点工具栏的圆点可连续记录新的 RX 原始字节或双向 HEX 文本。切换连接时保留现有日志，建议不同设备分开保存。
 - 数据曲线以采样序号为横轴，仅解析 RX。可按名称或列号映射两个数值字段，保留最近 20,000 行用于 CSV 导出。切换数据源或字段会从现有缓冲区重建曲线。
-- 本地设置和指令库分别保存在 `%LOCALAPPDATA%\FluentUartAssist` 下的 `settings.json` 和 `commands.json`。发送历史仅在本次运行期间保留。
-- 1.1.1 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
+- 每个窗口独立连接一个端口，各自维护收发队列、计数、记录、曲线和发送历史。新建时使用最小空闲编号，恢复该编号上次保存的参数，连接需手动开启。选择同一进程内已使用的端口时可切换至对应窗口。本地回环可同时打开多路。
+- 设置保存在 `%LOCALAPPDATA%\FluentUartAssist`，1 号会话沿用 `settings.json`，其他编号使用 `sessions\2.json` 等。通过「＋」新建的会话共用并同步 `commands.json`。另行运行 EXE 的进程相互独立，建议避免跨进程编辑同一份配置。历史仅在当前窗口保留。
+- 1.1.2 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -33,7 +35,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.1.1-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.1.2-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

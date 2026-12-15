@@ -152,7 +152,7 @@ public sealed partial class MainWindow
         if (rows.Length == 0 || _sampler is not { } sampler) return;
         try
         {
-            var path = await PickSave(IsDemo ? "UART-demo" : $"UART-samples-{DateTime.Now:yyyyMMdd-HHmmss}", ".csv", "采样数据");
+            var path = await PickSave(IsDemo ? "UART-demo" : LogFileName("samples"), ".csv", "采样数据");
             if (path == null) return;
             await Task.Run(() => File.WriteAllText(path, sampler.Csv(rows), new UTF8Encoding(true)));
             Notify($"已导出 {rows.Length:N0} 条采样记录。", InfoBarSeverity.Success);

@@ -114,6 +114,12 @@ public sealed partial class MainWindow
 
     private void TerminalShortcuts(object sender, KeyRoutedEventArgs args)
     {
+        if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.Tab)
+        {
+            args.Handled = true;
+            if (!args.KeyStatus.WasKeyDown) CycleSession(IsDown(VirtualKey.Shift));
+            return;
+        }
         if (TerminalLayout.Visibility != Visibility.Visible) return;
         if (args.Key == VirtualKey.F && IsDown(VirtualKey.Control)) OpenSearch(sender, args);
         else if (args.Key == VirtualKey.F3)

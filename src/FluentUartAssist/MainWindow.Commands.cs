@@ -23,7 +23,11 @@ public sealed partial class MainWindow
 
     private void InitializeLibrary()
     {
-        try { _commands = CommandSpec.Load(_commandsFile); }
+        try
+        {
+            _commands = _windows.Members.FirstOrDefault(w => w._loadedLibrary && !w._closed)?._commands
+                ?? CommandSpec.Load(_commandsFile);
+        }
         catch (Exception ex) { Notify("无法读取指令库。" + ex.Message); }
         _loadedLibrary = true;
         ReloadGroups();
@@ -41,7 +45,18 @@ public sealed partial class MainWindow
         }
         Grid.SetColumn(Dock, compact ? 0 : 1);
         Dock.HorizontalAlignment = compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-        Ports.Width = Root.ActualWidth < 870 ? 144 : 185;
+        bool narrow = Root.ActualWidth < 710;
+        Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 16);
+        Ports.Width = narrow ? 125 : Root.ActualWidth < 870 ? 144 : 185;
+        LogTools.Spacing = narrow ? 2 : 5;
+        LineTools.Spacing = narrow ? 4 : 8;
+        SendOptions.Spacing = narrow ? 6 : 12;
+        PlotSource.Width = narrow ? 105 : 128;
+        PlotRange.Width = narrow ? 122 : 134;
+        PauseLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        Heading.Visibility = Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
+        SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
         ShortcutLabel.Visibility = Root.ActualWidth < 940 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -119,7 +134,9 @@ public sealed partial class MainWindow
                 if (await confirm.ShowAsync() == ContentDialogResult.Primary)
                 {
                     var copy = _commands.ToList();
-                    copy.RemoveAt(index);
+                    int current = copy.FindIndex(c => ReferenceEquals(c, command));
+                    if (current < 0) { Notify("其他窗口已修改或删除该指令，请重新确认。"); return; }
+                    copy.RemoveAt(current);
                     SaveLibrary(copy);
                 }
             };
@@ -214,7 +231,18 @@ public sealed partial class MainWindow
                 return;
             }
             var copy = _commands.ToList();
-            if (index < 0) copy.Add(item); else copy[index] = item;
+            if (index < 0) copy.Add(item);
+            else
+            {
+                int current = copy.FindIndex(c => ReferenceEquals(c, seed));
+                if (current < 0)
+                {
+                    error.Text = "其他窗口已修改或删除该指令。请取消并重新选择。";
+                    args.Cancel = true;
+                    return;
+                }
+                copy[current] = item;
+            }
             if (!SaveLibrary(copy, item.Group)) args.Cancel = true;
         };
         await dialog.ShowAsync();
@@ -222,10 +250,15 @@ public sealed partial class MainWindow
 
     private bool SaveLibrary(List<CommandSpec> copy, string? group = null)
     {
+        if (_closed || _exiting) return false;
+        if (copy.Count > 500 && copy.Count > _commands.Count) { Notify("指令库最多保存 500 条。"); return false; }
         try { LocalFiles.Save(_commandsFile, copy); }
         catch (Exception ex) { Notify("保存指令失败。" + ex.Message); return false; }
-        _commands = copy;
-        ReloadGroups(group);
+        foreach (var window in _windows.Members.Where(w => w._loadedLibrary && !w._closed && !w._exiting))
+        {
+            window._commands = copy;
+            window.ReloadGroups(window == this ? group : null);
+        }
         return true;
     }
 
@@ -240,7 +273,7 @@ public sealed partial class MainWindow
         if (ShowingHistory) RenderLibrary();
     }
 
-    private bool CanSend => !_busy && !_sending && _job == null && _session != null && !_closed;
+    private bool CanSend => !_busy && !_sending && _job == null && _session != null && !_closed && !_exiting;
 
     private void UpdateSend()
     {
