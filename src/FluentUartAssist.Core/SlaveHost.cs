@@ -66,9 +66,12 @@ public sealed partial class SlaveHost : IAsyncDisposable
 
     private async Task Run(Func<CancellationToken, Task> serve)
     {
+        using var motion = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        var animation = _bank.RunSignals(motion.Token);
         try { await serve(_stop.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception ex) { Failure = ex; }
+        finally { motion.Cancel(); await animation.ConfigureAwait(false); }
     }
 
     private async Task Accept(TcpListener listener, CancellationToken token)
@@ -138,6 +141,11 @@ public sealed partial class SlaveHost : IAsyncDisposable
         if (response.Silent) { Record(peer, body, request, [], response.Status); return; }
         int transaction = mode == ModbusMode.Tcp ? BinaryPrimitives.ReadUInt16BigEndian(request) : 0;
         var wire = new ModbusRequest(mode, 0, "", "", "", transaction.ToString()).Encode(response.Body);
+        if (response.Corrupt)
+        {
+            if (mode == ModbusMode.Rtu) wire[^1] ^= 1;
+            if (mode == ModbusMode.Ascii) wire[^3] = wire[^3] == '0' ? (byte)'1' : (byte)'0';
+        }
         try
         {
             if (response.Delay > 0) await Task.Delay(response.Delay, token).ConfigureAwait(false);

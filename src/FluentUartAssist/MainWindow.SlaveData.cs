@@ -73,9 +73,10 @@ public sealed partial class MainWindow
         bool bits = area < 2;
         AreaHint.Text = $"FC {area + 1:D2}   ·   {(area is 0 or 2 ? "主站可读写" : "主站只读")}   ·   延时 {unit.Delay} ms" +
             (unit.ExceptionCode != 0 ? $"   ·   强制异常 0x{unit.ExceptionCode:X2}" : "") +
-            $"   ·   当前 {_firstCell} – {_firstCell + count - 1}   ·   双击修改模拟值";
+             $"   ·   当前 {_firstCell} – {_firstCell + count - 1}   ·   动态 {unit.Signals.Count(s => s.Area == area)} 项   ·   双击改值";
         int old = SlaveRows.SelectedIndex;
-        RefreshRows(SlaveRows, data.Select((v, i) => new RegisterRow((_firstCell + i).ToString(),
+        var dynamicAddresses = unit.Signals.Where(s => s.Area == area).Select(s => s.Address).ToHashSet();
+        RefreshRows(SlaveRows, data.Select((v, i) => new RegisterRow((_firstCell + i) + (dynamicAddresses.Contains(_firstCell + i) ? " ∿" : ""),
             RegisterAddress.Format(_firstCell + i, (byte)(area + 1), AddressView.Plc),
             bits ? $"{v}" : $"{v:X4}", v.ToString(), ((short)v).ToString(), bits ? $"{v}" : $"{v:B16}")).ToArray());
         SlaveRows.SelectedIndex = Math.Clamp(old, 0, count - 1);

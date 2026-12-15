@@ -35,6 +35,10 @@ public sealed record SlaveArea(int Start, int Count, Dictionary<int, ushort> Val
 public sealed record SlaveStation(int Unit, string Name, SlaveArea[] Areas,
     bool Online = true, int Delay = 0, byte ExceptionCode = 0)
 {
+    public SlaveSignal[] Signals { get; init; } = [];
+    public int DropEvery { get; init; }
+    public int CorruptEvery { get; init; }
+
     public static SlaveStation Create(int unit) => new(unit, $"设备 {unit}",
         Enumerable.Range(0, 4).Select(_ => new SlaveArea(0, 256, [])).ToArray());
 
@@ -47,9 +51,14 @@ public sealed record SlaveStation(int Unit, string Name, SlaveArea[] Areas,
         if (Areas == null || Areas.Length != 4 || Areas.Any(a => a == null))
             throw new ArgumentException("每站需要四个数据区。");
         for (int i = 0; i < 4; i++) Areas[i].Validate(i < 2);
+        if (Signals == null || Signals.Length > 256 || Signals.Any(s => s == null) ||
+            Signals.DistinctBy(s => (s.Area, s.Address)).Count() != Signals.Length ||
+            DropEvery is < 0 or > 1000000 || CorruptEvery is < 0 or > 1000000)
+            throw new ArgumentException("每站最多 256 条动态规则，地址不能重复，故障间隔应为 0 至 1000000。");
+        foreach (var signal in Signals) signal.Validate(this);
     }
 
-    internal SlaveStation Copy() => this with { Areas = Areas.Select(a => a with { Values = new(a.Values) }).ToArray() };
+    internal SlaveStation Copy() => this with { Signals = Signals.Select(s => s with { Samples = [..s.Samples] }).ToArray(), Areas = Areas.Select(a => a with { Values = new(a.Values) }).ToArray() };
     public override string ToString() => $"{Unit:D2}   {Name}" + (Online ? "" : "  ·  离线");
 }
 

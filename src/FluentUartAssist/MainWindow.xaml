@@ -111,14 +111,14 @@
         <ScrollViewer Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,0,0,108" VerticalScrollBarVisibility="Hidden">
         <StackPanel Spacing="6" Padding="6,8">
             <ToggleButton x:Name="NavTerminal" Width="40" Height="40" Padding="0" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
-                <FontIcon Glyph="&#xE756;" FontSize="17"/>
+                <PathIcon Width="24" Height="18" Data="F0 M3,2 H21 Q24,2 23.5,5 L21.6,15 Q21,18 18,18 H6 Q3,18 2.4,15 L.5,5 Q0,2 3,2 Z M3,4 Q2.3,4 2.5,5 L4.4,15 Q4.6,16 6,16 H18 Q19.4,16 19.6,15 L21.5,5 Q21.7,4 21,4 Z M4.15,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M7.65,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M11.15,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M14.65,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M18.15,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M5.9,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M9.4,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M12.9,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M16.4,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z"/>
             </ToggleButton>
             <ToggleButton x:Name="NavPlot" Width="40" Height="40" Padding="0" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
-                <PathIcon Width="19" Height="17" Data="M0,12 L6,12 10,2 16,23 21,6 25,12 32,12 32,14 24,14 21.5,10 16,28 9.6,8 7.5,14 0,14 Z"/>
+                <PathIcon Width="22" Height="20" Data="M0,0 H2 V19 H23 V21 H1 Q0,21 0,20 Z M4,14 C7,14 7,3 11,3 C15,3 14.5,12 17,12 C19,12 19.5,5 23,4 L23,6.5 C21,7.5 21,14.5 17,14.5 C13,14.5 13,5.5 11,5.5 C9,5.5 9,16 4,16.5 Z"/>
             </ToggleButton>
             <Grid>
                 <ToggleButton x:Name="NavBus" Width="40" Height="40" Padding="0" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
-                    <FontIcon Glyph="&#xE9D9;" FontSize="17"/>
+                    <PathIcon Width="23" Height="21" Data="F0 M9,0 H15 Q16,0 16,1 V6 Q16,7 15,7 H13 V10 H21 Q22,10 22,11 V15 H20 V12 H13 V15 H11 V12 H4 V15 H2 V11 Q2,10 3,10 H11 V7 H9 Q8,7 8,6 V1 Q8,0 9,0 Z M10,2 H14 V5 H10 Z M0,15 h6 v6 h-6 Z M1.65,16.65 h2.7 v2.7 h-2.7 Z M9,15 h6 v6 h-6 Z M10.65,16.65 h2.7 v2.7 h-2.7 Z M18,15 h6 v6 h-6 Z M19.65,16.65 h2.7 v2.7 h-2.7 Z"/>
                 </ToggleButton>
                 <Ellipse x:Name="BusDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
             </Grid>
@@ -769,13 +769,14 @@
                             <SelectorBarItem Text="通信记录"/>
                         </SelectorBar>
                         <Grid x:Name="SlaveData" Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*" Margin="0,4,0,6">
-                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" Margin="14,0,12,6">
+                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" Margin="14,0,12,6">
                                 <TextBlock x:Name="AreaTitle" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                                 <Button Grid.Column="1" x:Name="PrevArea" Click="StepPage" ToolTipService.ToolTip="上一页" AutomationProperties.Name="上一页"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
                                 <TextBox Grid.Column="2" x:Name="AreaJump" Width="86" MaxLength="6" AutomationProperties.Name="零基地址" PlaceholderText="零基地址" KeyDown="JumpKey"/>
                                 <Button Grid.Column="3" Click="JumpArea" Content="定位"/>
                                 <Button Grid.Column="4" x:Name="NextArea" Click="StepPage" ToolTipService.ToolTip="下一页" AutomationProperties.Name="下一页"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
-                                <Button Grid.Column="5" Content="修改数值…" Click="EditCells"/>
+                                <Button Grid.Column="5" Content="动态…" Click="EditSignal"/>
+                                <Button Grid.Column="6" Content="改值…" Click="EditCells"/>
                             </Grid>
                             <TextBlock Grid.Row="1" x:Name="AreaHint" Margin="15,0,12,8" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                             <Grid Grid.Row="2" Margin="18,3,20,6" ColumnDefinitions="1.15*,1.1*,*,*,*,1.9*">

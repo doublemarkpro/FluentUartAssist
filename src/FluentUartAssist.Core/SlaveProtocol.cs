@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace FluentUartAssist.Core;
 
-public sealed record SlaveReply(byte[] Body, int Delay, string Status, byte ExceptionCode = 0)
+public sealed record SlaveReply(byte[] Body, int Delay, string Status, byte ExceptionCode = 0, bool Corrupt = false)
 {
     public bool Silent => Body.Length == 0;
 }
@@ -26,7 +26,11 @@ public sealed partial class SlaveStations
             }
             if (!_stations.TryGetValue(unit, out var station) || !station.Online)
                 return new([], 0, "站号不存在或已离线");
-            return Respond(station, request);
+            long sequence = ++_requests[unit];
+            if (station.DropEvery > 0 && sequence % station.DropEvery == 0) return new([], 0, "模拟间歇离线");
+            var reply = Respond(station, request);
+            return serial && station.CorruptEvery > 0 && sequence % station.CorruptEvery == 0
+                ? reply with { Corrupt = true, Status = reply.Status + " · 模拟校验错误" } : reply;
         }
     }
 

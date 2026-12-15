@@ -30,6 +30,8 @@ public sealed partial class MainWindow
         var id = InputBox("站号 (1–247)", old.Unit);
         var name = InputBox("名称", old.Name, 40);
         var delay = InputBox("应答延时 (ms)", old.Delay);
+        var drop = InputBox("每 N 次不应答 (0 关闭)", old.DropEvery);
+        var corrupt = InputBox("每 N 次错校验 (串口)", old.CorruptEvery);
         byte[] codes = [0, 1, 2, 3, 4, 6];
         var fault = OptionsBox("异常模拟", ["正常响应", "01 非法功能", "02 非法地址", "03 非法数据值", "04 设备故障", "06 设备忙"],
             Array.IndexOf(codes, old.ExceptionCode));
@@ -37,7 +39,7 @@ public sealed partial class MainWindow
         var counts = old.Areas.Select(a => InputBox("数量", a.Count)).ToArray();
         var form = new StackPanel { Width = 410, Spacing = 9, Children =
         {
-            FormLine(id, name), FormLine(delay, fault),
+            FormLine(id, name), FormLine(delay, fault), FormLine(drop, corrupt),
             new TextBlock { Text = "地址从 0 开始，支持 0x 前缀。缩小或移动范围会移除范围外的模拟值。", TextWrapping = TextWrapping.Wrap, FontSize = 12 }
         } };
         for (int i = 0; i < 4; i++) form.Children.Add(FormLine(starts[i], counts[i]));
@@ -54,7 +56,8 @@ public sealed partial class MainWindow
                 var station = old with
                 {
                     Name = name.Text.Trim(), Unit = selected, Delay = PollGroup.Parse(delay.Text, "应答延时"),
-                    ExceptionCode = codes[fault.SelectedIndex],
+                    ExceptionCode = codes[fault.SelectedIndex], DropEvery = PollGroup.Parse(drop.Text, "离线间隔"),
+                    CorruptEvery = PollGroup.Parse(corrupt.Text, "校验错误间隔"),
                     Areas = old.Areas.Select((a,i) => a.Resize(PollGroup.Parse(starts[i].Text, "起始地址"),
                         PollGroup.Parse(counts[i].Text, "数量"))).ToArray()
                 };
@@ -86,6 +89,7 @@ public sealed partial class MainWindow
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        Item("模拟重启当前站…", RestartSimulated, _slave != null);
         Item("导出从站快照…", ExportStations, true);
         Item("导入从站模板…", () => ImportStations(false), _slave == null);
         Item("恢复三站示例…", () => ImportStations(true), _slave == null);

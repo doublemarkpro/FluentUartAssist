@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private Task _slaveDrain = Task.CompletedTask;
     private bool _slaveSerial, _linkedSlave, _slaveReady;
     private bool SlaveSelected => _slaveReady && BusRole.SelectedItem == SlaveRole;
-    private long _slaveRefresh;
+    private long _slaveRefresh, _motionChanges;
     private SlaveCounters? _previousSlave;
     private static readonly string[] AreaNames = ["线圈", "离散输入", "保持寄存器", "输入寄存器"];
 
@@ -105,7 +105,8 @@ public sealed partial class MainWindow
         if (_slave.Completion.IsCompleted) { _ = StopSlave(); return; }
         if (!SlaveSelected || BusLayout.Visibility != Visibility.Visible) return;
         var count = _slave.Counters;
-        if (count == _previousSlave) return;
+        if (count == _previousSlave && _motionChanges == _bank.Changes) return;
+        _motionChanges = _bank.Changes;
         _previousSlave = count;
         RenderSlave();
     }
