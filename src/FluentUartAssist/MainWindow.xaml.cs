@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
     private LogState? _lastState;
     private string[]? _knownPorts;
     private bool _scrolling, _changingLine;
+    private ScrollViewer? _logScroll;
+    private bool _scrollPending;
     private Dictionary<string, string> _names = [];
     private readonly Preferences _saved = Preferences.Load(LocalFiles.PathFor("settings.json"));
     private string? SelectedPort => Ports.SelectedItem is string label
@@ -48,7 +50,10 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo.ico"));
         VersionLabel.Text = "v" + Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
-        Records.ItemsSource = _vm.Rows;
+        _style = _saved.Terminal;
+        ApplyFont();
+        Records.Document.UndoLimit = 0;
+        Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(TerminalShortcuts), true);
         _options = _saved.Port;
         Summary.Text = _options.Summary;
         string savedBaud = _options.BaudRate.ToString(CultureInfo.InvariantCulture);
@@ -83,15 +88,17 @@ public sealed partial class MainWindow : Window
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
         Root.SizeChanged += (_, _) => ConnectedState.Visibility = Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
-        // Virtualization also changes offsets. Only a user gesture should disable following.
+        // A user scrolling up can review older data without being pulled to the bottom.
         Records.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
             if (e.GetCurrentPoint(Records).Properties.MouseWheelDelta > 0) Follow.IsChecked = false;
         }), true);
         Records.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _scrolling = true), true);
         Records.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
+        Records.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
         Records.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
-        if (FindScroll(Records) is { } scroll)
+        _logScroll = FindScroll(Records);
+        if (_logScroll is { } scroll)
             scroll.ViewChanging += (_, e) =>
             {
                 if (_scrolling && e.NextView.VerticalOffset < scroll.VerticalOffset - 2) Follow.IsChecked = false;
@@ -140,6 +147,7 @@ public sealed partial class MainWindow : Window
         var prefs = new Preferences
         {
             Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },
+            Terminal = _style,
             Receive = RxEncoding, Send = TxEncoding, Timestamp = Timestamp.IsChecked == true,
             Theme = (int)Root.RequestedTheme, HexView = ViewFormat.SelectedItem == ViewHex,
             TextEnding = (LineEnding)(_draftMode == 0 ? Ending.SelectedIndex : _endings[0])
@@ -168,6 +176,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
+        if (_vm.Length > 0) Reformat();
     }
 
     private void Notify(string message, InfoBarSeverity severity = InfoBarSeverity.Error)
@@ -334,7 +343,12 @@ public sealed partial class MainWindow : Window
         if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
         if (!_busy) CheckAutomation();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
-        if (_vm.Refresh()) ScrollToLatest();
+        if (!_scrolling && !HoldingSelection && _vm.Refresh() is { } change)
+        {
+            RenderLog(change);
+            ScrollToLatest();
+            RenderStatus();
+        }
         var elapsed = _elapsed.Elapsed;
         string time = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
         if (Duration.Text != time) Duration.Text = time;
@@ -345,18 +359,30 @@ public sealed partial class MainWindow : Window
     {
         var state = _vm.Log.State;
         _lastState = state;
-        RecordCount.Text = _vm.Describe(state);
-        Empty.Visibility = _vm.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecordCount.Text = _vm.Describe(state, HoldingSelection);
+        Empty.Visibility = _vm.HasRecords ? Visibility.Collapsed : Visibility.Visible;
+        FilteredEmpty.Visibility = _vm.HasRecords && _vm.Length == 0 && LogDirection.SelectedIndex > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         RxTotal.Text = $"{state.Rx:N0} B";
         TxTotal.Text = $"{state.Tx:N0} B";
         Save.IsEnabled = !_saving && state.Count > 0;
-        Copy.IsEnabled = _vm.Rows.Count > 0;
+        Copy.IsEnabled = _vm.Length > 0;
+        SaveScreen.IsEnabled = _vm.Length > 0;
         Clear.IsEnabled = state.Count > 0;
     }
 
     private void ScrollToLatest()
     {
-        if (Follow.IsChecked == true && _vm.Rows.Count > 0) Records.ScrollIntoView(_vm.Rows[^1]);
+        if (_scrollPending || _vm.Length == 0 || Follow.IsChecked != true || HoldingSelection) return;
+        // Wait for the new paragraphs to be measured, combining pending scrolls within a UI frame.
+        _scrollPending = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _scrollPending = false;
+            if (_closed || _vm.Length == 0 || _scrolling || HoldingSelection ||
+                Follow.IsChecked != true || TerminalLayout.Visibility != Visibility.Visible) return;
+            if (_logScroll is { } scroll) scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
+            else Records.Document.GetRange(_vm.Length, _vm.Length).ScrollIntoView(Microsoft.UI.Text.PointOptions.None);
+        });
     }
 
     private void FollowChanged(object sender, RoutedEventArgs args) => ScrollToLatest();
@@ -378,8 +404,11 @@ public sealed partial class MainWindow : Window
     {
         bool hex = ViewFormat.SelectedItem == ViewHex;
         ReceiveCharset.IsEnabled = !hex;
-        _vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true, RxEncoding);
+        Direction? filter = LogDirection.SelectedIndex switch { 1 => Direction.RX, 2 => Direction.TX, _ => null };
+        Timestamp.IsEnabled = _style.Labels;
+        RenderLog(_vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true, RxEncoding, _style, filter), true);
         ScrollToLatest();
+        if (_ready) RenderStatus();
     }
 
     private void TogglePause(object sender, RoutedEventArgs args)
@@ -391,30 +420,23 @@ public sealed partial class MainWindow : Window
         RenderStatus();
     }
 
-    private void ClearLog(object sender, RoutedEventArgs args) { _vm.Clear(); RenderStatus(); if (!IsDemo) _sampler = null; }
-    private void Reset(object sender, RoutedEventArgs args) { _vm.Log.ResetCounters(); RenderStatus(); }
-
-    private async void Inspect(object sender, DoubleTappedRoutedEventArgs args)
+    private void ClearLog(object sender, RoutedEventArgs args)
     {
-        if (((FrameworkElement)sender).DataContext is not LogRow row) return;
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Root.XamlRoot,
-            RequestedTheme = Root.ActualTheme,
-            Title = row.Time,
-            CloseButtonText = "关闭",
-            Content = new TextBox { Text = row.Body, FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                TextWrapping = TextWrapping.Wrap, IsReadOnly = true, AcceptsReturn = true, MaxHeight = 350 }
-        };
-        await dialog.ShowAsync();
+        _vm.Clear();
+        Reformat();
+        if (!IsDemo) _sampler = null;
     }
+    private void Reset(object sender, RoutedEventArgs args) { _vm.Log.ResetCounters(); RenderStatus(); }
 
     private void CopyLog(object sender, RoutedEventArgs args)
     {
         try
         {
             var data = new DataPackage();
-            data.SetText(string.Join(Environment.NewLine, _vm.Rows));
+            var selection = Records.Document.Selection;
+            var text = selection.Length > 0 ? selection.Text : _vm.Text;
+            if (string.IsNullOrEmpty(text)) return;
+            data.SetText(TerminalText.ClipboardText(text));
             Clipboard.SetContent(data);
             Clipboard.Flush();
         }
@@ -423,6 +445,23 @@ public sealed partial class MainWindow : Window
 
     private async void SaveText(object sender, RoutedEventArgs args) => await ExportAsync(false);
     private async void SaveBinary(object sender, RoutedEventArgs args) => await ExportAsync(true);
+
+    private async void SaveVisibleText(object sender, RoutedEventArgs args)
+    {
+        if (_saving || _vm.Length == 0) return;
+        _saving = true;
+        Save.IsEnabled = false;
+        try
+        {
+            string text = TerminalText.ClipboardText(_vm.Text);
+            string? path = await PickSave($"UART-view-{DateTime.Now:yyyyMMdd-HHmmss}", ".txt", "当前显示文本");
+            if (path == null || _closed) return;
+            await File.WriteAllTextAsync(path, text, new System.Text.UTF8Encoding(true));
+            Notify($"已保存当前显示文本到 {Path.GetFileName(path)}。", InfoBarSeverity.Success);
+        }
+        catch (Exception ex) { Notify("保存失败。" + ex.Message); }
+        finally { _saving = false; if (!_closed) RenderStatus(); }
+    }
 
     private async Task ExportAsync(bool binary)
     {
@@ -471,7 +510,10 @@ public sealed partial class MainWindow : Window
     {
         _packet = CurrentCommand().Build();
         var prefix = _packet.Suffix.Length == 0 ? "" : $"附加 {_packet.Suffix}   ·   ";
-        Preview.Text = _job != null ? _progress : _packet.Error ?? $"{prefix}{_packet.Bytes.Length:N0} B";
+        var flags = (Escapes.IsChecked == true && _draftMode == 0 ? "转义 · " : "") +
+            (CheckMode.SelectedIndex > 0 ? ((ComboBoxItem)CheckMode.SelectedItem).Content + " · " : "");
+        Preview.Text = _job != null ? _progress : _packet.Error ?? $"{flags}{prefix}{_packet.Bytes.Length:N0} B";
+        ToolTipService.SetToolTip(Preview, Preview.Text);
         if (_packet.Error != null) Preview.Foreground = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Colors.Salmon : Colors.Firebrick);
         else Preview.ClearValue(TextBlock.ForegroundProperty);
         UpdateSend();

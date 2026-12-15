@@ -25,6 +25,7 @@ public sealed record Preferences
     public Charset Receive { get; init; }
     public Charset Send { get; init; }
     public bool HexView { get; init; }
+    public TerminalStyle Terminal { get; init; } = new();
     public bool Timestamp { get; init; } = true;
     public int Theme { get; init; }
     public LineEnding TextEnding { get; init; }
@@ -38,7 +39,7 @@ public sealed record Preferences
                 !Enum.IsDefined(port.StopBits) || port.StopBits == System.IO.Ports.StopBits.None ||
                 !Enum.IsDefined(port.Parity) || !Enum.IsDefined(port.Handshake) || !Enum.IsDefined(p.TextEnding) ||
                 !Enum.IsDefined(p.Send) || !Enum.IsDefined(p.Receive) || p.Theme is < 0 or > 2) return new();
-            return p;
+            return p with { Terminal = p.Terminal?.Validated() ?? new() };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
     }

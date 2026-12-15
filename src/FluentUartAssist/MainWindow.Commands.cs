@@ -42,7 +42,7 @@ public sealed partial class MainWindow
         Grid.SetColumn(Dock, compact ? 0 : 1);
         Dock.HorizontalAlignment = compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         Ports.Width = Root.ActualWidth < 870 ? 144 : 185;
-        ShortcutLabel.Visibility = Root.ActualWidth < 820 ? Visibility.Collapsed : Visibility.Visible;
+        ShortcutLabel.Visibility = Root.ActualWidth < 940 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ToggleDock(object sender, RoutedEventArgs args) =>
@@ -249,6 +249,7 @@ public sealed partial class MainWindow
         Batch.IsEnabled = FileSend.IsEnabled = CanSend && _answer == null;
         Answer.IsEnabled = _answer != null || CanSend && _job == null;
         Answer.Content = _answer == null ? "自动应答" : "停止应答";
+        MoreLabel.Text = _answer == null ? "发送选项" : "应答已开启";
         Capture.IsEnabled = _record != null || _session != null && !_busy;
         Repeat.IsChecked = _answer != null ? false : Repeat.IsChecked;
         SaveCommand.IsEnabled = _packet.Bytes.Length > 0;

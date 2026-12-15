@@ -86,7 +86,7 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
     }
 }
 
-public sealed class TrafficFormatter(WireFormat format, Charset charset = Charset.Utf8)
+public sealed class TrafficFormatter(WireFormat format, Charset charset = Charset.Utf8, bool escapeLines = true)
 {
     // Multibyte characters can span reads. TX must never complete an RX sequence.
     private readonly Decoder _decoder = charset.EncodingFor().GetDecoder();
@@ -109,12 +109,13 @@ public sealed class TrafficFormatter(WireFormat format, Charset charset = Charse
             value = new string(buffer, 0, n);
         }
 
-        // Control bytes stay visible and cannot change the log's row boundaries.
+        // The record-oriented export keeps delimiters escaped. The terminal can render them instead.
         if (!value.Any(char.IsControl)) return value;
         var result = new StringBuilder(value.Length);
         foreach (char c in value)
         {
-            if (c == '\r') result.Append(@"\r");
+            if (!escapeLines && c is '\r' or '\n' or '\t') result.Append(c);
+            else if (c == '\r') result.Append(@"\r");
             else if (c == '\n') result.Append(@"\n");
             else if (c == '\t') result.Append(@"\t");
             else if (char.IsControl(c)) result.Append($"\\x{(int)c:X2}");
