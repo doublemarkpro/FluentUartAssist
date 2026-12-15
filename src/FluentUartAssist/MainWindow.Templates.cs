@@ -10,6 +10,7 @@ public sealed partial class MainWindow
 
     private void SaveTemplate()
     {
+        _boardDirty = true;
         try { Template.Save(TemplatePath); }
         catch (Exception ex) { Notify("无法保存设备模板。" + ex.Message); }
     }
@@ -18,6 +19,7 @@ public sealed partial class MainWindow
     {
         template.Validate();
         ResetFrames();
+        _boardDirty = true;
         _groups.Clear();
         _groups.AddRange(template.Groups.Select(group => new GroupState(group)));
         SelectGroup(0);

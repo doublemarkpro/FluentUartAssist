@@ -109,7 +109,7 @@ public sealed partial class MainWindow
             bool flag = f.Type is ValueTypeCode.Bool or ValueTypeCode.BitField;
             f = f with
             {
-                Name = name.Text.Trim(), Length = PollGroup.Parse(length.Text, "长度"),
+                Watched = original.Watched, Name = name.Text.Trim(), Length = PollGroup.Parse(length.Text, "长度"),
                 ByteOffset = PollGroup.Parse(offset.Text, "偏移") * (offsetUnit.SelectedIndex == 1 ? 2 : 1),
                 Order = order.Text.Trim().ToUpperInvariant(),
                 Expression = numeric ? expression.Text.Trim() : "", Unit = unit.Text.Trim(), Scale = numeric ? DecimalValue(scale) : 1, Bias = numeric ? DecimalValue(bias) : 0,

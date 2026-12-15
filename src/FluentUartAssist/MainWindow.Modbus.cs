@@ -14,6 +14,9 @@ public sealed partial class MainWindow
         public byte[]? Bytes;
         public string State = "";
         public long Good, Bad;
+        public DateTime? LastGood;
+        public bool Failed;
+        public long Elapsed;
         public PollMonitor Monitor = new();
     }
 
@@ -69,7 +72,9 @@ public sealed partial class MainWindow
     {
         g.Bytes = null;
         g.State = "";
-        g.Good = g.Bad = 0;
+        g.Good = g.Bad = g.Elapsed = 0;
+        g.LastGood = null;
+        g.Failed = false;
         g.Monitor = new();
     }
 
@@ -78,6 +83,7 @@ public sealed partial class MainWindow
         if (!_busReady) return;
         bool busy = _busCancel != null;
         BusEdit.IsEnabled = !busy;
+        NewGroup.IsEnabled = !busy && _groups.Count < 32;
         BusSource.IsEnabled = !busy && _tcp == null;
         TcpHost.IsEnabled = TcpPort.IsEnabled = !busy && _tcp == null;
         TcpConnect.Content = _tcp != null ? "断开 TCP" : "连接 TCP";
@@ -120,6 +126,7 @@ public sealed partial class MainWindow
         RenderFrames();
         RenderMonitor(g);
         RenderFields(g);
+        RenderBoard();
         bool raw = BusViews.SelectedItem == RawTab;
         RawView.Visibility = raw ? Visibility.Visible : Visibility.Collapsed;
         BusEmpty.Visibility = raw && g.Bytes == null ? Visibility.Visible : Visibility.Collapsed;
@@ -210,6 +217,7 @@ public sealed partial class MainWindow
         menu.Items.Add(new MenuFlyoutSeparator());
         Item("导入设备模板…", ImportTemplate, _busCancel == null && _tcp == null);
         Item("导出设备模板…", ExportTemplate);
+        Item("载入多站示例…", LoadWorkbench, _busCancel == null && _tcp == null);
         Item("载入传感器示例…", RestoreDemo, _busCancel == null && _tcp == null);
         menu.Items.Add(new MenuFlyoutSeparator());
         Item("复制 Payload", () => CopyValue(Packet.FormatHex(SelectedGroup.Bytes!)), SelectedGroup.Bytes != null);
@@ -282,6 +290,7 @@ public sealed partial class MainWindow
                 {
                     g.Bytes = await client.ExecuteAsync(request, g.Group.Timeout, token);
                     g.Good++;
+                    g.LastGood = DateTime.Now;
                     g.State = $"{DateTime.Now:HH:mm:ss.fff}   ·   {watch.ElapsedMilliseconds} ms   ·   成功 {g.Good}   ·   失败 {g.Bad}";
                     g.Monitor.Append(DateTime.Now, g.Group.Fields.Select(f => f.Decode(g.Bytes)));
                 }
@@ -291,13 +300,15 @@ public sealed partial class MainWindow
                     g.Bad++;
                     g.State = $"失败 {g.Bad}  ·  {error}  ·  {(g.Bytes == null ? "无有效数据" : "保留上次数据")}";
                 }
-                LogFrame(g.Group, client, watch.ElapsedMilliseconds, error);
+                g.Elapsed = watch.ElapsedMilliseconds;
+                g.Failed = error != null;
+                LogFrame(g.Group, client, g.Elapsed, error);
                 try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error, BusEndpoint); }
                 catch (Exception ex) { Notify(ex.Message); await CloseCsv(); }
                 if (BusLayout.Visibility == Visibility.Visible)
                 {
                     if (g == SelectedGroup) RenderBus();
-                    else { RefreshAlarms(); UpdateTotals(); RenderFrames(); }
+                    else { RefreshAlarms(); UpdateTotals(); RenderFrames(); RenderBoard(g); }
                 }
                 if (!repeat || client.IsBroken) break;
             } while (!token.IsCancellationRequested);

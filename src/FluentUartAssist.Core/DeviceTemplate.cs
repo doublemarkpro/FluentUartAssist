@@ -11,6 +11,20 @@ public sealed record DeviceTemplate(int Version, PollGroup[] Groups)
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All)
     };
 
+    public static DeviceTemplate WorkbenchDemo()
+    {
+        var sensor = PollGroup.Demo();
+        return new(1, [
+            sensor with { Name = "环境监测", Count = 3, Fields = [sensor.Fields[0] with { Watched = true }, sensor.Fields[1]] },
+            new() { Name = "电机转速", Address = 3, Count = 1, Period = 200,
+                Fields = [new() { Name = "转速", Unit = "rpm", Watched = true }] },
+            new() { Name = "电源监测", Unit = 2, Function = 4, Address = 4, Count = 2, Period = 500,
+                Fields = [new() { Name = "电压", Type = ValueTypeCode.Float32, Unit = "V", Watched = true }] },
+            new() { Name = "开关量", Unit = 3, Function = 2, Count = 8,
+                Fields = [new() { Name = "输入 2", Type = ValueTypeCode.Bool, Length = 1, Bit = 1, Watched = true }] }
+        ]);
+    }
+
     public void Validate()
     {
         if (Version != 1 || Groups == null || Groups.Length is < 1 or > 32 || Groups.Any(g => g == null))

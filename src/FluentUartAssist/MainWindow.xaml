@@ -574,12 +574,49 @@
                 </Grid>
                 <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*">
                     <SelectorBar x:Name="BusViews" SelectionChanged="BusViewChanged">
+                        <SelectorBarItem x:Name="OverviewTab" Text="总览"/>
+                        <SelectorBarItem x:Name="WatchTab" Text="监视"/>
                         <SelectorBarItem x:Name="FieldTab" Text="解析字段" IsSelected="True"/>
                         <SelectorBarItem x:Name="RawTab" Text="原始数据"/>
                         <SelectorBarItem x:Name="TrendTab" Text="趋势"/>
                         <SelectorBarItem x:Name="AlarmTab" Text="报警"/>
                         <SelectorBarItem x:Name="FrameTab" Text="通信"/>
                     </SelectorBar>
+                    <Grid x:Name="BusBoard" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*" Padding="12,4,12,10" RowSpacing="8" SizeChanged="BoardResized">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                            <ToggleButton x:Name="TreeToggle" Click="ToggleTree" IsChecked="True" Content="设备树" ToolTipService.ToolTip="显示或隐藏站号和读取组"/>
+                            <TextBlock Grid.Column="1" x:Name="BoardSummary" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <Button Grid.Column="2" x:Name="PickWatch" Content="选择字段…" Click="PickWatched"/>
+                            <Button Grid.Column="3" x:Name="NewGroup" Content="＋ 读取组" Click="AddReadGroup"/>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
+                            <ScrollViewer x:Name="DeviceTree" Margin="0,0,10,0" Width="182">
+                                <StackPanel x:Name="Stations" Spacing="6" Padding="0,0,12,0"/>
+                            </ScrollViewer>
+                            <ScrollViewer Grid.Column="1" x:Name="TileScroll">
+                                <Grid x:Name="Tiles" ColumnSpacing="10" RowSpacing="10" Margin="0,0,12,0" VerticalAlignment="Top"/>
+                            </ScrollViewer>
+                            <ListView x:Name="WatchRows" Grid.ColumnSpan="2" AutomationProperties.Name="跨组监视表" IsItemClickEnabled="True" SelectionMode="None" ItemClick="OpenWatched">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="core:WatchRow">
+                                        <Grid ColumnDefinitions="1.2*,1.1*,1.3*,1.2*" ColumnSpacing="10" Padding="0,6">
+                                            <StackPanel>
+                                                <TextBlock Text="{x:Bind Field}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Field}"/>
+                                                <TextBlock Text="{x:Bind Group}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Group}"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Value}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Value}" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Raw}" FontFamily="Consolas" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Raw}"/>
+                                            <StackPanel Grid.Column="3">
+                                                <TextBlock Text="{x:Bind Status}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Status}"/>
+                                                <TextBlock Text="{x:Bind Time}" Style="{StaticResource Caption}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock x:Name="WatchEmpty" Grid.ColumnSpan="2" Text="点「选择字段」添加不同站号的解析值" HorizontalAlignment="Center" Style="{StaticResource Caption}"/>
+                        </Grid>
+                    </Grid>
                     <Grid x:Name="FieldView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,4,0,4">
                         <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
                             <TextBlock x:Name="FieldHint" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>

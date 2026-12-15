@@ -16,6 +16,8 @@ public sealed record DecodedValue(string Name, string Format, string Raw, string
 public sealed record PayloadField
 {
     public string Name { get; init; } = "新字段";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Watched { get; init; }
     public ValueTypeCode Type { get; init; }
     public int ByteOffset { get; init; }
     public string Order { get; init; } = "";
