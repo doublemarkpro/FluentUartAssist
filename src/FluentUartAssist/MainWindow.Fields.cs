@@ -44,6 +44,7 @@ public sealed partial class MainWindow
     private void SetFields(GroupState g, PayloadField[] fields)
     {
         g.Group = g.Group with { Fields = fields };
+        SaveTemplate();
         RenderBus();
     }
 
@@ -84,6 +85,8 @@ public sealed partial class MainWindow
         digits.PlaceholderText = "自动";
         var low = InputBox("低报警值", Num(original.Low), 32);
         var high = InputBox("高报警值", Num(original.High), 32);
+        var expression = InputBox("公式（先计算，再乘比例并加偏置）", original.Expression, 160);
+        expression.PlaceholderText = "例如 (x - 4000) * 100 / 16000 或 (x >> 4) & 0x0F";
         var transform = FormLine(scale, bias, digits);
         var limits = FormLine(low, high, unit);
         var preview = new TextBlock { FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
@@ -92,7 +95,7 @@ public sealed partial class MainWindow
         var form = new StackPanel { Width = 420, Spacing = 8, Children =
         {
             FormLine(name, type), FormLine(offsetUnit, offset, length), FormLine(presets, order),
-            preview, bits, labels, transform, limits, error
+            preview, bits, labels, expression, transform, limits, error
         }};
         var dialog = Dialog(index < 0 ? "新建解析字段" : "编辑解析字段", new ScrollViewer { Content = form }, "保存");
         bool changing = false;
@@ -107,7 +110,7 @@ public sealed partial class MainWindow
                 Name = name.Text.Trim(), Length = PollGroup.Parse(length.Text, "长度"),
                 ByteOffset = PollGroup.Parse(offset.Text, "偏移") * (offsetUnit.SelectedIndex == 1 ? 2 : 1),
                 Order = order.Text.Trim().ToUpperInvariant(),
-                Unit = unit.Text.Trim(), Scale = numeric ? DecimalValue(scale) : 1, Bias = numeric ? DecimalValue(bias) : 0,
+                Expression = numeric ? expression.Text.Trim() : "", Unit = unit.Text.Trim(), Scale = numeric ? DecimalValue(scale) : 1, Bias = numeric ? DecimalValue(bias) : 0,
                 Digits = numeric && digits.Text.Length != 0 ? PollGroup.Parse(digits.Text, "小数位") : -1,
                 Low = numeric && low.Text.Length > 0 ? DecimalValue(low) : null,
                 High = numeric && high.Text.Length > 0 ? DecimalValue(high) : null,
@@ -149,7 +152,7 @@ public sealed partial class MainWindow
             presets.ItemsSource = options;
             presets.SelectedIndex = Array.IndexOf(options, order.Text);
             order.IsEnabled = presets.IsEnabled = n is > 1 and <= 26;
-            transform.Visibility = sample.Textual ? Visibility.Collapsed : Visibility.Visible;
+            expression.Visibility = transform.Visibility = sample.Textual ? Visibility.Collapsed : Visibility.Visible;
             low.IsEnabled = high.IsEnabled = !sample.Textual;
             bits.Visibility = labels.Visibility = flag ? Visibility.Visible : Visibility.Collapsed;
             width.IsEnabled = sample.Type == ValueTypeCode.BitField;
@@ -171,7 +174,7 @@ public sealed partial class MainWindow
             Preview();
         };
         offsetUnit.SelectionChanged += (_, _) => Preview();
-        foreach (var box in new[] { name, offset, unit, scale, bias, digits, low, high, bit, width, labels })
+        foreach (var box in new[] { name, offset, unit, scale, bias, digits, low, high, bit, width, labels, expression })
             box.TextChanged += (_, _) => Preview();
         RefreshOptions(false);
         PayloadField[]? updated = null;
@@ -183,6 +186,8 @@ public sealed partial class MainWindow
                 if (index < 0) fields.Add(Read()); else fields[index] = Read();
                 updated = fields.ToArray();
                 (group with { Fields = updated }).Validate();
+                if (_groups.Where(x => x != g).Sum(x => x.Group.Fields.Length) + updated.Length > 512)
+                    throw new ArgumentException("模板最多 512 个字段。");
             }
             catch (ArgumentException ex) { e.Cancel = true; error.Text = ex.Message; }
         };

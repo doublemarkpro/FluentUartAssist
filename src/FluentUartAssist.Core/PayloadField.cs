@@ -23,6 +23,9 @@ public sealed record PayloadField
     public int Bit { get; init; }
     public int Bits { get; init; } = 1;
     public string Labels { get; init; } = "";
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PayloadField, Func<double, double>> Compiled = new();
+    private Func<double, double> Transform => Compiled.GetValue(this, f => Formula.Compile(f.Expression));
+    public string Expression { get; init; } = "";
     public double Scale { get; init; } = 1;
     public double Bias { get; init; }
     public string Unit { get; init; } = "";
@@ -54,6 +57,7 @@ public sealed record PayloadField
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > 48 || Name.Any(char.IsControl) ||
             Unit == null || Unit.Length > 24 || Order == null || Labels == null || Labels.Length > 512 || !Enum.IsDefined(Type))
             throw new ArgumentException("字段名、单位、位名称或类型无效。");
+        _ = Transform;
         if (Size < 1 || Size > (Textual ? 250 : 8) || ByteOffset < 0 || ByteOffset > capacity - Size)
             throw new ArgumentException($"{Name} 超出有效范围，请检查字节偏移及长度（共 {capacity} 字节）。");
         if (Order != "" && (Size > 26 || Order.Length != Size || !Order.Order().SequenceEqual(Orders(Size)[0])))
@@ -100,10 +104,10 @@ public sealed record PayloadField
                 _ => n
             };
             double value = Convert.ToDouble(exact, CultureInfo.InvariantCulture);
-            value = value * Scale + Bias;
+            value = Transform(value) * Scale + Bias;
             if (!double.IsFinite(value)) throw new FormatException("非有限数值");
             string text = Digits >= 0 ? value.ToString("F" + Digits, CultureInfo.InvariantCulture) :
-                Scale == 1 && Bias == 0 ? Type == ValueTypeCode.BCD ? Convert.ToHexString(bytes) :
+                Scale == 1 && Bias == 0 && string.IsNullOrWhiteSpace(Expression) ? Type == ValueTypeCode.BCD ? Convert.ToHexString(bytes) :
                 Convert.ToString(exact, CultureInfo.InvariantCulture)! : value.ToString("G15", CultureInfo.InvariantCulture);
             if (Type is ValueTypeCode.Bool or ValueTypeCode.BitField && Labels.Length > 0)
             {

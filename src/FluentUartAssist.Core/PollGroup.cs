@@ -24,9 +24,9 @@ public sealed record PollGroup
         ]
     };
 
-    public bool Bits => Function < 3;
-    public int PayloadLength => Bits ? (Count + 7) / 8 : Count * 2;
-    public string Description => $"站 {Unit}   ·   {Function:X2}   ·   {Address} – {Address + Count - 1}   ·   {Period} ms";
+    [System.Text.Json.Serialization.JsonIgnore] public bool Bits => Function < 3;
+    [System.Text.Json.Serialization.JsonIgnore] public int PayloadLength => Bits ? (Count + 7) / 8 : Count * 2;
+    [System.Text.Json.Serialization.JsonIgnore] public string Description => $"站 {Unit}   ·   {Function:X2}   ·   {Address} – {Address + Count - 1}   ·   {Period} ms";
     public ModbusRequest Read(ModbusMode mode) => new(mode, Function, Unit.ToString(), Address.ToString(), Count.ToString());
 
     public void Validate()

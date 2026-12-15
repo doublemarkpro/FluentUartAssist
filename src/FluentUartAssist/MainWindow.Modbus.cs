@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     private GroupState SelectedGroup => _groups[Math.Max(0, BusGroup.SelectedIndex)];
     private CancellationTokenSource? _busCancel;
     private Task _busTask = Task.CompletedTask;
-    private readonly DemoModbusClient _demoBus = new();
+    private DemoModbusClient _demoBus = new();
     private bool _busSerial, _busReady;
     private ModbusMode BusMode => BusSource.SelectedIndex == 2 ? ModbusMode.Ascii : ModbusMode.Rtu;
 
@@ -36,6 +36,11 @@ public sealed partial class MainWindow
             UpdateBus();
         };
         BusGroup.SelectionChanged += (_, _) => { if (_busReady && BusGroup.SelectedIndex >= 0) RenderBus(); };
+        if (File.Exists(TemplatePath))
+        {
+            try { ApplyTemplate(DeviceTemplate.Load(TemplatePath)); }
+            catch (Exception ex) { Notify("读取设备模板失败，已载入示例。" + ex.Message); }
+        }
         SelectGroup(0);
         _busReady = true;
         RenderBus();
@@ -152,6 +157,7 @@ public sealed partial class MainWindow
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || updated == null || _closed) return;
         int index = BusGroup.SelectedIndex;
         _groups[index] = new(updated);
+        SaveTemplate();
         if (updated.Fields.Length == 0) BusViews.SelectedItem = RawTab;
         SelectGroup(index);
         RenderBus();
@@ -166,6 +172,10 @@ public sealed partial class MainWindow
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        Item("导入设备模板…", ImportTemplate, _busCancel == null);
+        Item("导出设备模板…", ExportTemplate);
+        Item("载入传感器示例…", RestoreDemo, _busCancel == null);
+        menu.Items.Add(new MenuFlyoutSeparator());
         Item("复制 Payload", () => CopyValue(Packet.FormatHex(SelectedGroup.Bytes!)), SelectedGroup.Bytes != null);
         Item("打开报文生成器", () => { OpenTerminal(sender, args); ShowTool(ToolPane.Modbus); });
         menu.ShowAt((FrameworkElement)sender);
