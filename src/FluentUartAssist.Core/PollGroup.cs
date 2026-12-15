@@ -9,6 +9,11 @@ public sealed record PollGroup
     public int Count { get; init; } = 8;
     public int Period { get; init; } = 1000;
     public int Timeout { get; init; } = 1000;
+    public int Gap { get; init; }
+    public int Retries { get; init; }
+    public int FailureLimit { get; init; }
+    public int ProbePeriod { get; init; } = 5000;
+    public int Priority { get; init; } = 1;
     public bool Enabled { get; init; } = true;
     public PayloadField[] Fields { get; init; } = [];
     public static PollGroup Demo() => new()
@@ -36,6 +41,10 @@ public sealed record PollGroup
         if (Function is < 1 or > 4) throw new ArgumentException("组功能码应为 01 至 04。");
         if (Period is < 50 or > 3600000 || Timeout is < 50 or > 60000)
             throw new ArgumentException("周期应为 50 至 3600000 ms，超时应为 50 至 60000 ms。");
+        if (Gap is < 0 or > 60000 || Retries is < 0 or > 5 || Priority is < 0 or > 2)
+            throw new ArgumentException("请求间隔应为 0 至 60000 ms，重试 0 至 5 次，优先级 0 至 2。");
+        if (FailureLimit is < 0 or > 100 || ProbePeriod is < 100 or > 3600000)
+            throw new ArgumentException("连续失败阈值应为 0 至 100，探测间隔 100 至 3600000 ms。");
         Read(ModbusMode.Tcp).Build();
         if (Fields == null || Fields.Length > 128 || Fields.Any(f => f == null)) throw new ArgumentException("每组最多 128 个字段。");
         foreach (var field in Fields)

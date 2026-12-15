@@ -57,6 +57,30 @@ public sealed partial class MainWindow
         }
     }
 
+    private async Task<TcpModbusClient> ReconnectPolling(CancellationToken token)
+    {
+        int seconds = 1;
+        foreach (var g in _groups) g.Failed = true;
+        RenderBoard();
+        while (true)
+        {
+            BusState.Text = $"TCP 断开，{seconds} 秒后重连。点击停止取消。";
+            await Task.Delay(TimeSpan.FromSeconds(seconds), token);
+            try
+            {
+                var fresh = await TcpModbusClient.ConnectAsync(TcpHost.Text.Trim(), int.Parse(TcpPort.Text), token);
+                if (token.IsCancellationRequested) { fresh.Dispose(); token.ThrowIfCancellationRequested(); }
+                _tcp?.Dispose();
+                _tcp = fresh;
+                return fresh;
+            }
+            catch (Exception ex) when (ex is TimeoutException or System.Net.Sockets.SocketException or IOException)
+            {
+                seconds = Math.Min(30, seconds * 2);
+            }
+        }
+    }
+
     private void LogFrame(PollGroup group, ModbusClient client, long ms, string? failure)
     {
         _requests++;

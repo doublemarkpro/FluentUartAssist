@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         public DateTime? LastGood;
         public bool Failed;
         public long Elapsed;
+        public long? ActualPeriod;
         public PollMonitor Monitor = new();
     }
 
@@ -26,6 +27,7 @@ public sealed partial class MainWindow
     private Task _busTask = Task.CompletedTask;
     private DemoModbusClient _demoBus = new();
     private bool _busSerial, _busReady;
+    private PollSchedule? _schedule;
     private ModbusMode BusMode => BusSource.SelectedIndex switch { 2 => ModbusMode.Ascii, 3 => ModbusMode.Tcp, _ => ModbusMode.Rtu };
 
     private void InitializeBus()
@@ -74,6 +76,7 @@ public sealed partial class MainWindow
         g.State = "";
         g.Good = g.Bad = g.Elapsed = 0;
         g.LastGood = null;
+        g.ActualPeriod = null;
         g.Failed = false;
         g.Monitor = new();
     }
@@ -88,7 +91,10 @@ public sealed partial class MainWindow
         TcpHost.IsEnabled = TcpPort.IsEnabled = !busy && _tcp == null;
         TcpConnect.Content = _tcp != null ? "断开 TCP" : "连接 TCP";
         TcpConnect.IsEnabled = !busy;
-        BusRead.IsEnabled = !busy;
+        ReconnectTcp.IsEnabled = !busy;
+        BusRead.IsEnabled = !busy || _schedule != null;
+        BusRead.Content = _schedule == null ? "读取一次" : "优先读取";
+        GroupPause.Visibility = _schedule == null ? Visibility.Collapsed : Visibility.Visible;
         BusPoll.Content = busy ? "停止" : "开始轮询";
         BusDot.Visibility = busy || _csv != null ? Visibility.Visible : Visibility.Collapsed;
         BusActivity.Text = (busy ? "任务进行中" : "就绪") + (_csv != null ? "   ·   CSV 记录中" : "");
@@ -115,7 +121,10 @@ public sealed partial class MainWindow
     private void RenderBus()
     {
         var g = SelectedGroup;
-        BusDescription.Text = g.Group.Description + (g.Group.Enabled ? "" : "  ·  已停用");
+        int groupIndex = _groups.IndexOf(g);
+        bool paused = _schedule?.Paused(groupIndex) ?? !g.Group.Enabled;
+        GroupPause.Content = paused ? "启动该组" : "暂停该组";
+        BusDescription.Text = g.Group.Description + "  ·  " + PollStatus(g, groupIndex);
         ToolTipService.SetToolTip(BusDescription, BusDescription.Text);
         BusState.Text = g.State.Length > 0 ? g.State : BusSource.SelectedIndex == 0
             ? "模拟设备  ·  不会连接实际设备，配置中可修改起始地址和周期。"
@@ -167,10 +176,15 @@ public sealed partial class MainWindow
         var count = InputBox("数量", original.Count);
         var period = InputBox("轮询周期 (ms)", original.Period);
         var timeout = InputBox("响应超时 (ms)", original.Timeout);
+        var gap = InputBox("请求后间隔 (ms)", original.Gap);
+        var retries = InputBox("读取重试 (0–5)", original.Retries);
+        var priority = OptionsBox("优先级", ["低","普通","高"], original.Priority);
+        var failures = InputBox("失败几轮后退避 (0 关闭)", original.FailureLimit);
+        var probe = InputBox("退避探测间隔 (ms)", original.ProbePeriod);
         var clear = new CheckBox { Content = "移除原有字段（缩小范围或切换位表时可选）" };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Width = 410, Spacing = 10, Children =
-            { name, FormLine(unit, function), FormLine(start, count), FormLine(period, timeout), enabled, clear, error } };
+            { name, FormLine(unit, function), FormLine(start, count), FormLine(period, timeout), FormLine(gap, retries, priority), FormLine(failures, probe), enabled, clear, error } };
         if (original.Fields.Length == 0) clear.Visibility = Visibility.Collapsed;
         var dialog = Dialog(add ? "新增读取组" : "读取配置", new ScrollViewer { Content = form }, "保存");
         PollGroup? updated = null;
@@ -183,6 +197,8 @@ public sealed partial class MainWindow
                     Enabled = enabled.IsChecked == true, Fields = clear.IsChecked == true ? [] : original.Fields,
                     Name = name.Text.Trim(), Unit = PollGroup.Parse(unit.Text, "站号"), Function = (byte)(function.SelectedIndex + 1),
                     Address = PollGroup.Parse(start.Text, "地址"), Count = PollGroup.Parse(count.Text, "数量"),
+                    Gap = PollGroup.Parse(gap.Text, "间隔"), Retries = PollGroup.Parse(retries.Text, "重试次数"), Priority = priority.SelectedIndex,
+                    FailureLimit = PollGroup.Parse(failures.Text, "失败阈值"), ProbePeriod = PollGroup.Parse(probe.Text, "探测间隔"),
                     Period = PollGroup.Parse(period.Text, "周期"), Timeout = PollGroup.Parse(timeout.Text, "超时")
                 };
                 if (_groups.Any(g => (add || g != SelectedGroup) && string.Equals(g.Group.Name, updated.Name, StringComparison.OrdinalIgnoreCase)))
@@ -225,7 +241,36 @@ public sealed partial class MainWindow
         menu.ShowAt((FrameworkElement)sender);
     }
 
-    private void ReadBusOnce(object sender, RoutedEventArgs args) => StartBus(false);
+    private string PollStatus(GroupState g, int index)
+    {
+        if (_schedule == null) return g.Group.Enabled ? $"超时 {g.Group.Timeout} ms" : "未参与轮询";
+        if (_schedule.Paused(index)) return "已暂停";
+        if (_schedule.Offline(index)) return $"离线探测 · {Math.Max(g.Group.Period, g.Group.ProbePeriod)} ms";
+        if (_schedule.Retry(index) > 0) return $"待重试 {_schedule.Retry(index)}/{g.Group.Retries}";
+        return g.ActualPeriod is long period ? $"实际 {period} ms" : "轮询中";
+    }
+
+    private void PauseGroup(object sender, RoutedEventArgs args)
+    {
+        if (_schedule == null) return;
+        int index = BusGroup.SelectedIndex;
+        if (_schedule.Paused(index))
+        {
+            try { SelectedGroup.Group.Read(BusMode).Build(); }
+            catch (ArgumentException ex) { Notify(ex.Message); return; }
+        }
+        _schedule.Pause(index, !_schedule.Paused(index));
+        RenderBus();
+    }
+
+    private void ReadBusOnce(object sender, RoutedEventArgs args)
+    {
+        if (_schedule == null) { StartBus(false); return; }
+        try { SelectedGroup.Group.Read(BusMode).Build(); }
+        catch (ArgumentException ex) { Notify(ex.Message); return; }
+        _schedule.Request(BusGroup.SelectedIndex);
+        BusState.Text = "已排队，当前请求完成并满足请求间隔后优先读取。";
+    }
     private void PollBus(object sender, RoutedEventArgs args)
     {
         if (_busCancel != null) _busCancel.Cancel(); else StartBus(true);
@@ -271,21 +316,29 @@ public sealed partial class MainWindow
                 await RunWrite(client, write, token);
                 return;
             }
-            var targets = repeat ? _groups.Where(g => g.Group.Enabled).ToArray() : [SelectedGroup];
-            foreach (var group in targets) group.Group.Read(BusMode).Build();
-            var schedule = new PollSchedule(targets.Select(g => g.Group.Period));
+            foreach (var group in _groups) group.ActualPeriod = null;
+            var targets = repeat ? _groups.ToArray() : [SelectedGroup];
+            foreach (var group in targets.Where(g => !repeat || g.Group.Enabled)) group.Group.Read(BusMode).Build();
+            var schedule = repeat ? PollSchedule.Create(targets.Select(g => g.Group)) : null;
+            _schedule = schedule;
+            UpdateBus();
+            RenderBoard();
             var clock = Stopwatch.StartNew();
             do
             {
-                var (index, delay) = schedule.Take(clock.ElapsedMilliseconds);
-                // Yield even when the slowest device keeps the schedule fully occupied.
-                if (delay > 0) await Task.Delay(delay, token);
-                else await Task.Yield();
+                var (index, delay) = schedule?.Next(clock.ElapsedMilliseconds) ?? (0, 0);
+                if (delay > 0)
+                {
+                    // Recheck the queue after a short wait so pause and manual reads remain responsive.
+                    await Task.Delay(Math.Min(delay, 75), token);
+                    continue;
+                }
                 token.ThrowIfCancellationRequested();
                 var g = targets[index];
                 var request = g.Group.Read(BusMode);
                 var watch = Stopwatch.StartNew();
-                string? error = null;
+                g.ActualPeriod = schedule?.Begin(index, clock.ElapsedMilliseconds);
+                Exception? failure = null;
                 try
                 {
                     g.Bytes = await client.ExecuteAsync(request, g.Group.Timeout, token);
@@ -296,10 +349,12 @@ public sealed partial class MainWindow
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    error = ex.Message;
+                    failure = ex;
                     g.Bad++;
-                    g.State = $"失败 {g.Bad}  ·  {error}  ·  {(g.Bytes == null ? "无有效数据" : "保留上次数据")}";
+                    g.State = $"失败 {g.Bad}  ·  {ex.Message}  ·  {(g.Bytes == null ? "无有效数据" : "保留上次数据")}";
                 }
+                schedule?.Complete(index, clock.ElapsedMilliseconds, failure);
+                var error = failure?.Message;
                 g.Elapsed = watch.ElapsedMilliseconds;
                 g.Failed = error != null;
                 LogFrame(g.Group, client, g.Elapsed, error);
@@ -310,7 +365,13 @@ public sealed partial class MainWindow
                     if (g == SelectedGroup) RenderBus();
                     else { RefreshAlarms(); UpdateTotals(); RenderFrames(); RenderBoard(g); }
                 }
-                if (!repeat || client.IsBroken) break;
+                if (!repeat) break;
+                if (client.IsBroken)
+                {
+                    if (client != _tcp || ReconnectTcp.IsChecked != true) break;
+                    client = await ReconnectPolling(token);
+                }
+                await Task.Yield();
             } while (!token.IsCancellationRequested);
         }
         catch (OperationCanceledException) { }
@@ -323,10 +384,11 @@ public sealed partial class MainWindow
                 _tcp = null;
                 if (!_exiting && !_closed) Notify("TCP 已断开，请检查连接后手动重连。", InfoBarSeverity.Warning);
             }
+            _schedule = null;
             _busSerial = false;
             _busCancel?.Dispose();
             _busCancel = null;
-            if (!_closed) UpdateSend();
+            if (!_closed) { UpdateSend(); RenderBus(); }
         }
     }
 }

@@ -1,8 +1,8 @@
 # FluentUartAssist
 
-面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.2.4**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。提供独立 Modbus 主站、按字段解析、趋势和报警。可用本地回环或模拟设备完成无硬件验证。
+面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.2.5**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。提供独立 Modbus 主站、按字段解析、趋势和报警。可用本地回环或模拟设备完成无硬件验证。
 
-[1.2.4 发布说明](docs/发布说明-1.2.4.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[1.2.5 发布说明](docs/发布说明-1.2.5.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
@@ -19,7 +19,7 @@
 11. 左侧分隔线下方依次是指令库、批量发送、自动应答、校验计算和 ASCII 码表。再次点击收起，在设置中调整顺序和可见性。
 12. 左侧第三个图标打开 Modbus。先选「模拟设备」点「读取一次」，双击温度检查 CDAB 解析结果 25.5 °C。点「开始轮询」后，切到「趋势」看湿度曲线。右上角「…」管理多个读取组、模板、写入和报文生成。详见[Modbus 使用与验收](docs/发布说明-1.2.0.md)。
 
-## 1.2.4 的使用边界
+## 1.2.5 的使用边界
 
 - 收发编码可分别选择 UTF-8 或 GBK。支持 HEX、自定义波特率、数据位、奇偶校验、停止位和流控制。单次发送上限为 64 KiB，包含追加的行尾和校验。写入超时后请核对设备端实际接收量，程序不会自动重发。
 - 文本按 CR、LF、CRLF 换行，连续的接收片段可在同一行显示。单条 RX 记录不代表一帧协议报文。TX 表示系统写入调用成功，设备响应需看 RX。二进制建议使用 HEX 视图。
@@ -29,7 +29,7 @@
 - 每个窗口独立连接一个端口，各自维护收发队列、计数、记录、曲线和发送历史。新建时使用最小空闲编号，恢复该编号上次保存的参数，连接需手动开启。选择同一进程内已使用的端口时可切换至对应窗口。本地回环可同时打开多路。
 - 设置保存在 `%LOCALAPPDATA%\FluentUartAssist`，1 号会话沿用 `settings.json`，其他编号使用 `sessions\2.json` 等。通过「＋」新建的会话共用并同步 `commands.json` 和 `appearance.json`。另行运行 EXE 的进程相互独立，建议避免跨进程编辑同一份配置。历史仅在当前窗口保留。
 - Modbus 工作区支持串口 RTU、ASCII 和独立 TCP 连接。报文生成器仍通过终端串口发送。批量发送和自动应答收起后继续运行，可从发送区停止。
-- 1.2.4 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
+- 1.2.5 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -38,7 +38,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.2.4-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.2.5-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

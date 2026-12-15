@@ -4,24 +4,103 @@ using System.Threading.Channels;
 
 namespace FluentUartAssist.Core;
 
-// Earliest due group first. Late responses skip missed periods instead of queuing catch-up bursts.
+// One connection, one outstanding request. All times are monotonic milliseconds.
 public sealed class PollSchedule
 {
-    private readonly int[] _periods;
-    private readonly long[] _next;
-    public PollSchedule(IEnumerable<int> periods)
+    private sealed class Slot(PollGroup config)
     {
-        _periods = periods.ToArray();
-        if (_periods.Length == 0 || _periods.Any(p => p < 1)) throw new ArgumentException("请先启用读取组。");
-        _next = new long[_periods.Length];
+        public PollGroup Config = config;
+        public bool Paused, Manual, Offline;
+        public long Due, Failures, LastStart = -1;
+        public int Retry;
+    }
+
+    private readonly Slot[] _slots;
+    private long _available;
+    public PollSchedule(IEnumerable<int> periods) : this(periods.Select(period => new PollGroup { Period = period }), false) { }
+
+    public static PollSchedule Create(IEnumerable<PollGroup> groups) => new(groups, true);
+    private PollSchedule(IEnumerable<PollGroup> groups, bool validate)
+    {
+        _slots = groups.Select(g => new Slot(g) { Paused = !g.Enabled }).ToArray();
+        if (!_slots.Any(s => !s.Paused) || _slots.Any(s => s.Config.Period < 1))
+            throw new ArgumentException("请先启用读取组。");
+        if (validate) foreach (var s in _slots) s.Config.Validate();
+    }
+
+    public bool Paused(int index) => _slots[index].Paused;
+    public bool Offline(int index) => _slots[index].Offline;
+    public int Retry(int index) => _slots[index].Retry;
+    public void Request(int index) => _slots[index].Manual = true;
+    public void Pause(int index, bool pause)
+    {
+        var slot = _slots[index];
+        slot.Paused = pause;
+        slot.Manual = false;
+        slot.Retry = 0;
+        if (!pause) slot.Due = 0;
+    }
+
+    public (int Index, int Delay) Next(long now)
+    {
+        int selected = -1;
+        long earliest = long.MaxValue, best = long.MaxValue;
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            var slot = _slots[i];
+            if (slot.Manual) return (i, (int)Math.Max(0, _available - now));
+            if (slot.Paused) continue;
+            earliest = Math.Min(earliest, slot.Due);
+            // A bounded advantage allows an overdue low-priority group to catch up.
+            long rank = slot.Due - slot.Config.Priority * 25L;
+            if (slot.Due <= now && rank < best) { selected = i; best = rank; }
+        }
+        if (selected >= 0) return (selected, (int)Math.Max(0, _available - now));
+        if (earliest == long.MaxValue) return (-1, 100);
+        return (Array.FindIndex(_slots, s => !s.Paused && s.Due == earliest), (int)(Math.Max(earliest, _available) - now));
     }
 
     public (int Index, int Delay) Take(long elapsed)
     {
-        int index = Array.IndexOf(_next, _next.Min());
-        long start = Math.Max(elapsed, _next[index]);
-        _next[index] = start + _periods[index];
-        return (index, (int)(start - elapsed));
+        var next = Next(elapsed);
+        if (next.Index >= 0) Begin(next.Index, elapsed + next.Delay);
+        return next;
+    }
+
+    public long? Begin(int index, long started)
+    {
+        var slot = _slots[index];
+        long? period = slot.LastStart < 0 ? null : started - slot.LastStart;
+        slot.LastStart = started;
+        slot.Manual = false;
+        slot.Due = started + slot.Config.Period;
+        return period;
+    }
+
+    public void Complete(int index, long finished, Exception? error)
+    {
+        var s = _slots[index];
+        var config = s.Config;
+        _available = finished + config.Gap;
+        if (error == null || error is DeviceException { Code: not 6 })
+        {
+            s.Failures = s.Retry = 0;
+            s.Offline = false;
+            return;
+        }
+        if (!s.Paused && !s.Offline && s.Retry < config.Retries)
+        {
+            s.Retry++;
+            s.Due = finished;
+            return;
+        }
+        s.Retry = 0;
+        if (error is DeviceException) { s.Failures = 0; s.Offline = false; return; }
+        if (++s.Failures >= config.FailureLimit && config.FailureLimit > 0)
+        {
+            s.Offline = true;
+            s.Due = Math.Max(s.Due, finished + config.ProbePeriod);
+        }
     }
 }
 

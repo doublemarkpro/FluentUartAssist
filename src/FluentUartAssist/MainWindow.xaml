@@ -150,7 +150,8 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
                 <StackPanel x:Name="TcpBar" Grid.Column="3" Orientation="Horizontal" Spacing="8" Visibility="Collapsed" VerticalAlignment="Center">
-                    <TextBox x:Name="TcpHost" Width="186" Text="127.0.0.1" MaxLength="253" AutomationProperties.Name="TCP 主机"/>
+                    <CheckBox x:Name="ReconnectTcp" Content="轮询重连" MinWidth="0" ToolTipService.ToolTip="只在连续读取断开时重连，不会自动重发写入"/>
+                    <TextBox x:Name="TcpHost" Width="160" Text="127.0.0.1" MaxLength="253" AutomationProperties.Name="TCP 主机"/>
                     <TextBox x:Name="TcpPort" Width="76" Text="502" MaxLength="5" AutomationProperties.Name="TCP 端口"/>
                     <Button x:Name="TcpConnect" Click="ToggleTcp" Content="连接 TCP" Style="{StaticResource AccentButtonStyle}"/>
                 </StackPanel>
@@ -565,11 +566,12 @@
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                         </Button>
                     </Grid>
-                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
                         <TextBlock x:Name="BusDescription" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                        <Button x:Name="CsvToggle" Grid.Column="1" Content="记录 CSV" Click="ToggleCsv"/>
-                        <Button x:Name="BusRead" Grid.Column="2" Content="读取一次" Click="ReadBusOnce"/>
-                        <Button x:Name="BusPoll" Grid.Column="3" Style="{StaticResource AccentButtonStyle}" MinWidth="100" Content="开始轮询" Click="PollBus"/>
+                        <Button Grid.Column="1" x:Name="GroupPause" Click="PauseGroup" Content="暂停该组" Visibility="Collapsed"/>
+                        <Button x:Name="CsvToggle" Grid.Column="2" Content="记录 CSV" Click="ToggleCsv"/>
+                        <Button x:Name="BusRead" Grid.Column="3" Content="读取一次" Click="ReadBusOnce"/>
+                        <Button x:Name="BusPoll" Grid.Column="4" Style="{StaticResource AccentButtonStyle}" MinWidth="100" Content="开始轮询" Click="PollBus"/>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*">

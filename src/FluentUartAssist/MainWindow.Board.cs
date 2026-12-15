@@ -79,7 +79,7 @@ public sealed partial class MainWindow
         WatchEmpty.Visibility = Visibility.Collapsed;
         if (watch)
         {
-            var rows = _groups.SelectMany((g,i) => WatchRow.Read(g.Group, i, g.Bytes, g.LastGood, g.Failed)).ToArray();
+            var rows = _groups.SelectMany((g,i) => WatchRow.Read(g.Group, i, g.Bytes, g.LastGood, g.Failed, _schedule?.Paused(i))).ToArray();
             RefreshRows(WatchRows, rows);
             WatchEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             BoardSummary.Text = $"{rows.Length} 个字段   ·   工程值 / 原始字节 / 状态与采样时间";
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
             TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold } };
         title.Click += (_, _) => OpenGroup(index);
         body.Children.Add(title);
-        Label(g.Group.Description, true);
+        var description = Label(g.Group.Description, true);
         var fields = g.Group.Fields.Take(4).ToArray();
         var values = fields.Select(f => Label(f.Name)).ToArray();
         var more = fields.Length == 0 ? Label("—") : null;
@@ -167,7 +167,8 @@ public sealed partial class MainWindow
                 values[i].Text = $"{v.Name}     {v.Text} {v.Unit}" + (v.Status is "正常" or "待读取" ? "" : "   ·   " + v.Status);
             }
             if (more != null) more.Text = g.Bytes == null ? "等待原始数据" : Packet.FormatHex(g.Bytes);
-            status.Text = !g.Group.Enabled ? "未参与轮询" : g.Failed ? $"失败 {g.Bad}  ·  {(g.Bytes == null ? "无数据" : "保留上次值")}" :
+            description.Text = g.Group.Description + "   ·   " + PollStatus(g, index);
+            status.Text = g.Failed ? $"失败 {g.Bad}  ·  {(g.Bytes == null ? "无数据" : "保留上次值")}" :
                 g.LastGood == null ? "待读取" : $"{g.LastGood:HH:mm:ss.fff}   ·   {g.Elapsed} ms   ·   成功 {g.Good}   失败 {g.Bad}";
             ToolTipService.SetToolTip(status, g.State);
         };
