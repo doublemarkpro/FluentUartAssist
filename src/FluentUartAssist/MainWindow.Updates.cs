@@ -33,17 +33,21 @@ public sealed partial class MainWindow
     {
         _plotTimer.Stop();
         _onPlot = false;
+        HideUpdates();
         NavTerminal.IsChecked = NavPlot.IsChecked = false;
         NavUpdate.IsChecked = true;
         Heading.Text = "关于和更新";
         TerminalLayout.Visibility = PlotLayout.Visibility = Visibility.Collapsed;
         UpdateLayout.Visibility = Visibility.Visible;
+        SyncRail();
     }
 
     private void HideUpdates()
     {
         UpdateLayout.Visibility = Visibility.Collapsed;
         NavUpdate.IsChecked = false;
+        SettingsLayout.Visibility = Visibility.Collapsed;
+        NavSettings.IsChecked = false;
     }
 
     private void ShowLastCheck() => LastCheck.Text = _checks.LastAttempt is { } when

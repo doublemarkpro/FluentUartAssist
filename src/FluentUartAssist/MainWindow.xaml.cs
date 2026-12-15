@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo.ico"));
         VersionLabel.Text = "v" + Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+        LoadLayout(saved);
         _style = saved.Terminal;
         ApplyFont();
         Records.Document.UndoLimit = 0;
@@ -98,7 +99,7 @@ public sealed partial class MainWindow : Window
             area.Y + Math.Min(area.Height - height, (area.Height - height) / 2 + offset), width, height));
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
-        Root.SizeChanged += (_, _) => ConnectedState.Visibility = Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
+        Root.SizeChanged += (_, _) => UpdateHeader();
         // A user scrolling up can review older data without being pulled to the bottom.
         Records.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
@@ -115,6 +116,7 @@ public sealed partial class MainWindow : Window
                 if (_scrolling && e.NextView.VerticalOffset < scroll.VerticalOffset - 2) Follow.IsChecked = false;
             };
         InitializeLibrary();
+        BuildRail();
         RefreshPorts(this, null);
         UpdateConnection();
         ValidateDraft();
@@ -162,6 +164,8 @@ public sealed partial class MainWindow : Window
         var prefs = new Preferences
         {
             SessionName = _sessionName,
+            ToolWidth = _toolWidth, ToolOrder = _order.Select(p => p.ToString()).ToArray(),
+            HiddenTools = _hidden.Select(p => p.ToString()).ToArray(),
             Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },
             Terminal = _style,
             Receive = RxEncoding, Send = TxEncoding, Timestamp = Timestamp.IsChecked == true,

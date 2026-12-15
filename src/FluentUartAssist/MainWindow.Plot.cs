@@ -33,6 +33,7 @@ public sealed partial class MainWindow
         NavPlot.IsChecked = false;
         Heading.Text = "串口终端";
         TerminalLayout.Visibility = Visibility.Visible;
+        SyncRail();
         PlotLayout.Visibility = Visibility.Collapsed;
         ScrollToLatest();
     }
@@ -45,6 +46,7 @@ public sealed partial class MainWindow
         Heading.Text = "数据曲线";
         TerminalLayout.Visibility = Visibility.Collapsed;
         PlotLayout.Visibility = Visibility.Visible;
+        SyncRail();
         _onPlot = true;
         _plotTimer.Start();
         if (_sampler == null) ResetPlot();

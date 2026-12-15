@@ -103,14 +103,22 @@
                 <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16"/>
             </Button>
         </Grid>
-        <StackPanel Grid.Row="1" Width="52" HorizontalAlignment="Left" Spacing="6" Padding="6,8">
+        <ScrollViewer Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,0,0,108" VerticalScrollBarVisibility="Hidden">
+        <StackPanel Spacing="6" Padding="6,8">
             <ToggleButton x:Name="NavTerminal" Width="40" Height="40" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
                 <FontIcon Glyph="&#xE756;" FontSize="17"/>
             </ToggleButton>
             <ToggleButton x:Name="NavPlot" Width="40" Height="40" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
                 <PathIcon Width="19" Height="17" Data="M0,12 L6,12 10,2 16,23 21,6 25,12 32,12 32,14 24,14 21.5,10 16,28 9.6,8 7.5,14 0,14 Z"/>
             </ToggleButton>
+            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
+            <StackPanel x:Name="ToolRail" Spacing="6"/>
         </StackPanel>
+        </ScrollViewer>
+        <ToggleButton x:Name="NavSettings" Grid.Row="1" Height="40" Width="40" HorizontalAlignment="Left"
+            Margin="6,0,0,58" VerticalAlignment="Bottom" Click="OpenSettings" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置">
+            <FontIcon Glyph="&#xE713;" FontSize="17"/>
+        </ToggleButton>
         <ToggleButton x:Name="NavUpdate" Grid.Row="1" Height="40" Width="40" HorizontalAlignment="Left"
             Margin="6,0,0,12" VerticalAlignment="Bottom" Click="OpenUpdates" AutomationProperties.Name="检查更新"
             ToolTipService.ToolTip="关于和更新">
@@ -128,7 +136,7 @@
                     <TextBlock x:Name="StateLabel" Text="未连接" VerticalAlignment="Center" FontSize="13"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <StackPanel x:Name="SerialBar" Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ComboBox x:Name="Ports" Width="185" PlaceholderText="选择串口" AutomationProperties.Name="串口"
                               DropDownOpened="RefreshPorts" SelectionChanged="PortSelected"/>
                     <Button x:Name="Refresh" Click="RefreshPorts" Padding="9,6" ToolTipService.ToolTip="刷新串口" AutomationProperties.Name="刷新串口">
@@ -196,17 +204,6 @@
                             </Button.Flyout>
                         </Button>
                         <Border Style="{StaticResource Divider}"/>
-                        <Button x:Name="DockButton" Style="{StaticResource Tool}" Click="ToggleDock" ToolTipService.ToolTip="快捷指令与历史" AutomationProperties.Name="快捷指令与历史">
-                            <FontIcon Glyph="&#xE734;" FontSize="16"/>
-                        </Button>
-                        <Button x:Name="ToolboxButton" Style="{StaticResource Tool}" Click="OpenToolMenu" AutomationProperties.Name="串口工具"
-                                ToolTipService.ToolTip="校验计算、ASCII 码表、批量发送、自动应答和 Modbus 指令">
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <FontIcon Glyph="&#xE90F;" FontSize="16"/>
-                                <TextBlock x:Name="ToolboxLabel" Text="工具" FontSize="13"/>
-                                <FontIcon Glyph="&#xE70D;" FontSize="10"/>
-                            </StackPanel>
-                        </Button>
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="SearchBar" Grid.Row="1" Visibility="Collapsed" Padding="12,3,12,8"
@@ -328,6 +325,10 @@
             </Grid>
             <Grid x:Name="Dock" Grid.RowSpan="2" Grid.Column="1" Style="{StaticResource Panel}" Visibility="Collapsed"
                   Background="{ThemeResource Paper}" Width="380" Margin="12,0,0,0" Padding="12,8,12,12" RowDefinitions="Auto,*" RowSpacing="10">
+                <Border x:Name="DockGrip" Grid.RowSpan="2" Margin="-13,-8,0,-12" Width="10" HorizontalAlignment="Left"
+                        Background="Transparent" ToolTipService.ToolTip="左右拖动调整宽度，双击复原">
+                    <Border Width="3" Height="36" CornerRadius="2" Background="{ThemeResource TextFillColorTertiaryBrush}"/>
+                </Border>
                 <Grid ColumnDefinitions="*,Auto" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,0,0,7">
                     <Button Style="{StaticResource Tool}" Click="OpenToolMenu" ToolTipService.ToolTip="切换工具" AutomationProperties.Name="切换工具">
                         <StackPanel Orientation="Horizontal" Spacing="10">
@@ -515,6 +516,23 @@
                 </Grid>
             </Grid>
             </Grid>
+            <ScrollViewer x:Name="SettingsLayout" Grid.Row="2" Visibility="Collapsed">
+                <StackPanel MaxWidth="720" Spacing="12" Padding="0,0,10,16">
+                    <TextBlock Text="外观" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    <Grid Style="{StaticResource Panel}" ColumnDefinitions="*,Auto,Auto" Padding="16" ColumnSpacing="10">
+                        <TextBlock Text="窗口主题与终端字体" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="ThemeChoice" Grid.Column="1" Width="138" AutomationProperties.Name="窗口主题"/>
+                        <Button Grid.Column="2" Content="中英文字体…" Click="ChooseFont"/>
+                    </Grid>
+                    <TextBlock Text="终端工具" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    <TextBlock Text="勾选左侧显示的工具，使用箭头调整顺序。隐藏的工具仍可从右侧面板的标题菜单打开。" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
+                    <StackPanel x:Name="ToolSettings" Spacing="4"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock x:Name="WidthLabel" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="恢复工具默认布局" Click="ResetTools"/>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
             <ScrollViewer x:Name="UpdateLayout" Grid.Row="2" Visibility="Collapsed" HorizontalScrollMode="Disabled">
                 <StackPanel Spacing="12" Margin="0,4,0,12">
                     <Grid Style="{StaticResource Panel}" Padding="24" ColumnSpacing="20" ColumnDefinitions="Auto,*,Auto">

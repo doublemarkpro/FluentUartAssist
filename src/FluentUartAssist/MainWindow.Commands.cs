@@ -40,6 +40,8 @@ public sealed partial class MainWindow
     private void ResizeDock()
     {
         _compact = Root.ActualWidth < DockBreakpoint;
+        double limit = _compact ? Root.ActualWidth - 110 : Root.ActualWidth - 730;
+        Dock.Width = Math.Clamp(_toolWidth, 380, Math.Max(380, limit));
         Grid.SetColumn(Dock, _compact ? 0 : 1);
         Dock.HorizontalAlignment = _compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         bool narrow = Root.ActualWidth < 710;
@@ -50,7 +52,7 @@ public sealed partial class MainWindow
         SendOptions.Spacing = narrow ? 6 : 12;
         PlotSource.Width = narrow ? 105 : 128;
         PlotRange.Width = narrow ? 122 : 134;
-        PauseLabel.Visibility = ToolboxLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        PauseLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         Heading.Visibility = Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
@@ -159,7 +161,7 @@ public sealed partial class MainWindow
         Escapes.IsChecked = item.Escapes;
         Draft.Text = item.Payload;
         ValidateDraft();
-        if (_compact) Dock.Visibility = Visibility.Collapsed;
+        if (_compact) { Dock.Visibility = Visibility.Collapsed; SyncRail(); }
         Draft.Focus(FocusState.Programmatic);
     }
 
@@ -289,6 +291,7 @@ public sealed partial class MainWindow
     private void UpdateSend()
     {
         StopFromUpdate.Visibility = StopSending.Visibility = _job != null ? Visibility.Visible : Visibility.Collapsed;
+        SyncRail();
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
         FileSend.IsEnabled = CanSend && _answer == null;
         Answer.Content = _answer == null ? "自动应答" : "管理应答";

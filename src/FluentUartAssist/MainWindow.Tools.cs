@@ -72,13 +72,18 @@ public sealed partial class MainWindow
         if (_tool == ToolPane.Library && Dock.Visibility == Visibility.Visible) CloseDock(sender, args);
         else ShowTool(ToolPane.Library);
     }
-    private void CloseDock(object sender, RoutedEventArgs args) => Dock.Visibility = Visibility.Collapsed;
+    private void CloseDock(object sender, RoutedEventArgs args)
+    {
+        Dock.Visibility = Visibility.Collapsed;
+        SyncRail();
+    }
 
     private void ShowTool(ToolPane pane)
     {
         _tool = pane;
         (ToolTitle.Text, ToolIcon.Glyph) = Tools[(int)pane];
         Dock.Visibility = Visibility.Visible;
+        SyncRail();
         LibraryPage.Visibility = pane == ToolPane.Library ? Visibility.Visible : Visibility.Collapsed;
         ChecksumPage.Visibility = pane == ToolPane.Check ? Visibility.Visible : Visibility.Collapsed;
         AsciiPage.Visibility = pane == ToolPane.Ascii ? Visibility.Visible : Visibility.Collapsed;
