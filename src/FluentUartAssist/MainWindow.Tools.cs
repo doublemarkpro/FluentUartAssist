@@ -67,11 +67,6 @@ public sealed partial class MainWindow
 
     private void OpenBatch(object sender, RoutedEventArgs args) => ShowTool(ToolPane.Batch);
     private void OpenAnswer(object sender, RoutedEventArgs args) => ShowTool(ToolPane.Answer);
-    private void ToggleDock(object sender, RoutedEventArgs args)
-    {
-        if (_tool == ToolPane.Library && Dock.Visibility == Visibility.Visible) CloseDock(sender, args);
-        else ShowTool(ToolPane.Library);
-    }
     private void CloseDock(object sender, RoutedEventArgs args)
     {
         Dock.Visibility = Visibility.Collapsed;

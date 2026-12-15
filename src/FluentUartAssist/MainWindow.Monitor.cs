@@ -33,6 +33,7 @@ public sealed partial class MainWindow
                 _closed || _exiting) return;
             _csv = new(path);
             CsvToggle.Content = "停止记录";
+            UpdateBus();
             ToolTipService.SetToolTip(CsvToggle, path);
         }
         catch (Exception ex) { if (!_closed) Notify("无法记录 CSV。" + ex.Message); }
@@ -57,6 +58,7 @@ public sealed partial class MainWindow
             if (!_closed)
             {
                 CsvToggle.Content = "记录 CSV";
+                UpdateBus();
                 ToolTipService.SetToolTip(CsvToggle, "记录所有组的后续读取结果");
                 CsvToggle.IsEnabled = true;
             }
@@ -83,7 +85,8 @@ public sealed partial class MainWindow
         if (TraceField.ItemsSource is not string[] old || !old.SequenceEqual(names))
         {
             TraceField.ItemsSource = names;
-            TraceField.SelectedIndex = Array.IndexOf(names, "湿度") is int i && i >= 0 ? i : names.Length == 0 ? -1 : 0;
+            int index = Array.IndexOf(names, "湿度");
+            TraceField.SelectedIndex = index >= 0 ? index : names.Length == 0 ? -1 : 0;
         }
         DrawTrace();
     }
@@ -108,8 +111,18 @@ public sealed partial class MainWindow
         TraceRange.Text = $"{values[0].Time:HH:mm:ss} – {latest.Time:HH:mm:ss}   ·   最小 {lo:G6}   ·   最大 {hi:G6}   ·   最近 600 点";
         double w = TraceCanvas.ActualWidth, h = TraceCanvas.ActualHeight;
         if (w < 2 || h < 2) return;
+        const double gutter = 84;
+        if (w <= gutter) return;
         for (int i = 0; i <= 4; i++)
-            TraceCanvas.Children.Add(new Line { X2 = w, Y1 = h * i / 4, Y2 = h * i / 4, Stroke = TraceValue.Foreground, Opacity = 0.12 });
+        {
+            if (hi == lo && i != 2) continue;
+            double y = h * (0.07 + 0.86 * i / 4);
+            TraceCanvas.Children.Add(new Line { X1 = gutter, X2 = w, Y1 = y, Y2 = y, Stroke = TraceValue.Foreground, Opacity = 0.14 });
+            var label = new TextBlock { Text = (hi * (1 - i / 4d) + lo * i / 4d).ToString("G5"),
+                Width = gutter - 8, TextAlignment = TextAlignment.Right, Opacity = 0.75, FontSize = 12 };
+            Canvas.SetTop(label, y - 9);
+            TraceCanvas.Children.Add(label);
+        }
         var line = new Polyline { Stroke = (Brush)Root.Resources["Receive"], StrokeThickness = 2 };
         double range = hi - lo;
         double duration = (latest.Time - values[0].Time).TotalMilliseconds;
@@ -118,7 +131,7 @@ public sealed partial class MainWindow
             double ratio = duration > 0 ? Math.Clamp((values[i].Time - values[0].Time).TotalMilliseconds / duration, 0, 1)
                 : (double)i / Math.Max(1, values.Length - 1);
             double y = range > 0 && double.IsFinite(range) ? (values[i].Value - lo) / range : 0.5;
-            line.Points.Add(new Point(w * ratio, h * (0.93 - y * 0.86)));
+            line.Points.Add(new Point(gutter + (w - gutter) * ratio, h * (0.93 - y * 0.86)));
         }
         TraceCanvas.Children.Add(line);
         var dot = new Ellipse { Width = 7, Height = 7, Fill = line.Stroke };

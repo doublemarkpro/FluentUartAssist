@@ -59,6 +59,15 @@ public sealed class FieldTests
     }
 
     [Fact]
+    public void CoilFieldsCannotReadUnusedPadding()
+    {
+        var flag = new PayloadField { Type = ValueTypeCode.Bool, Bit = 0, ByteOffset = 1, Length = 1 };
+        var group = new PollGroup { Function = 1, Count = 9, Fields = [flag] };
+        group.Validate();
+        Assert.Throws<ArgumentException>(() => (group with { Fields = [flag with { Bit = 1 }] }).Validate());
+    }
+
+    [Fact]
     public void EngineeringUnitsAndLimitsUseConvertedValues()
     {
         var f = new PayloadField { Scale = 0.1, Bias = -10, Digits = 2, Low = 10, High = 25 };

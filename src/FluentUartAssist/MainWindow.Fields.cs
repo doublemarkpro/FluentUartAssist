@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         if (!show) return;
         int index = FieldRows.SelectedIndex;
         var fields = g.Group.Fields;
-        FieldRows.ItemsSource = fields.Select(f => f.Decode(g.Bytes)).ToArray();
+        RefreshRows(FieldRows, fields.Select(f => f.Decode(g.Bytes)).ToArray());
         if (fields.Length != 0) FieldRows.SelectedIndex = Math.Clamp(index, 0, fields.Length - 1);
         FieldHint.Text = fields.Length == 0 ? "新建字段，自定义解析读取到的字节。" : $"{fields.Length} 个字段   ·   双击编辑并预览字节序";
         EditValue.IsEnabled = DeleteValue.IsEnabled = fields.Length != 0;
@@ -135,8 +135,13 @@ public sealed partial class MainWindow
                 var value = f.Decode(snapshot);
                 preview.Text = $"{value.Raw}  →  {value.Text} {value.Unit}  ·  {value.Status}";
                 if (f.Size is 2 or 4 or 8)
-                    preview.Text += "\n" + string.Join("    ", PayloadField.Orders(f.Size)
-                        .Select(key => $"{key}  {(f with { Order = key }).Decode(snapshot).Text}"));
+                    preview.Text += "\n" + string.Join("\n", PayloadField.Orders(f.Size).Select(key =>
+                    {
+                        var alternative = (f with { Order = key, Digits = -1 }).Decode(snapshot);
+                        string text = f.Type == ValueTypeCode.Float32 && alternative.Number is double number
+                            ? number.ToString("G9", CultureInfo.InvariantCulture) : alternative.Text;
+                        return $"{key}   {text}";
+                    }));
             }
             catch (ArgumentException ex) { preview.Text = ex.Message; }
         }

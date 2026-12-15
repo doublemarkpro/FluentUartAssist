@@ -17,6 +17,7 @@ public sealed partial class MainWindow
     private void ApplyTemplate(DeviceTemplate template)
     {
         template.Validate();
+        ResetFrames();
         _groups.Clear();
         _groups.AddRange(template.Groups.Select(group => new GroupState(group)));
         SelectGroup(0);

@@ -198,6 +198,8 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
+        if (_busReady && TrendView.Visibility == Visibility.Visible) DrawTrace();
+        if (_ready && SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
         if (_vm.Length > 0) Reformat();
     }
 
@@ -315,7 +317,11 @@ public sealed partial class MainWindow : Window
         await old.DisposeAsync();
         await StopCapture();
         _session = null;
-        if (BusSource.SelectedIndex is 1 or 2) { ResetBusData(); RenderBus(); }
+        if (BusSource.SelectedIndex is 1 or 2)
+        {
+            foreach (var g in _groups) g.State = "串口已断开。这里保留断开前的数据。";
+            RenderBus();
+        }
         _windows.Release(this);
         _busy = false;
         if (_closed) return;

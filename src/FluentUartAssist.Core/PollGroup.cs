@@ -38,7 +38,22 @@ public sealed record PollGroup
             throw new ArgumentException("周期应为 50 至 3600000 ms，超时应为 50 至 60000 ms。");
         Read(ModbusMode.Tcp).Build();
         if (Fields == null || Fields.Length > 128 || Fields.Any(f => f == null)) throw new ArgumentException("每组最多 128 个字段。");
-        foreach (var field in Fields) field.Validate(PayloadLength);
+        foreach (var field in Fields)
+        {
+            field.Validate(PayloadLength);
+            if (Bits && field.Type is ValueTypeCode.Bool or ValueTypeCode.BitField)
+            {
+                // The last byte of a coil response can contain unused high bits.
+                int width = field.Type == ValueTypeCode.Bool ? 1 : field.Bits;
+                for (int i = field.Bit; i < field.Bit + width; i++)
+                {
+                    int b = field.Size - 1 - i / 8;
+                    int source = field.Order.Length == 0 ? b : field.Order[b] - 'A';
+                    if ((field.ByteOffset + source) * 8 + i % 8 >= Count)
+                        throw new ArgumentException($"{field.Name} 超出了读取的位数。");
+                }
+            }
+        }
         if (Fields.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Fields.Length)
             throw new ArgumentException("同一组内字段名不能重复。");
     }

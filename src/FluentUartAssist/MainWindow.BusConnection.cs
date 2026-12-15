@@ -25,7 +25,7 @@ public sealed partial class MainWindow
             _tcp.Dispose();
             _tcp = null;
             UpdateBus();
-            SelectedGroup.State = "TCP 已断开，显示上次读取结果。";
+            foreach (var g in _groups) g.State = "TCP 已断开，显示上次读取结果。";
             RenderBus();
             return;
         }
@@ -67,6 +67,17 @@ public sealed partial class MainWindow
             $"TX  {Packet.FormatHex(client.LastTx)}\nRX  {(client.LastRx.Length > 0 ? Packet.FormatHex(client.LastRx) : "—")}");
     }
 
+    private string BusEndpoint => BusSource.SelectedIndex switch
+        {
+            0 => "模拟设备 · 本地内存",
+            3 => _tcp == null ? "TCP 未连接" : $"TCP  {TcpHost.Text}:{TcpPort.Text}",
+            _ => $"{BusSource.SelectedItem}  {_session?.Options.PortName ?? "未连接"}"
+        };
+    private void UpdateTotals()
+    {
+        BusTotals.Text = $"{BusEndpoint}    ·    {_groups.Count} 组    ·    请求 {_requests}    ·    失败 {_errors}    ·    超时 {_timeouts}";
+    }
+
     private void RenderFrames()
     {
         FrameView.Visibility = BusViews.SelectedItem == FrameTab ? Visibility.Visible : Visibility.Collapsed;
@@ -76,7 +87,7 @@ public sealed partial class MainWindow
     }
 
     private void CopyFrames(object sender, RoutedEventArgs args) => CopyValue(FrameText.Text);
-    private void ClearFrames(object sender, RoutedEventArgs args) { ResetFrames(); RenderFrames(); }
+    private void ClearFrames(object sender, RoutedEventArgs args) { ResetFrames(); UpdateTotals(); RenderFrames(); }
     private void ResetFrames()
     {
         _frames.Clear();

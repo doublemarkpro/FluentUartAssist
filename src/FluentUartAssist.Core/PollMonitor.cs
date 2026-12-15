@@ -65,7 +65,7 @@ public sealed class PollCsv : IAsyncDisposable
         _write = Task.Run(async () =>
         {
             await using var file = new StreamWriter(stream, new UTF8Encoding(true));
-            await file.WriteLineAsync("时间,读取组,站号,功能码,起始地址,字段,字节偏移,类型,字节序,原始HEX,数值,单位,状态");
+            await file.WriteLineAsync("时间,数据源,读取组,站号,功能码,起始地址,字段,字节偏移,类型,字节序,原始HEX,数值,单位,状态");
             await foreach (string batch in _lines.Reader.ReadAllAsync())
             {
                 await file.WriteAsync(batch);
@@ -82,11 +82,11 @@ public sealed class PollCsv : IAsyncDisposable
         return "\"" + clean + "\"";
     }
 
-    public void Append(DateTime time, PollGroup group, byte[]? bytes, string? failure = null)
+    public void Append(DateTime time, PollGroup group, byte[]? bytes, string? failure = null, string source = "")
     {
         if (_write.IsCompleted) { _write.GetAwaiter().GetResult(); throw new IOException("CSV 记录已停止。"); }
         var rows = new StringBuilder();
-        string prefix = $"{time:yyyy-MM-dd HH:mm:ss.fff},{Cell(group.Name)},{group.Unit},{group.Function:X2},{group.Address},";
+        string prefix = $"{time:yyyy-MM-dd HH:mm:ss.fff},{Cell(source)},{Cell(group.Name)},{group.Unit},{group.Function:X2},{group.Address},";
         if (failure != null || bytes == null || group.Fields.Length == 0)
             rows.AppendLine($"{prefix},,,,{(bytes == null ? "" : Packet.FormatHex(bytes))},,,{Cell(failure ?? "正常")}");
         else foreach (var f in group.Fields)

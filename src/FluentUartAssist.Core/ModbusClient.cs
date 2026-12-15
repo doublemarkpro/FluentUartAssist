@@ -101,9 +101,12 @@ public sealed class SerialModbusClient(SerialSession session, TrafficLog log) : 
         await Task.Delay(Math.Max(2, (int)Math.Ceiling(38500d / session.Options.BaudRate)), token).ConfigureAwait(false);
         var chunks = Channel.CreateBounded<byte[]>(64);
         List<byte> buffer = [];
+        bool sent = false;
         void Receive(TrafficEntry row)
         {
-            if (row.Direction == Direction.RX && !chunks.Writer.TryWrite(row.Bytes))
+            // TX is committed by the serial worker before it can publish a reply.
+            if (row.Direction == Direction.TX && row.Bytes.AsSpan().SequenceEqual(LastTx)) sent = true;
+            if (sent && row.Direction == Direction.RX && !chunks.Writer.TryWrite(row.Bytes))
                 chunks.Writer.TryComplete(new IOException("串口数据过多。"));
         }
 

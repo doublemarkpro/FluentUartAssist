@@ -56,8 +56,7 @@ public sealed partial class MainWindow
 
     private void OpenBus(object sender, RoutedEventArgs args)
     {
-        OpenUpdates(sender, args);
-        HideUpdates();
+        HideWorkspaces();
         NavBus.IsChecked = true;
         BusLayout.Visibility = Visibility.Visible;
         Heading.Text = "Modbus";
@@ -85,12 +84,26 @@ public sealed partial class MainWindow
         TcpConnect.IsEnabled = !busy;
         BusRead.IsEnabled = !busy;
         BusPoll.Content = busy ? "停止" : "开始轮询";
-        BusDot.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        BusDot.Visibility = busy || _csv != null ? Visibility.Visible : Visibility.Collapsed;
+        BusActivity.Text = (busy ? "任务进行中" : "就绪") + (_csv != null ? "   ·   CSV 记录中" : "");
+        UpdateTotals();
     }
 
     private void BusViewChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs e)
     {
         if (_busReady) RenderBus();
+    }
+
+    // Update only changed rows so polling does not move the scroll position.
+    private static void RefreshRows<T>(ListView view, T[] values)
+    {
+        if (view.ItemsSource is not System.Collections.ObjectModel.ObservableCollection<T> rows || rows.Count != values.Length)
+        {
+            view.ItemsSource = new System.Collections.ObjectModel.ObservableCollection<T>(values);
+            return;
+        }
+        for (int i = 0; i < values.Length; i++)
+            if (!EqualityComparer<T>.Default.Equals(rows[i], values[i])) rows[i] = values[i];
     }
 
     private void RenderBus()
@@ -103,6 +116,7 @@ public sealed partial class MainWindow
             : BusMode == ModbusMode.Tcp ? _tcp != null ? "已连接 TCP，等待读取。" : "请先连接 TCP 主机。"
             : _session != null && !_session.Options.IsLocal ? "串口已连接，等待读取。" : "请先连接串口。地址从 0 开始，支持十进制或 0x 前缀。";
         BusBytes.Text = "Payload  " + (g.Bytes == null ? "—" : Packet.FormatHex(g.Bytes));
+        UpdateTotals();
         RenderFrames();
         RenderMonitor(g);
         RenderFields(g);
@@ -112,7 +126,7 @@ public sealed partial class MainWindow
         if (raw)
         {
             int previous = RawRows.SelectedIndex;
-            RawRows.ItemsSource = g.Bytes == null ? null : g.Group.Rows(g.Bytes).ToArray();
+            RefreshRows<RegisterRow>(RawRows, g.Bytes == null ? [] : g.Group.Rows(g.Bytes).ToArray());
             if (previous >= 0 && previous < RawRows.Items.Count) RawRows.SelectedIndex = previous;
         }
     }
@@ -278,12 +292,12 @@ public sealed partial class MainWindow
                     g.State = $"失败 {g.Bad}  ·  {error}  ·  {(g.Bytes == null ? "无有效数据" : "保留上次数据")}";
                 }
                 LogFrame(g.Group, client, watch.ElapsedMilliseconds, error);
-                try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error); }
+                try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error, BusEndpoint); }
                 catch (Exception ex) { Notify(ex.Message); await CloseCsv(); }
                 if (BusLayout.Visibility == Visibility.Visible)
                 {
                     if (g == SelectedGroup) RenderBus();
-                    else RefreshAlarms();
+                    else { RefreshAlarms(); UpdateTotals(); RenderFrames(); }
                 }
                 if (!repeat || client.IsBroken) break;
             } while (!token.IsCancellationRequested);

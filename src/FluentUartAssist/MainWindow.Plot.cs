@@ -26,9 +26,7 @@ public sealed partial class MainWindow
 
     private void OpenTerminal(object sender, RoutedEventArgs args)
     {
-        _plotTimer.Stop();
-        _onPlot = false;
-        HideUpdates();
+        HideWorkspaces();
         NavTerminal.IsChecked = true;
         NavPlot.IsChecked = false;
         Heading.Text = "串口终端";
@@ -40,7 +38,7 @@ public sealed partial class MainWindow
 
     private void OpenPlot(object sender, RoutedEventArgs args)
     {
-        HideUpdates();
+        HideWorkspaces();
         NavTerminal.IsChecked = false;
         NavPlot.IsChecked = true;
         Heading.Text = "数据曲线";

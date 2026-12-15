@@ -214,7 +214,6 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <Border Style="{StaticResource Divider}"/>
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="SearchBar" Grid.Row="1" Visibility="Collapsed" Padding="12,3,12,8"
@@ -544,7 +543,7 @@
                         <Button x:Name="BusPoll" Grid.Column="3" Style="{StaticResource AccentButtonStyle}" MinWidth="100" Content="开始轮询" Click="PollBus"/>
                     </Grid>
                 </Grid>
-                <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*">
+                <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*">
                     <SelectorBar x:Name="BusViews" SelectionChanged="BusViewChanged">
                         <SelectorBarItem x:Name="FieldTab" Text="解析字段" IsSelected="True"/>
                         <SelectorBarItem x:Name="RawTab" Text="原始数据"/>
@@ -637,7 +636,7 @@
                 </Grid>
             </Grid>
             <ScrollViewer x:Name="SettingsLayout" Grid.Row="2" Visibility="Collapsed">
-                <StackPanel MaxWidth="720" Spacing="12" Padding="0,0,10,16">
+                <StackPanel HorizontalAlignment="Left" MaxWidth="720" Spacing="12" Padding="0,0,10,16">
                     <TextBlock Text="外观" Style="{StaticResource SubtitleTextBlockStyle}"/>
                     <Grid Style="{StaticResource Panel}" ColumnDefinitions="*,Auto,Auto" Padding="16" ColumnSpacing="10">
                         <TextBlock Text="窗口主题与终端字体" VerticalAlignment="Center"/>
@@ -738,7 +737,11 @@
                 </Grid>
             </Grid>
         </Grid>
-        <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Padding="23,0" ColumnSpacing="12">
+        <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">
+            <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="BusActivity" Grid.Column="1" Style="{StaticResource Caption}" FontWeight="SemiBold" Foreground="{ThemeResource Receive}"/>
+        </Grid>
+        <Grid x:Name="SerialFooter" Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Padding="23,0" ColumnSpacing="12">
             <TextBlock x:Name="RxMark" Text="↙ RX" FontWeight="SemiBold" Style="{StaticResource Caption}" Foreground="{ThemeResource Receive}"/>
             <TextBlock x:Name="RxTotal" Grid.Column="1" Text="0 B" Style="{StaticResource Caption}" Margin="-6,0,8,0"/>
             <TextBlock x:Name="TxMark" Grid.Column="2" Text="↗ TX" FontWeight="SemiBold" Style="{StaticResource Caption}" Foreground="{ThemeResource Transmit}"/>

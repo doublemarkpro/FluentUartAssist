@@ -48,7 +48,10 @@ public sealed partial class MainWindow
 
     private void UpdateHeader()
     {
+        if (SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
         bool bus = BusLayout.Visibility == Visibility.Visible;
+        SerialFooter.Visibility = bus ? Visibility.Collapsed : Visibility.Visible;
+        BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
         TcpBar.Visibility = bus && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
         bool config = (bus && BusSource.SelectedIndex is 0 or 3)
             || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
@@ -59,8 +62,7 @@ public sealed partial class MainWindow
 
     private void OpenSettings(object sender, RoutedEventArgs args)
     {
-        OpenUpdates(sender, args);
-        HideUpdates();
+        HideWorkspaces();
         NavSettings.IsChecked = true;
         SettingsLayout.Visibility = Visibility.Visible;
         Heading.Text = "设置";
