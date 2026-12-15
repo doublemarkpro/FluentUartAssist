@@ -1,0 +1,12 @@
+FluentUartAssist   ·   Windows x64
+
+安装版可从开始菜单打开。便携版请完整解压到新目录，双击 FluentUartAssist.exe。
+先用「使用本地回环测试」验证收发，确认要操作的端口与指令后再连接真实设备。
+同目录的「回环示例.csv」可从快捷指令面板导入，用于测试温湿度曲线。
+
+设置和指令库位于 %LOCALAPPDATA%\FluentUartAssist。卸载或覆盖升级时保留。
+升级前请保存日志、停止连续记录、断开串口并退出所有窗口。
+
+项目主页  https://github.com/doublemarkpro/FluentUartAssist
+版本下载  https://github.com/doublemarkpro/FluentUartAssist/releases
+第三方组件与许可见 ThirdParty 目录。

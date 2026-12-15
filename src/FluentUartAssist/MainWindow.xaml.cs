@@ -46,7 +46,8 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleDrag);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo.ico"));
-        VersionLabel.Text = "v" + Assembly.GetExecutingAssembly().GetName().Version!.ToString(3);
+        VersionLabel.Text = "v" + Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
         Records.ItemsSource = _vm.Rows;
         _options = _saved.Port;
         Summary.Text = _options.Summary;
