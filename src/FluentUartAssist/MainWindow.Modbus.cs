@@ -261,6 +261,7 @@ public sealed partial class MainWindow
             menu.Items.Add(item);
         }
         Item("写入线圈或寄存器…", WriteBus, _busCancel == null);
+        Item("扩展功能与设备识别…", AdvancedBus, _busCancel == null);
         menu.Items.Add(new MenuFlyoutSeparator());
         Item("新增读取组…", () => ConfigureGroup(true), _busCancel == null && _groups.Count < 32);
         Item("删除当前组…", RemoveGroup, _busCancel == null && _groups.Count > 1);

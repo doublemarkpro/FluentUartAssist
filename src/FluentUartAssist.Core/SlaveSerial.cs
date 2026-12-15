@@ -34,7 +34,9 @@ internal sealed class SlaveFramer(ModbusMode mode)
             if (_buffer.Count < 4) continue;
             int size = _buffer[1] switch
             {
-                >= 1 and <= 6 => 8,
+                >= 1 and <= 6 or 8 => 8,
+                17 => 4,
+                43 => 7,
                 15 or 16 when _buffer.Count >= 7 => 9 + _buffer[6],
                 22 => 10,
                 23 when _buffer.Count >= 11 => 13 + _buffer[10],

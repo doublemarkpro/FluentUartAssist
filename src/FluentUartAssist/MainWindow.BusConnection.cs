@@ -170,14 +170,16 @@ public sealed partial class MainWindow
         var watch = Stopwatch.StartNew();
         try
         {
-            await client.ExecuteAsync(cmd, g.Group.Timeout, token);
-            g.State = $"{DateTime.Now:HH:mm:ss}   ·   收到写入确认，请重新读取以核对实际值。";
+            var data = await client.ExecuteAsync(cmd, g.Group.Timeout, token);
+            string result = cmd.Function == 23 ? "已写入，回读 " + Packet.FormatHex(data) :
+                cmd.Write ? "收到写入确认，请重新读取以核对实际值。" : ModbusIdentity.Describe(cmd.Function, data);
+            g.State = $"{DateTime.Now:HH:mm:ss}   ·   {result}";
         }
         catch (Exception ex)
         {
             failure = ex;
-            string message = ex is OperationCanceledException ? "写入等待已取消" : ex.Message;
-            g.State = $"{message}  ·  未确认写入，请先读取核对。";
+            string message = ex is OperationCanceledException ? "等待已取消" : ex.Message;
+            g.State = cmd.Write ? $"{message}  ·  未确认写入，请先读取核对。" : message;
         }
         LogFrame(g, cmd, client, watch.ElapsedMilliseconds, failure);
         if (!_closed) RenderBus();

@@ -39,7 +39,8 @@ public sealed record BusFrame(DateTime Time, Guid GroupId, string Group, string 
     private string Operation => Command.Function switch
     {
         1 => "读线圈", 2 => "读离散输入", 3 => "读保持寄存器", 4 => "读输入寄存器",
-        5 => "写单线圈", 6 => "写单寄存器", 15 => "写多线圈", 16 => "写多寄存器", _ => "未知功能"
+        5 => "写单线圈", 6 => "写单寄存器", 15 => "写多线圈", 16 => "写多寄存器", 8 => "回送诊断", 17 => "报告服务器 ID",
+        22 => "掩码写", 23 => "读写多个寄存器", 43 => "设备标识", _ => "未知功能"
     };
 
     public string Detail()
@@ -50,7 +51,7 @@ public sealed record BusFrame(DateTime Time, Guid GroupId, string Group, string 
         if (Error.Length > 0) text.AppendLine(Error);
         text.AppendLine($"\nTX   {Command.Mode.ToString().ToUpperInvariant()}   ·   {Tx.Length} B");
         text.AppendLine($"站 {Command.Unit}   ·   FC {Command.Function:X2} {Operation}   ·   零基地址 {Command.Address}");
-        text.AppendLine((Command.Write ? "写入值 " : "数量 ") + Command.Argument);
+        text.AppendLine((Command.Function is 8 or 17 or 22 or 23 or 43 ? "参数 " : Command.Write ? "写入值 " : "数量 ") + Command.Argument);
         Describe(Tx, false);
         text.AppendLine($"\nRX   ·   {Rx.Length} B");
         Describe(Rx, true);
@@ -86,7 +87,11 @@ public sealed record BusFrame(DateTime Time, Guid GroupId, string Group, string 
             if (!response || body.Length < 2) return;
             text.AppendLine($"站 {body[0]}   ·   FC {body[1]:X2}");
             if (Result != BusResult.Success) return;
-            if (Command.Write && body.Length >= 6)
+            if (Command.Function is 8 or 17 or 43)
+                text.AppendLine(ModbusIdentity.Describe(Command.Function, body[(Command.Function == 43 ? 2 : Command.Function == 8 ? 4 : 3)..].ToArray()));
+            else if (Command.Function == 22)
+                text.AppendLine($"掩码确认   AND 0x{Word(body[4..]):X4}   OR 0x{Word(body[6..]):X4}");
+            else if (Command.Write && Command.Function != 23 && body.Length >= 6)
                 text.AppendLine($"已确认地址 {Word(body[2..])}   ·   " +
                     (Command.Function is 5 or 6 ? $"值 0x{Word(body[4..]):X4}" : $"数量 {Word(body[4..])}"));
             else if (body.Length >= 3)

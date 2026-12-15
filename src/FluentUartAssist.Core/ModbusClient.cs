@@ -79,9 +79,23 @@ public abstract class ModbusClient : IDisposable
         if (reply[0] != body[0]) throw new InvalidDataException("响应的从站地址不符。");
         if (reply[1] == (cmd.Function | 128) && reply.Length == 3) throw new DeviceException(reply[2]);
         if (reply[1] != cmd.Function) throw new InvalidDataException("响应功能码不符。");
-        if (cmd.Write)
+        if (cmd.Function == 43)
         {
-            if (!body.AsSpan(0, 6).SequenceEqual(reply)) throw new InvalidDataException("写入确认与请求不一致。");
+            if (reply.Length < 8 || reply[2] != 14 || reply[3] != body[3] || reply[7] == 0 ||
+                ModbusIdentity.Length(reply) != reply.Length ||
+                body[3] == 4 && (reply[7] != 1 || reply[8] != body[4]))
+                throw new InvalidDataException("设备标识响应不完整或对象不符。");
+            return reply[2..];
+        }
+        if (cmd.Function is 8 or 17)
+        {
+            if (cmd.Function == 8 ? !reply.AsSpan().SequenceEqual(body) : reply.Length < 5 || reply[2] != reply.Length - 3)
+                throw new InvalidDataException("诊断或服务器 ID 响应不符。");
+            return cmd.Function == 8 ? reply[4..] : reply[3..];
+        }
+        if (cmd.Write && cmd.Function != 23)
+        {
+            if (!body.AsSpan(0, cmd.Function == 22 ? 8 : 6).SequenceEqual(reply)) throw new InvalidDataException("写入确认与请求不一致。");
             return [];
         }
         int count = BinaryPrimitives.ReadUInt16BigEndian(body.AsSpan(4));
@@ -131,7 +145,12 @@ public sealed class SerialModbusClient(SerialSession session, TrafficLog log) : 
                     }
                     buffer.Add(b);
                     if (buffer.Count < 3) continue;
-                    int length = buffer[1] >= 128 ? 5 : buffer[1] is >= 1 and <= 4 ? buffer[2] + 5 : 8;
+                    if (buffer.Count > 256) throw new InvalidDataException("RTU 响应过长。");
+                    int length = buffer[1] switch
+                    {
+                        >= 128 => 5, >= 1 and <= 4 or 17 or 23 => buffer[2] + 5, 22 => 10,
+                        43 => ModbusIdentity.Length(buffer) + 2, _ => 8
+                    };
                     if (buffer.Count == length) return buffer.ToArray();
                 }
             }

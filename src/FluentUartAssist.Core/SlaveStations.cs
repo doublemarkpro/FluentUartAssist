@@ -36,6 +36,9 @@ public sealed record SlaveStation(int Unit, string Name, SlaveArea[] Areas,
     bool Online = true, int Delay = 0, byte ExceptionCode = 0)
 {
     public SlaveSignal[] Signals { get; init; } = [];
+    public string Vendor { get; init; } = "FluentUartAssist";
+    public string Product { get; init; } = "Virtual IO";
+    public string Revision { get; init; } = "1.3";
     public int DropEvery { get; init; }
     public int CorruptEvery { get; init; }
 
@@ -48,6 +51,8 @@ public sealed record SlaveStation(int Unit, string Name, SlaveArea[] Areas,
             throw new ArgumentException("站号应为 1 至 247，名称为 1 至 40 字。");
         if (Delay is < 0 or > 60000 || ExceptionCode is not (0 or 1 or 2 or 3 or 4 or 6))
             throw new ArgumentException("响应延时应为 0 至 60000 ms，请检查异常码。");
+        if (new[] { Vendor, Product, Revision }.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 48 || s.Any(c => c is < ' ' or > '~')))
+            throw new ArgumentException("设备标识应为 1 至 48 个可打印 ASCII 字符。");
         if (Areas == null || Areas.Length != 4 || Areas.Any(a => a == null))
             throw new ArgumentException("每站需要四个数据区。");
         for (int i = 0; i < 4; i++) Areas[i].Validate(i < 2);

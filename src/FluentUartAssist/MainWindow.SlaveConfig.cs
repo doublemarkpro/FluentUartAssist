@@ -29,6 +29,9 @@ public sealed partial class MainWindow
             profile.Stations[SlaveUnits.SelectedIndex];
         var id = InputBox("站号 (1–247)", old.Unit);
         var name = InputBox("名称", old.Name, 40);
+        var vendor = InputBox("厂商 (ASCII)", old.Vendor, 48);
+        var product = InputBox("产品", old.Product, 48);
+        var revision = InputBox("版本", old.Revision, 48);
         var delay = InputBox("应答延时 (ms)", old.Delay);
         var drop = InputBox("每 N 次不应答 (0 关闭)", old.DropEvery);
         var corrupt = InputBox("每 N 次错校验 (串口)", old.CorruptEvery);
@@ -39,7 +42,7 @@ public sealed partial class MainWindow
         var counts = old.Areas.Select(a => InputBox("数量", a.Count)).ToArray();
         var form = new StackPanel { Width = 410, Spacing = 9, Children =
         {
-            FormLine(id, name), FormLine(delay, fault), FormLine(drop, corrupt),
+            FormLine(id, name), FormLine(vendor, product, revision), FormLine(delay, fault), FormLine(drop, corrupt),
             new TextBlock { Text = "地址从 0 开始，支持 0x 前缀。缩小或移动范围会移除范围外的模拟值。", TextWrapping = TextWrapping.Wrap, FontSize = 12 }
         } };
         for (int i = 0; i < 4; i++) form.Children.Add(FormLine(starts[i], counts[i]));
@@ -55,6 +58,7 @@ public sealed partial class MainWindow
                 selected = PollGroup.Parse(id.Text, "站号");
                 var station = old with
                 {
+                    Vendor = vendor.Text.Trim(), Product = product.Text.Trim(), Revision = revision.Text.Trim(),
                     Name = name.Text.Trim(), Unit = selected, Delay = PollGroup.Parse(delay.Text, "应答延时"),
                     ExceptionCode = codes[fault.SelectedIndex], DropEvery = PollGroup.Parse(drop.Text, "离线间隔"),
                     CorruptEvery = PollGroup.Parse(corrupt.Text, "校验错误间隔"),
