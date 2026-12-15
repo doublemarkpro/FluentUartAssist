@@ -61,10 +61,10 @@
                 <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16"/>
             </Button>
         </Grid>
-        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto" Margin="12,0" Padding="19,0,19,18"
+        <Grid x:Name="Workspace" Grid.Row="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,*,Auto" Margin="12,0" Padding="19,0,19,18"
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               CornerRadius="9" BorderThickness="1">
-            <Grid Height="76" ColumnDefinitions="Auto,Auto,*,Auto">
+            <Grid Grid.ColumnSpan="2" Height="76" ColumnDefinitions="Auto,Auto,*,Auto">
                 <TextBlock Text="串口终端" FontWeight="SemiBold" FontSize="26" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" x:Name="ConnectedState" Margin="16,0,0,0" Orientation="Horizontal" Spacing="8">
                     <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{ThemeResource TextFillColorTertiaryBrush}"/>
@@ -94,8 +94,8 @@
                     </Button>
                 </StackPanel>
             </Grid>
-            <InfoBar Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
-            <Grid Grid.Row="2" RowDefinitions="50,*,42" Style="{StaticResource Panel}">
+            <InfoBar Grid.ColumnSpan="2" Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
+            <Grid Grid.Row="2" x:Name="TerminalPanel" RowDefinitions="50,*,42" Style="{StaticResource Panel}">
                 <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="6,0,10,0">
                     <SelectorBar x:Name="ViewFormat" VerticalAlignment="Center" SelectionChanged="ViewChanged">
                         <SelectorBarItem x:Name="ViewText" Text="文本" IsSelected="True"/>
@@ -128,6 +128,10 @@
                                     <MenuFlyoutItem Text="保存原始接收数据 (.bin)" Click="SaveBinary"/>
                                 </MenuFlyout>
                             </Button.Flyout>
+                        </Button>
+                        <Border Style="{StaticResource Divider}"/>
+                        <Button x:Name="DockButton" Style="{StaticResource Tool}" Click="ToggleDock" ToolTipService.ToolTip="快捷指令与历史" AutomationProperties.Name="快捷指令与历史">
+                            <FontIcon Glyph="&#xE90F;" FontSize="16"/>
                         </Button>
                     </StackPanel>
                 </Grid>
@@ -175,16 +179,34 @@
                     <TextBlock Grid.Column="3" x:Name="RecordCount" Style="{StaticResource Caption}"/>
                 </Grid>
             </Grid>
-            <Grid Grid.Row="3" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto" Margin="0,14,0,0" Padding="15,12,15,14" RowSpacing="11">
+            <Grid x:Name="Composer" Grid.Row="3" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,14,0,0" Padding="15,12,15,14" RowSpacing="11">
                 <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock FontWeight="SemiBold" Text="发送数据" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" x:Name="Preview" Style="{StaticResource Caption}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock FontWeight="SemiBold" Text="单条发送" VerticalAlignment="Center"/>
+                        <Button x:Name="SaveCommand" Style="{StaticResource Tool}" Click="SaveCurrent" ToolTipService.ToolTip="存为快捷指令" AutomationProperties.Name="存为快捷指令">
+                            <FontIcon Glyph="&#xE734;" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" x:Name="Preview" Style="{StaticResource Caption}" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
                 </Grid>
-                <TextBox Grid.Row="1" x:Name="Draft" Height="78" FontSize="14" FontFamily="Cascadia Mono, Consolas"
+                <TextBox Grid.Row="1" x:Name="Draft" Height="65" FontSize="14" FontFamily="Cascadia Mono, Consolas"
                          AcceptsReturn="True" TextWrapping="Wrap" MaxLength="196608" IsSpellCheckEnabled="False"
                          ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="输入文本" Padding="10,7"
                          TextChanged="DraftChanged" PreviewKeyDown="DraftKeyDown" AutomationProperties.Name="待发送内容"/>
-                <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+                <StackPanel x:Name="SendOptions" Grid.Row="2" Orientation="Horizontal" Spacing="12">
+                    <CheckBox x:Name="Escapes" Content="转义" MinWidth="0" FontSize="13" Click="OptionChanged"
+                              ToolTipService.ToolTip="支持 \r \n \t \0 \\ \xFF"/>
+                    <ComboBox x:Name="CheckMode" SelectedIndex="0" Width="166" SelectionChanged="EndingChanged" AutomationProperties.Name="附加校验">
+                        <ComboBoxItem Content="无校验"/><ComboBoxItem Content="CRC-16 / MODBUS"/>
+                        <ComboBoxItem Content="SUM-8"/><ComboBoxItem Content="XOR-8"/>
+                    </ComboBox>
+                    <Border Style="{StaticResource Divider}"/>
+                    <CheckBox x:Name="Repeat" Content="定时发送" MinWidth="0" FontSize="13" Click="OptionChanged"/>
+                    <NumberBox x:Name="RepeatInterval" Value="1000" Minimum="10" Maximum="3600000" Width="104"
+                               SmallChange="100" SpinButtonPlacementMode="Compact" AutomationProperties.Name="间隔毫秒"/>
+                    <TextBlock Text="ms" Style="{StaticResource Caption}"/>
+                </StackPanel>
+                <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
                     <ComboBox x:Name="SendFormat" Width="94" AutomationProperties.Name="发送格式" SelectionChanged="SendModeChanged" SelectedIndex="0">
                         <ComboBoxItem Content="文本"/>
                         <ComboBoxItem Content="HEX"/>
@@ -202,14 +224,34 @@
                     <Button Grid.Column="3" Style="{StaticResource Tool}" Click="ClearDraft" ToolTipService.ToolTip="清空输入" AutomationProperties.Name="清空输入">
                         <FontIcon Glyph="&#xE74D;" FontSize="15"/>
                     </Button>
-                    <TextBlock Grid.Column="5" Style="{StaticResource Caption}" Text="Ctrl + Enter" Margin="0,0,4,0"/>
+                    <TextBlock x:Name="ShortcutLabel" Grid.Column="5" Style="{StaticResource Caption}" Text="Ctrl + Enter" Margin="0,0,4,0"/>
                     <Button Grid.Column="6" x:Name="Send" AutomationProperties.AutomationId="Send" Style="{StaticResource AccentButtonStyle}"
                             MinWidth="112" Click="SendClick" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="9">
                             <FontIcon Glyph="&#xE724;" FontSize="16"/>
-                            <TextBlock Text="发送"/>
+                            <TextBlock x:Name="SendLabel" Text="发送"/>
                         </StackPanel>
                     </Button>
+                </Grid>
+            </Grid>
+            <Grid x:Name="Dock" Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" Style="{StaticResource Panel}"
+                  Background="{ThemeResource Paper}" Width="242" Margin="14,0,0,0" Padding="10,6,10,10" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
+                <Grid ColumnDefinitions="*,Auto">
+                    <SelectorBar x:Name="LibraryTab" SelectionChanged="LibraryChanged">
+                        <SelectorBarItem Text="快捷指令" IsSelected="True"/>
+                        <SelectorBarItem x:Name="Recents" Text="历史"/>
+                    </SelectorBar>
+                    <Button Grid.Column="1" Click="ToggleDock" Style="{StaticResource Tool}" AutomationProperties.Name="隐藏侧栏">
+                        <FontIcon Glyph="&#xE711;" FontSize="13"/>
+                    </Button>
+                </Grid>
+                <ComboBox Grid.Row="1" x:Name="Groups" HorizontalAlignment="Stretch" SelectionChanged="GroupChanged" AutomationProperties.Name="指令分组"/>
+                <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="Library" Spacing="5"/>
+                </ScrollViewer>
+                <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+                    <Button x:Name="AddCommand" Content="＋  新建指令" HorizontalAlignment="Stretch" Click="NewCommand"/>
+                    <Button x:Name="Manage" Grid.Column="1" Style="{StaticResource Tool}" Click="ToggleEditing" Content="管理"/>
                 </Grid>
             </Grid>
         </Grid>

@@ -71,8 +71,8 @@ public sealed partial class MainWindow : Window
         Root.Loaded -= OnLoaded;
         double scale = Root.XamlRoot.RasterizationScale;
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        int width = Math.Min((int)(1050 * scale), area.Width - 32);
-        int height = Math.Min((int)(780 * scale), area.Height - 32);
+        int width = Math.Min((int)(1180 * scale), area.Width - 32);
+        int height = Math.Min((int)(840 * scale), area.Height - 32);
         AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
@@ -90,6 +90,7 @@ public sealed partial class MainWindow : Window
             {
                 if (_scrolling && e.NextView.VerticalOffset < scroll.VerticalOffset - 2) Follow.IsChecked = false;
             };
+        InitializeLibrary();
         RefreshPorts(this, null);
         UpdateConnection();
         ValidateDraft();
@@ -118,6 +119,7 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        _job?.Cancel();
         _display.Stop();
         _devices.Stop();
         if (_session is { } session) await session.DisposeAsync();
@@ -250,6 +252,7 @@ public sealed partial class MainWindow : Window
     {
         if (_busy || _session is not { } old) return;
         _busy = true;
+        _job?.Cancel();
         _elapsed.Stop();
         UpdateConnection();
         await old.DisposeAsync();
@@ -449,7 +452,7 @@ public sealed partial class MainWindow : Window
 
     private void ValidateDraft()
     {
-        _packet = Packet.Create(Draft.Text, (WireFormat)_draftMode, (LineEnding)Ending.SelectedIndex, TxEncoding);
+        _packet = CurrentCommand().Build();
         var prefix = _packet.Suffix.Length == 0 ? "" : $"附加 {_packet.Suffix}   ·   ";
         Preview.Text = _packet.Error ?? $"{prefix}{_packet.Bytes.Length:N0} B";
         if (_packet.Error != null) Preview.Foreground = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Colors.Salmon : Colors.Firebrick);
@@ -457,7 +460,7 @@ public sealed partial class MainWindow : Window
         UpdateSend();
     }
 
-    private void UpdateSend() => Send.IsEnabled = !_busy && !_sending && _session != null && _packet.Bytes.Length > 0;
+
 
     private async void DraftKeyDown(object sender, KeyRoutedEventArgs args)
     {
@@ -469,18 +472,4 @@ public sealed partial class MainWindow : Window
 
     private async void SendClick(object sender, RoutedEventArgs args) => await SendPacketAsync();
 
-    private async Task SendPacketAsync()
-    {
-        if (!Send.IsEnabled || _session is not { } session) return;
-        _sending = true;
-        UpdateSend();
-        try { await session.SendAsync(_packet.Bytes); }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { Notify("发送失败。" + ex.Message); }
-        finally
-        {
-            _sending = false;
-            if (!_closed) { UpdateSend(); Tick(); }
-        }
-    }
 }

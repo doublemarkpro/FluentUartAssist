@@ -68,7 +68,7 @@ internal sealed class LocalEcho : ISerialDevice
 /// <summary>Only the worker owns the device. A session is never reopened or reused.</summary>
 public sealed class SerialSession : IAsyncDisposable
 {
-    private readonly record struct WriteRequest(byte[] Data, TaskCompletionSource Completion);
+    private readonly record struct WriteRequest(byte[] Data, TaskCompletionSource Completion, CancellationToken Token);
     private readonly Lock _gate = new();
     private readonly AutoResetEvent _wake = new(false);
     private readonly TaskCompletionSource _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -133,14 +133,15 @@ public sealed class SerialSession : IAsyncDisposable
         }
     }
 
-    public Task SendAsync(byte[] data)
+    public Task SendAsync(byte[] data, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfZero(data.Length);
         lock (_gate)
         {
             if (_closing) throw new InvalidOperationException("连接已关闭");
             if (_write.HasValue) throw new InvalidOperationException("上一条数据仍在等待发送");
-            var pending = new WriteRequest(data.ToArray(), new(TaskCreationOptions.RunContinuationsAsynchronously));
+            var pending = new WriteRequest(data.ToArray(), new(TaskCreationOptions.RunContinuationsAsynchronously), token);
             _write = pending;
             _wake.Set();
             return pending.Completion.Task;
@@ -187,6 +188,12 @@ public sealed class SerialSession : IAsyncDisposable
                 }
                 if (active is { } request)
                 {
+                    if (request.Token.IsCancellationRequested)
+                    {
+                        request.Completion.TrySetCanceled(request.Token);
+                        active = null;
+                        continue;
+                    }
                     device.Write(request.Data);
                     _log.Append(Direction.TX, request.Data);
                     request.Completion.TrySetResult();

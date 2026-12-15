@@ -10,12 +10,17 @@ public sealed record Packet(byte[] Bytes, string Suffix, string? Error)
     public const int MaxLength = 64 * 1024;
 
 
-    public static Packet Create(string input, WireFormat format, LineEnding ending, Charset charset = Charset.Utf8)
+    public static Packet Create(string input, WireFormat format, LineEnding ending, Charset charset = Charset.Utf8, bool escapes = false)
     {
         byte[] payload;
         if (format == WireFormat.Text)
         {
-            try { payload = charset.EncodingFor(true).GetBytes(input); }
+            try
+            {
+                var encoding = charset.EncodingFor(true);
+                payload = escapes ? EscapedText.Encode(input, encoding) : encoding.GetBytes(input);
+            }
+            catch (FormatException ex) { return Invalid(ex.Message); }
             catch (EncoderFallbackException) { return Invalid("当前编码无法表示输入的字符"); }
         }
         else
