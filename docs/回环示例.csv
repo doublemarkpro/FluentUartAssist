@@ -1,0 +1,4 @@
+名称,内容,格式,编码,分组,行尾,转义,校验,匹配,间隔ms
+采样一,"TEMP=24.6,HUM=52.3",Text,Utf8,回环曲线,CrLf,0,None,,500
+采样二,"TEMP=25.2,HUM=51.1",Text,Utf8,回环曲线,CrLf,0,None,,500
+采样三,"TEMP=24.9,HUM=52.0",Text,Utf8,回环曲线,CrLf,0,None,,500

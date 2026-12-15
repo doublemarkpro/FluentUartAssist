@@ -8,7 +8,7 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private const int DockBreakpoint = 1020;
+    private const int DockBreakpoint = 1050;
     private readonly string _commandsFile = LocalFiles.PathFor("commands.json");
     private readonly List<CommandSpec> _history = [];
     private readonly List<Button> _quickSend = [];
@@ -244,6 +244,7 @@ public sealed partial class MainWindow
 
     private void UpdateSend()
     {
+        StopSending.Visibility = _job != null ? Visibility.Visible : Visibility.Collapsed;
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
         Batch.IsEnabled = FileSend.IsEnabled = CanSend && _answer == null;
         Answer.IsEnabled = _answer != null || CanSend && _job == null;

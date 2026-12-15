@@ -61,11 +61,19 @@
                 <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16"/>
             </Button>
         </Grid>
-        <Grid x:Name="Workspace" Grid.Row="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,*,Auto" Margin="12,0" Padding="19,0,19,18"
+        <StackPanel Grid.Row="1" Width="52" HorizontalAlignment="Left" Spacing="6" Padding="6,8">
+            <ToggleButton x:Name="NavTerminal" Width="40" Height="40" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
+                <FontIcon Glyph="&#xE756;" FontSize="17"/>
+            </ToggleButton>
+            <ToggleButton x:Name="NavPlot" Width="40" Height="40" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
+                <PathIcon Width="19" Height="17" Data="M0,12 L6,12 10,2 16,23 21,6 25,12 32,12 32,14 24,14 21.5,10 16,28 9.6,8 7.5,14 0,14 Z"/>
+            </ToggleButton>
+        </StackPanel>
+        <Grid x:Name="Workspace" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="52,0,10,0" Padding="16,0,16,16"
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               CornerRadius="9" BorderThickness="1">
-            <Grid Grid.ColumnSpan="2" Height="76" ColumnDefinitions="Auto,Auto,*,Auto">
-                <TextBlock Text="串口终端" FontWeight="SemiBold" FontSize="26" VerticalAlignment="Center"/>
+            <Grid Height="70" ColumnDefinitions="Auto,Auto,*,Auto">
+                <TextBlock x:Name="Heading" Text="串口终端" FontWeight="SemiBold" FontSize="26" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" x:Name="ConnectedState" Margin="16,0,0,0" Orientation="Horizontal" Spacing="8">
                     <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{ThemeResource TextFillColorTertiaryBrush}"/>
                     <TextBlock x:Name="StateLabel" Text="未连接" VerticalAlignment="Center" FontSize="13"
@@ -94,8 +102,9 @@
                     </Button>
                 </StackPanel>
             </Grid>
-            <InfoBar Grid.ColumnSpan="2" Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
-            <Grid Grid.Row="2" x:Name="TerminalPanel" RowDefinitions="50,*,42" Style="{StaticResource Panel}">
+            <InfoBar Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
+            <Grid x:Name="TerminalLayout" Grid.Row="2" ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
+            <Grid x:Name="TerminalPanel" RowDefinitions="50,*,42" Style="{StaticResource Panel}">
                 <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="6,0,10,0">
                     <SelectorBar x:Name="ViewFormat" VerticalAlignment="Center" SelectionChanged="ViewChanged">
                         <SelectorBarItem x:Name="ViewText" Text="文本" IsSelected="True"/>
@@ -182,7 +191,7 @@
                     <TextBlock Grid.Column="3" x:Name="RecordCount" Style="{StaticResource Caption}"/>
                 </Grid>
             </Grid>
-            <Grid x:Name="Composer" Grid.Row="3" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,14,0,0" Padding="15,12,15,14" RowSpacing="11">
+            <Grid x:Name="Composer" Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,14,0,0" Padding="15,12,15,14" RowSpacing="11">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock FontWeight="SemiBold" Text="发送" VerticalAlignment="Center"/>
@@ -240,7 +249,7 @@
                     </Button>
                 </Grid>
             </Grid>
-            <Grid x:Name="Dock" Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" Style="{StaticResource Panel}"
+            <Grid x:Name="Dock" Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Style="{StaticResource Panel}"
                   Background="{ThemeResource Paper}" Width="242" Margin="14,0,0,0" Padding="10,6,10,10" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
                 <Grid ColumnDefinitions="*,Auto">
                     <SelectorBar x:Name="LibraryTab" SelectionChanged="LibraryChanged">
@@ -267,6 +276,43 @@
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
+                </Grid>
+            </Grid>
+            </Grid>
+            <Grid x:Name="PlotLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="*,Auto" RowSpacing="12">
+                <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*,Auto" Padding="16,12,16,10" RowSpacing="9">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <ComboBox x:Name="PlotSource" Width="128" SelectedIndex="0" SelectionChanged="SourceChanged" AutomationProperties.Name="采样来源">
+                            <ComboBoxItem Content="串口数据"/>
+                            <ComboBoxItem Content="示例回放"/>
+                        </ComboBox>
+                        <Button Grid.Column="1" Content="字段设置" Click="EditFields"/>
+                        <ComboBox Grid.Column="3" x:Name="PlotRange" Width="134" SelectedIndex="1" SelectionChanged="RangeChanged" AutomationProperties.Name="显示点数">
+                            <ComboBoxItem Content="最近 50 点"/><ComboBoxItem Content="最近 200 点"/><ComboBoxItem Content="最近 1000 点"/>
+                        </ComboBox>
+                        <Button Grid.Column="4" x:Name="PlotPause" Content="暂停" Click="FreezePlot"/>
+                        <Button Grid.Column="5" x:Name="PlotExport" Content="导出 CSV" Click="ExportSamples"/>
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*,Auto">
+                        <CheckBox x:Name="CurveA" IsChecked="True" Click="CurveToggle" FontWeight="SemiBold" Foreground="{ThemeResource Transmit}"/>
+                        <CheckBox Grid.Column="1" x:Name="CurveB" IsChecked="True" Click="CurveToggle" FontWeight="SemiBold" Foreground="{ThemeResource Receive}"/>
+                        <Button Grid.Column="2" x:Name="StopSending" Click="StopFromPlot" Visibility="Collapsed" Content="停止发送"/>
+                    </Grid>
+                    <Grid Grid.Row="2">
+                        <Canvas x:Name="Chart" Background="Transparent" SizeChanged="PlotResized" Tapped="SelectPoint"/>
+                        <TextBlock x:Name="NoPoints" Text="等待接收数据" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsHitTestVisible="False"/>
+                    </Grid>
+                    <TextBlock Grid.Row="3" x:Name="PlotStatus" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+                <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto" Padding="16,10" RowSpacing="7">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Text="采样记录" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Margin="16,0,0,0" x:Name="SampleTime" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="2" Click="TrackLatest" x:Name="Latest" Style="{StaticResource Tool}" Content="跟随最新"/>
+                    </Grid>
+                    <TextBlock Grid.Row="1" x:Name="SampleValue" FontFamily="Cascadia Mono, Consolas" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="2" x:Name="SampleRaw" FontFamily="Cascadia Mono, Consolas" IsTextSelectionEnabled="True" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                 </Grid>
             </Grid>
         </Grid>

@@ -48,10 +48,13 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo.ico"));
         VersionLabel.Text = "v" + Assembly.GetExecutingAssembly().GetName().Version!.ToString(3);
         Records.ItemsSource = _vm.Rows;
-        Baud.ItemsSource = new[] { "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000" };
         _options = _saved.Port;
         Summary.Text = _options.Summary;
-        Baud.Text = _options.BaudRate.ToString(CultureInfo.InvariantCulture);
+        string savedBaud = _options.BaudRate.ToString(CultureInfo.InvariantCulture);
+        string[] baudRates = ["1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000"];
+        if (!baudRates.Contains(savedBaud)) baudRates = [.. baudRates, savedBaud];
+        Baud.ItemsSource = baudRates;
+        Baud.SelectedIndex = Array.IndexOf(baudRates, savedBaud);
         ReceiveCharset.SelectedIndex = (int)_saved.Receive;
         SendCharset.SelectedIndex = (int)_saved.Send;
         Ending.SelectedIndex = (int)_saved.TextEnding;
@@ -61,6 +64,7 @@ public sealed partial class MainWindow : Window
         Reformat();
         _display.Tick += (_, _) => Tick();
         _devices.Tick += RefreshPorts;
+        _plotTimer.Tick += (_, _) => RefreshPlot();
         AppWindow.Closing += ClosingWindow;
         Closed += OnClosed;
         _ready = true;
@@ -77,7 +81,7 @@ public sealed partial class MainWindow : Window
         AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
-        Root.SizeChanged += (_, _) => ConnectedState.Visibility = Root.ActualWidth < 840 ? Visibility.Collapsed : Visibility.Visible;
+        Root.SizeChanged += (_, _) => ConnectedState.Visibility = Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
         // Virtualization also changes offsets. Only a user gesture should disable following.
         Records.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
@@ -104,8 +108,8 @@ public sealed partial class MainWindow : Window
     {
         if (_closed || Root.XamlRoot is null || AppWindow.Presenter is not OverlappedPresenter presenter) return;
         double scale = Root.XamlRoot.RasterizationScale;
-        presenter.PreferredMinimumWidth = (int)(750 * scale);
-        presenter.PreferredMinimumHeight = (int)(570 * scale);
+        presenter.PreferredMinimumWidth = (int)(800 * scale);
+        presenter.PreferredMinimumHeight = (int)(645 * scale);
     }
 
     private static ScrollViewer? FindScroll(DependencyObject node)
@@ -123,6 +127,7 @@ public sealed partial class MainWindow : Window
         _job?.Cancel();
         _display.Stop();
         _devices.Stop();
+        _plotTimer.Stop();
         if (_session is { } session) await session.DisposeAsync();
     }
 
@@ -159,6 +164,7 @@ public sealed partial class MainWindow : Window
         title.ButtonForegroundColor = dark ? Colors.White : Colors.Black;
         title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
+        if (_onPlot) DrawPlot();
     }
 
     private void Notify(string message, InfoBarSeverity severity = InfoBarSeverity.Error)
@@ -357,7 +363,11 @@ public sealed partial class MainWindow : Window
     private void EncodingChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!_ready) return;
-        if (ReferenceEquals(sender, ReceiveCharset)) Reformat();
+        if (ReferenceEquals(sender, ReceiveCharset))
+        {
+            Reformat();
+            if (!IsDemo) _sampler = null;
+        }
         else ValidateDraft();
     }
 
@@ -378,7 +388,7 @@ public sealed partial class MainWindow : Window
         RenderStatus();
     }
 
-    private void ClearLog(object sender, RoutedEventArgs args) { _vm.Clear(); RenderStatus(); }
+    private void ClearLog(object sender, RoutedEventArgs args) { _vm.Clear(); RenderStatus(); if (!IsDemo) _sampler = null; }
     private void Reset(object sender, RoutedEventArgs args) { _vm.Log.ResetCounters(); RenderStatus(); }
 
     private async void Inspect(object sender, DoubleTappedRoutedEventArgs args)
