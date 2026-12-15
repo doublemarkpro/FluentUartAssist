@@ -40,6 +40,9 @@ try {
     $exe = Join-Path $app 'FluentUartAssist.exe'
     if ((Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0] -ne $version) { throw 'App version mismatch' }
     Copy-Item -LiteralPath 'docs/回环示例.csv','docs/验收-1.0.4.md','packaging/使用说明.txt' -Destination $app
+    if (Test-Path -LiteralPath "docs/发布说明-$version.md") {
+        Copy-Item -LiteralPath "docs/发布说明-$version.md" -Destination $app
+    }
     $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$HOME/.nuget/packages" }
     $deps = (Get-Content "$app/FluentUartAssist.deps.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys
     $licenses = [IO.Directory]::CreateDirectory("$app/ThirdParty").FullName

@@ -1,20 +1,21 @@
 # FluentUartAssist
 
-面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.0.4 联合验收版**，包含单串口终端、快捷指令、自动收发、文件记录和双轴数据曲线。可用内置回环完成无硬件验证。
+面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.1.0**，包含单串口终端、快捷指令、自动收发、文件记录和双轴数据曲线。可用内置回环完成无硬件验证。
 
-[版本计划](docs/版本计划.md) · [1.0.4 验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[1.1.0 发布说明](docs/发布说明-1.1.0.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
-1. 使用 Windows x64。将便携包解压到新文件夹，保留所有依赖文件，双击 `FluentUartAssist.exe`。
+1. 使用 Windows x64。可运行当前用户安装程序，也可将便携包解压到新文件夹，保留所有依赖文件，双击 `FluentUartAssist.exe`。公开版本见 [GitHub Releases](https://github.com/doublemarkpro/FluentUartAssist/releases)。
 2. 点「使用本地回环测试」，输入 `AT+READ?`，选择 CRLF，核对预览的 10 B，按 Ctrl + Enter。日志会显示相同内容的 TX 与 RX。回环只在本机内存里工作。
 3. 使用真实设备前先断开回环。选中 COM 口、波特率和通信参数，点「连接」。程序会周期性更新端口列表，启动或设备重新插入时都不会自动打开串口。
 4. 顶部「文本 / HEX」控制日志显示，底部下拉列表控制发送格式。两种发送格式分别保留草稿和行尾设置。编辑区默认不附加行尾。
 5. 「暂停」只冻结画面。清空日志保留字节计数，底部的复位按钮单独清零。长记录可双击查看全文。
 6. 右侧指令名称用于填入，旁边的发送图标直接发出。可按组批量发送，或为指令配置匹配内容后手动启用自动应答。
 7. 打开左侧「数据曲线」，选「示例回放」可直接体验。切回「串口数据」后，默认从 RX 读取 `TEMP=24.6,HUM=52.3`。点击曲线冻结画面并查看对应原文。
+8. 点左下角「关于和更新」检查 GitHub 正式版。启动检查默认关闭，下载需手动确认，验证通过后自行安装。
 
-## 1.0.4 的使用边界
+## 1.1.0 的使用边界
 
 - 收发编码可分别选择 UTF-8 或 GBK。支持 HEX、自定义波特率、数据位、奇偶校验、停止位和流控制。单次发送上限为 64 KiB，包含追加的行尾和校验。写入超时后请核对设备端实际接收量，程序不会自动重发。
 - 日志按读写数据块展示，单条 RX 记录不代表一帧协议报文。TX 表示系统写入调用成功，设备响应需看 RX。二进制建议使用 HEX 视图。
@@ -22,7 +23,7 @@
 - 可导出带时间戳和方向的 UTF-8 文本，或仅包含原始接收字节的 BIN 文件。保存按钮导出一次快照。连接后点工具栏的圆点可连续记录新的 RX 原始字节或双向 HEX 文本。切换连接时保留现有日志，建议不同设备分开保存。
 - 数据曲线以采样序号为横轴，仅解析 RX。可按名称或列号映射两个数值字段，保留最近 20,000 行用于 CSV 导出。切换数据源或字段会从现有缓冲区重建曲线。
 - 本地设置和指令库分别保存在 `%LOCALAPPDATA%\FluentUartAssist` 下的 `settings.json` 和 `commands.json`。发送历史仅在本次运行期间保留。
-- 现阶段只提供本地构建和验收包。安装程序、正式 Release 和更新检查按[版本计划](docs/版本计划.md)推进。
+- 1.1.0 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -31,7 +32,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.0.4-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.1.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

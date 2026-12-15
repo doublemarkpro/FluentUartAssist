@@ -5,7 +5,9 @@ FluentUartAssist   ·   Windows x64
 同目录的「回环示例.csv」可从快捷指令面板导入，用于测试温湿度曲线。
 
 设置和指令库位于 %LOCALAPPDATA%\FluentUartAssist。卸载或覆盖升级时保留。
+左下角「关于和更新」可检查 GitHub 正式版本。启动检查默认关闭。
 升级前请保存日志、停止连续记录、断开串口并退出所有窗口。
+此版本的安装程序未使用 Windows 代码签名证书，Windows 可能提示“未知发布者”。
 
 项目主页  https://github.com/doublemarkpro/FluentUartAssist
 版本下载  https://github.com/doublemarkpro/FluentUartAssist/releases
