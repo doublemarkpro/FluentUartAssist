@@ -8,7 +8,8 @@ public enum Checksum { None, Modbus, Sum8, Xor8 }
 
 public sealed record CommandSpec(string Name, string Payload, WireFormat Format = WireFormat.Text,
     LineEnding Ending = LineEnding.None, Charset Encoding = Charset.Utf8,
-    bool Escapes = false, Checksum Check = Checksum.None, string Group = "常用", string Trigger = "", int DelayMs = 0)
+    bool Escapes = false, Checksum Check = Checksum.None, string Group = "常用", string Trigger = "", int DelayMs = 0,
+    int RepeatCount = 1)
 {
     public Packet Pattern() => Packet.Create(Trigger, Format, LineEnding.None, Encoding, Escapes);
 
@@ -38,7 +39,8 @@ public sealed record CommandSpec(string Name, string Payload, WireFormat Format 
         if (!File.Exists(path)) return Examples();
         var result = JsonSerializer.Deserialize<List<CommandSpec>>(File.ReadAllText(path)) ?? throw new InvalidDataException();
         if (result.Any(x => x == null || string.IsNullOrWhiteSpace(x.Name) || string.IsNullOrWhiteSpace(x.Group)
-            || x.Payload == null || x.Build().Bytes.Length == 0)) throw new InvalidDataException("指令库包含无效数据");
+            || x.Payload == null || x.Build().Bytes.Length == 0 || x.RepeatCount is < 1 or > 10000 ||
+            x.Trigger == null || x.DelayMs is < 0 or > 3600000)) throw new InvalidDataException("指令库包含无效数据");
         return result;
     }
 }

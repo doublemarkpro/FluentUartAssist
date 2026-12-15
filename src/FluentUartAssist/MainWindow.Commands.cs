@@ -8,7 +8,7 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private const int DockBreakpoint = 1050;
+    private const int DockBreakpoint = 1110;
     private readonly string _commandsFile = LocalFiles.PathFor("commands.json");
     private readonly List<CommandSpec> _history = [];
     private readonly List<Button> _quickSend = [];
@@ -29,22 +29,19 @@ public sealed partial class MainWindow
                 ?? CommandSpec.Load(_commandsFile);
         }
         catch (Exception ex) { Notify("无法读取指令库。" + ex.Message); }
+        SynchronizePlans(_commands);
         _loadedLibrary = true;
         ReloadGroups();
-        ResizeDock(true);
-        Root.SizeChanged += (_, _) => ResizeDock(false);
+        InitializeTools();
+        ResizeDock();
+        Root.SizeChanged += (_, _) => ResizeDock();
     }
 
-    private void ResizeDock(bool first)
+    private void ResizeDock()
     {
-        bool compact = Root.ActualWidth < DockBreakpoint;
-        if (first || compact != _compact)
-        {
-            Dock.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            _compact = compact;
-        }
-        Grid.SetColumn(Dock, compact ? 0 : 1);
-        Dock.HorizontalAlignment = compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        _compact = Root.ActualWidth < DockBreakpoint;
+        Grid.SetColumn(Dock, _compact ? 0 : 1);
+        Dock.HorizontalAlignment = _compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         bool narrow = Root.ActualWidth < 710;
         Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 16);
         Ports.Width = narrow ? 125 : Root.ActualWidth < 870 ? 144 : 185;
@@ -53,15 +50,12 @@ public sealed partial class MainWindow
         SendOptions.Spacing = narrow ? 6 : 12;
         PlotSource.Width = narrow ? 105 : 128;
         PlotRange.Width = narrow ? 122 : 134;
-        PauseLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        PauseLabel.Visibility = ToolboxLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         Heading.Visibility = Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
         ShortcutLabel.Visibility = Root.ActualWidth < 940 ? Visibility.Collapsed : Visibility.Visible;
     }
-
-    private void ToggleDock(object sender, RoutedEventArgs args) =>
-        Dock.Visibility = Dock.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
     private bool ShowingHistory => LibraryTab.SelectedItem == Recents;
 
@@ -183,17 +177,18 @@ public sealed partial class MainWindow
     private static ComboBox OptionsBox(string label, string[] options, int selected) =>
         new() { Header = label, ItemsSource = options, SelectedIndex = selected, HorizontalAlignment = HorizontalAlignment.Stretch };
 
-    private async Task EditCommand(CommandSpec seed, int index = -1)
+    private async Task EditCommand(CommandSpec seed, int index = -1, bool requireTrigger = false, string? initialGroup = null)
     {
         var name = new TextBox { Header = "名称", Text = seed.Name, MaxLength = 64 };
-        var group = new TextBox { Header = "分组", Text = index < 0 && Groups.SelectedIndex > 0 ? (string)Groups.SelectedItem : seed.Group, MaxLength = 48 };
-        var payload = new TextBox { Header = "发送内容", Text = seed.Payload, AcceptsReturn = true, Height = 74, TextWrapping = TextWrapping.Wrap };
+        var group = new TextBox { Header = "分组", Text = initialGroup ?? (index < 0 && Groups.SelectedIndex > 0 ? (string)Groups.SelectedItem : seed.Group), MaxLength = 48 };
+        var payload = new TextBox { Header = requireTrigger ? "应答内容" : "发送内容", Text = seed.Payload, AcceptsReturn = true, Height = 74, TextWrapping = TextWrapping.Wrap };
         var format = OptionsBox("格式", ["UTF-8", "GBK", "HEX"], seed.Format == WireFormat.Hex ? 2 : (int)seed.Encoding);
         var end = OptionsBox("行尾", ["无附加", "CRLF", "LF", "CR"], (int)seed.Ending);
         var crc = OptionsBox("校验", ["无", "CRC-16 / MODBUS", "SUM-8", "XOR-8"], (int)seed.Check);
         var escapes = new CheckBox { Content = "解析转义符", IsChecked = seed.Escapes };
-        var trigger = new TextBox { Header = "应答匹配（可选）", Text = seed.Trigger, PlaceholderText = "与发送格式相同" };
-        var delay = new NumberBox { Header = "批量间隔 (ms，0 为默认)", Value = seed.DelayMs, Minimum = 0, Maximum = 3600000 };
+        var trigger = new TextBox { Header = requireTrigger ? "应答匹配（必填）" : "应答匹配（可选）", Text = seed.Trigger, PlaceholderText = "与发送格式相同" };
+        var delay = new NumberBox { Header = "间隔 (ms，0 用默认)", Value = seed.DelayMs, Minimum = 0, Maximum = 3600000 };
+        var count = new NumberBox { Header = "批量单条重复次数", Minimum = 1, Maximum = 10000, Value = seed.RepeatCount };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Spacing = 10, Width = 378 };
         void Pair(FrameworkElement a, FrameworkElement b)
@@ -205,20 +200,32 @@ public sealed partial class MainWindow
             form.Children.Add(grid);
         }
         Pair(name, group);
+        if (requireTrigger) form.Children.Add(trigger);
         form.Children.Add(payload);
         Pair(format, end);
         Pair(crc, escapes);
-        Pair(trigger, delay);
+        if (!requireTrigger)
+        {
+            form.Children.Add(trigger);
+            Pair(delay, count);
+        }
         form.Children.Add(error);
-        var dialog = Dialog(index < 0 ? "新建快捷指令" : "编辑快捷指令", form, "保存");
+        var dialog = Dialog((index < 0 ? "新建" : "编辑") + (requireTrigger ? "应答规则" : "快捷指令"),
+            new ScrollViewer { Content = form, MaxHeight = Math.Max(260, Root.ActualHeight - 240) }, "保存");
         dialog.PrimaryButtonClick += (_, args) =>
         {
+            if (!ValidNumber(delay) || !ValidNumber(count))
+            {
+                error.Text = "间隔和次数须为有效整数。";
+                args.Cancel = true;
+                return;
+            }
             var item = new CommandSpec(name.Text.Trim(), payload.Text,
                 format.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text, (LineEnding)end.SelectedIndex,
                 format.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8, format.SelectedIndex != 2 && escapes.IsChecked == true,
-                (Checksum)crc.SelectedIndex, group.Text.Trim(), trigger.Text, double.IsFinite(delay.Value) ? (int)delay.Value : 0);
+                (Checksum)crc.SelectedIndex, group.Text.Trim(), trigger.Text, (int)delay.Value, (int)count.Value);
             var built = item.Build();
-            if (item.Trigger.Length > 0 && item.Pattern().Bytes.Length is 0 or > 1024)
+            if ((requireTrigger || item.Trigger.Length > 0) && item.Pattern().Bytes.Length is 0 or > 1024)
             {
                 error.Text = "匹配内容须为有效的 1 至 1024 字节。";
                 args.Cancel = true;
@@ -244,6 +251,7 @@ public sealed partial class MainWindow
                 copy[current] = item;
             }
             if (!SaveLibrary(copy, item.Group)) args.Cancel = true;
+            else if (_tool is ToolPane.Batch or ToolPane.Answer) SelectPlanRow(item);
         };
         await dialog.ShowAsync();
     }
@@ -256,8 +264,11 @@ public sealed partial class MainWindow
         catch (Exception ex) { Notify("保存指令失败。" + ex.Message); return false; }
         foreach (var window in _windows.Members.Where(w => w._loadedLibrary && !w._closed && !w._exiting))
         {
+            window.SynchronizePlans(copy);
             window._commands = copy;
             window.ReloadGroups(window == this ? group : null);
+            if (window._tool is ToolPane.Batch or ToolPane.Answer)
+                window.BuildPlan(window == this ? group : null);
         }
         return true;
     }
@@ -279,10 +290,9 @@ public sealed partial class MainWindow
     {
         StopFromUpdate.Visibility = StopSending.Visibility = _job != null ? Visibility.Visible : Visibility.Collapsed;
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
-        Batch.IsEnabled = FileSend.IsEnabled = CanSend && _answer == null;
-        Answer.IsEnabled = _answer != null || CanSend && _job == null;
-        Answer.Content = _answer == null ? "自动应答" : "停止应答";
-        MoreLabel.Text = _answer == null ? "发送选项" : "应答已开启";
+        FileSend.IsEnabled = CanSend && _answer == null;
+        Answer.Content = _answer == null ? "自动应答" : "管理应答";
+        StopReply.Visibility = _answer == null ? Visibility.Collapsed : Visibility.Visible;
         Capture.IsEnabled = _record != null || _session != null && !_busy;
         Repeat.IsChecked = _answer != null ? false : Repeat.IsChecked;
         SaveCommand.IsEnabled = _packet.Bytes.Length > 0;
@@ -292,6 +302,7 @@ public sealed partial class MainWindow
         SendCharset.IsEnabled = Escapes.IsEnabled = _job == null && _draftMode == 0;
         RepeatInterval.IsEnabled = _job == null && Repeat.IsChecked == true;
         foreach (var button in _quickSend) button.IsEnabled = CanSend;
+        UpdateTools();
     }
 
     private async Task RunJob(string name, Func<SerialSession, CancellationToken, Task> run)

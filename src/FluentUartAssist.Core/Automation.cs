@@ -10,18 +10,24 @@ public static class Transfer
     {
         if (commands.Count == 0 || repeat is < 1 or > 10000 || interval < 0)
             throw new ArgumentException("请选择指令并填写有效的次数和间隔");
-        var queue = commands.Select(c => (Packet: c.Build(), c.DelayMs)).ToArray();
-        if (queue.Any(q => q.Packet.Bytes.Length == 0 || q.DelayMs < 0)) throw new ArgumentException("批次包含无效指令");
-        long total = repeat * (long)queue.Length, sent = 0;
+        var queue = commands.Select(c => (Packet: c.Build(), c.DelayMs, c.RepeatCount)).ToArray();
+        if (queue.Any(q => q.Packet.Bytes.Length == 0 || q.DelayMs is < 0 or > 3600000 || q.RepeatCount is < 1 or > 10000))
+            throw new ArgumentException("批次包含无效指令、间隔或重复次数");
+        long total = repeat * queue.Sum(q => (long)q.RepeatCount), sent = 0;
         for (int i = 0; i < repeat; i++)
+        {
             foreach (var item in queue)
             {
-                token.ThrowIfCancellationRequested();
-                await session.SendAsync(item.Packet.Bytes, token).ConfigureAwait(false);
-                progress(++sent, total);
-                if (sent < total)
-                    await Task.Delay(item.DelayMs > 0 ? item.DelayMs : interval, token).ConfigureAwait(false);
+                for (int j = 0; j < item.RepeatCount; j++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await session.SendAsync(item.Packet.Bytes, token).ConfigureAwait(false);
+                    progress(++sent, total);
+                    if (sent < total)
+                        await Task.Delay(item.DelayMs > 0 ? item.DelayMs : interval, token).ConfigureAwait(false);
+                }
             }
+        }
     }
 
     public static async Task FileAsync(SerialSession session, Stream input, int chunk, int interval,
@@ -110,15 +116,24 @@ public sealed class LogConsumer : IAsyncDisposable
         });
     }
 
-    public static LogConsumer Reply(TrafficLog source, SerialSession session, IReadOnlyList<CommandSpec> commands)
+    public static LogConsumer Reply(TrafficLog source, SerialSession session, IReadOnlyList<CommandSpec> commands,
+        int delayMs = 0)
     {
+        if (delayMs is < 0 or > 3600000) throw new ArgumentOutOfRangeException(nameof(delayMs));
         var rules = new ReplyMatcher(commands);
         return new(source, true, false, (reader, token) => reader.Consume(token, async entry =>
         {
             foreach (var bytes in rules.Feed(entry.Bytes, Environment.TickCount64))
+            {
+                if (delayMs > 0) await Task.Delay(delayMs, token).ConfigureAwait(false);
                 await session.SendAsync(bytes, token).ConfigureAwait(false);
+                Interlocked.Increment(ref reader._replyCount);
+            }
         }));
     }
+
+    private long _replyCount;
+    public long ReplyCount => Interlocked.Read(ref _replyCount);
 
     public async ValueTask DisposeAsync()
     {

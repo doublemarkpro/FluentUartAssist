@@ -137,12 +137,16 @@ public sealed partial class MainWindow
         else Notify($"记录已保存，共 {record.ReceivedBytes:N0} B 原始数据。", InfoBarSeverity.Success);
     }
 
+    private async void StopReplyClicked(object sender, RoutedEventArgs args) => await StopAnswer();
+
     private async Task StopAnswer()
     {
         if (_answer is not { } active) return;
         _answer = null;
         await active.DisposeAsync();
         if (_closed) return;
+        _runningRules = [];
+        if (_tool == ToolPane.Answer) BuildPlan();
         if (active.Failure != null) Notify("自动应答已停止。" + active.Failure.Message);
         UpdateSend();
     }
@@ -150,49 +154,9 @@ public sealed partial class MainWindow
     private async void CheckAutomation()
     {
         if (_job != null && Preview.Text != _progress) Preview.Text = _progress;
+        if (Dock.Visibility == Visibility.Visible && PlanRunning) ShowPlanProgress();
         if (_answer?.Completion.IsCompleted == true) await StopAnswer();
         if (_record?.Completion.IsCompleted == true) await StopCapture();
-    }
-
-    private static (ScrollViewer List, Func<CommandSpec[]> Selected) CheckList(IEnumerable<CommandSpec> items, bool reply)
-    {
-        var list = new StackPanel { Spacing = 4 };
-        var checks = new List<(CheckBox Box, CommandSpec Item)>();
-        foreach (var item in items)
-        {
-            string detail = reply ? $"{item.Trigger}  →  {item.Payload}" : item.Payload;
-            var check = new CheckBox
-            {
-                IsChecked = !reply, MaxWidth = 408,
-                Content = new TextBlock { Text = $"{item.Name}    {detail.ReplaceLineEndings(" ")}", TextTrimming = TextTrimming.CharacterEllipsis }
-            };
-            ToolTipService.SetToolTip(check, detail.Length > 180 ? detail[..180] + "…" : detail);
-            checks.Add((check, item));
-            list.Children.Add(check);
-        }
-        return (new ScrollViewer { Content = list, MaxHeight = 210, MinWidth = 360 },
-            () => [.. checks.Where(p => p.Box.IsChecked == true).Select(p => p.Item)]);
-    }
-
-    private async void ToggleAnswer(object sender, RoutedEventArgs args)
-    {
-        if (_answer != null) { await StopAnswer(); return; }
-        if (!CanSend || _session is not { } session) return;
-        var rules = _commands.Where(c => c.Trigger.Length > 0).ToList();
-        if (rules.Count == 0) { Notify("请在快捷指令的编辑窗口中填写「应答匹配」。", InfoBarSeverity.Informational); return; }
-        var (list, selected) = CheckList(rules, true);
-        var form = new StackPanel { Spacing = 10, Children =
-        {
-            new TextBlock { Text = "按字节匹配，按列表顺序取首条命中规则。每 100 ms 最多应答一次。", TextWrapping = TextWrapping.Wrap },
-            list
-        }};
-        if (await Dialog("自动应答", form, "启用").ShowAsync() != ContentDialogResult.Primary || session != _session || !CanSend) return;
-        try
-        {
-            _answer = LogConsumer.Reply(_vm.Log, session, selected());
-            UpdateSend();
-        }
-        catch (Exception ex) { Notify(ex.Message); }
     }
 
     private static NumberBox Numeric(string title, int start, int min, int max) => new()
@@ -201,24 +165,6 @@ public sealed partial class MainWindow
     };
 
     private void Progress(long sent, long total) => _progress = $"{sent:N0} / {total:N0}";
-
-    private async void StartBatch(object sender, RoutedEventArgs args)
-    {
-        if (!CanSend || _session is not { } session) return;
-        var (list, selected) = CheckList(_commands.Where(c => Groups.SelectedIndex <= 0 || c.Group == Groups.SelectedItem as string), false);
-        var interval = Numeric("默认间隔 (ms)", 500, 0, 3600000);
-        var times = Numeric("循环次数", 1, 1, 10000);
-        var form = new StackPanel { Spacing = 12, Children =
-        {
-            new TextBlock { Text = "按当前分组中的指令顺序发送。单条指令的非零间隔优先。", TextWrapping = TextWrapping.Wrap },
-            list,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { interval, times } }
-        }};
-        if (await Dialog("批量发送", form, "开始发送").ShowAsync() != ContentDialogResult.Primary || session != _session) return;
-        var queue = selected();
-        int count = (int)times.Value, ms = (int)interval.Value;
-        await RunJob("批量", (s, token) => Transfer.BatchAsync(s, queue, count, ms, Progress, token));
-    }
 
     private async void StartFile(object sender, RoutedEventArgs args)
     {
