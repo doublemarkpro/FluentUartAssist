@@ -133,7 +133,16 @@ public sealed class SerialSession : IAsyncDisposable
         }
     }
 
-    public Task SendAsync(byte[] data, CancellationToken token = default)
+    private readonly SemaphoreSlim _writer = new(1, 1);
+
+    public async Task SendAsync(byte[] data, CancellationToken token = default)
+    {
+        await _writer.WaitAsync(token).ConfigureAwait(false);
+        try { await QueueWrite(data, token).ConfigureAwait(false); }
+        finally { _writer.Release(); }
+    }
+
+    private Task QueueWrite(byte[] data, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfZero(data.Length);

@@ -8,8 +8,10 @@ public enum Checksum { None, Modbus, Sum8, Xor8 }
 
 public sealed record CommandSpec(string Name, string Payload, WireFormat Format = WireFormat.Text,
     LineEnding Ending = LineEnding.None, Charset Encoding = Charset.Utf8,
-    bool Escapes = false, Checksum Check = Checksum.None, string Group = "常用")
+    bool Escapes = false, Checksum Check = Checksum.None, string Group = "常用", string Trigger = "", int DelayMs = 0)
 {
+    public Packet Pattern() => Packet.Create(Trigger, Format, LineEnding.None, Encoding, Escapes);
+
     public Packet Build()
     {
         if (!Enum.IsDefined(Format) || !Enum.IsDefined(Ending) || !Enum.IsDefined(Encoding) || !Enum.IsDefined(Check))
@@ -27,6 +29,7 @@ public sealed record CommandSpec(string Name, string Payload, WireFormat Format 
         new("连接测试", "AT", Ending: LineEnding.CrLf),
         new("设备信息", "AT+INFO?", Ending: LineEnding.CrLf),
         new("读取温湿度", "AT+READ?", Ending: LineEnding.CrLf),
+        new("回环应答", "PONG", Group: "示例", Trigger: "PING"),
         new("读取寄存器", "01 03 00 00 00 02", WireFormat.Hex, Check: Checksum.Modbus, Group: "Modbus RTU")
     ];
 

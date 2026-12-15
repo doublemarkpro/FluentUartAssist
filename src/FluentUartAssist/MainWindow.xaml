@@ -114,6 +114,9 @@
                             </StackPanel>
                         </Button>
                         <Border Style="{StaticResource Divider}"/>
+                        <Button x:Name="Capture" Style="{StaticResource Tool}" Click="CaptureClicked" AutomationProperties.Name="连续记录" ToolTipService.ToolTip="连续写入文件">
+                            <FontIcon x:Name="CaptureIcon" Glyph="&#xE7C8;" FontSize="16"/>
+                        </Button>
                         <Button x:Name="Copy" Style="{StaticResource Tool}" Click="CopyLog" AutomationProperties.Name="复制日志" ToolTipService.ToolTip="复制当前显示的记录">
                             <FontIcon Glyph="&#xE8C8;" FontSize="16"/>
                         </Button>
@@ -182,12 +185,15 @@
             <Grid x:Name="Composer" Grid.Row="3" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,14,0,0" Padding="15,12,15,14" RowSpacing="11">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock FontWeight="SemiBold" Text="单条发送" VerticalAlignment="Center"/>
+                        <TextBlock FontWeight="SemiBold" Text="发送" VerticalAlignment="Center"/>
+                        <Button x:Name="Batch" Style="{StaticResource Tool}" Content="批量发送" Click="StartBatch"/>
+                        <Button x:Name="Answer" Style="{StaticResource Tool}" Content="自动应答" Click="ToggleAnswer"/>
+                        <Button x:Name="FileSend" Style="{StaticResource Tool}" Content="发送文件" Click="StartFile"/>
                         <Button x:Name="SaveCommand" Style="{StaticResource Tool}" Click="SaveCurrent" ToolTipService.ToolTip="存为快捷指令" AutomationProperties.Name="存为快捷指令">
                             <FontIcon Glyph="&#xE734;" FontSize="16"/>
                         </Button>
                     </StackPanel>
-                    <TextBlock Grid.Column="1" x:Name="Preview" Style="{StaticResource Caption}" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" x:Name="Preview" Style="{StaticResource Caption}" MaxWidth="242" TextTrimming="CharacterEllipsis"/>
                 </Grid>
                 <TextBox Grid.Row="1" x:Name="Draft" Height="65" FontSize="14" FontFamily="Cascadia Mono, Consolas"
                          AcceptsReturn="True" TextWrapping="Wrap" MaxLength="196608" IsSpellCheckEnabled="False"
@@ -249,9 +255,18 @@
                 <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="Library" Spacing="5"/>
                 </ScrollViewer>
-                <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+                <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto">
                     <Button x:Name="AddCommand" Content="＋  新建指令" HorizontalAlignment="Stretch" Click="NewCommand"/>
                     <Button x:Name="Manage" Grid.Column="1" Style="{StaticResource Tool}" Click="ToggleEditing" Content="管理"/>
+                    <Button x:Name="CsvMenu" Grid.Column="2" Style="{StaticResource Tool}" AutomationProperties.Name="指令 CSV">
+                        <FontIcon Glyph="&#xE712;" FontSize="16"/>
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="从 CSV 导入" Click="ImportCsv"/>
+                                <MenuFlyoutItem Text="导出全部指令为 CSV" Click="ExportCsv"/>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </Grid>
             </Grid>
         </Grid>

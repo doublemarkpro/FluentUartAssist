@@ -15,6 +15,9 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
     private long _rx, _tx, _evicted, _lastId;
     private int _count, _bytes, _session;
 
+    // Subscribers enqueue only. No file I/O, parsing or UI work on the serial thread.
+    internal event Action<TrafficEntry>? Appended;
+
     public void BeginSession() { lock (_gate) _session++; }
     public void ResetCounters() { lock (_gate) _rx = _tx = 0; }
     public long Clear()
@@ -50,6 +53,7 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
             _ring[slot] = new(++_lastId, DateTime.Now, direction, data, _session);
             _count++;
             _bytes += data.Length;
+            Appended?.Invoke(_ring[slot]!);
         }
     }
 

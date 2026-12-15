@@ -61,6 +61,7 @@ public sealed partial class MainWindow : Window
         Reformat();
         _display.Tick += (_, _) => Tick();
         _devices.Tick += RefreshPorts;
+        AppWindow.Closing += ClosingWindow;
         Closed += OnClosed;
         _ready = true;
         ApplyTheme();
@@ -255,7 +256,9 @@ public sealed partial class MainWindow : Window
         _job?.Cancel();
         _elapsed.Stop();
         UpdateConnection();
+        await StopAnswer();
         await old.DisposeAsync();
+        await StopCapture();
         _session = null;
         _busy = false;
         if (_closed) return;
@@ -320,6 +323,7 @@ public sealed partial class MainWindow : Window
     {
         if (_closed) return;
         if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
+        if (!_busy) CheckAutomation();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         if (_vm.Refresh()) ScrollToLatest();
         var elapsed = _elapsed.Elapsed;
@@ -454,7 +458,7 @@ public sealed partial class MainWindow : Window
     {
         _packet = CurrentCommand().Build();
         var prefix = _packet.Suffix.Length == 0 ? "" : $"附加 {_packet.Suffix}   ·   ";
-        Preview.Text = _packet.Error ?? $"{prefix}{_packet.Bytes.Length:N0} B";
+        Preview.Text = _job != null ? _progress : _packet.Error ?? $"{prefix}{_packet.Bytes.Length:N0} B";
         if (_packet.Error != null) Preview.Foreground = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Colors.Salmon : Colors.Firebrick);
         else Preview.ClearValue(TextBlock.ForegroundProperty);
         UpdateSend();

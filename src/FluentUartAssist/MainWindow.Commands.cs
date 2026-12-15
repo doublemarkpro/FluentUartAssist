@@ -84,7 +84,7 @@ public sealed partial class MainWindow
         Library.Children.Clear();
         _quickSend.Clear();
         bool history = ShowingHistory;
-        Groups.Visibility = AddCommand.Visibility = Manage.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
+        CsvMenu.Visibility = Groups.Visibility = AddCommand.Visibility = Manage.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
         Manage.Content = _editing ? "完成" : "管理";
         var source = history ? _history : _commands;
         for (int i = 0; i < source.Count; i++)
@@ -175,6 +175,8 @@ public sealed partial class MainWindow
         var end = OptionsBox("行尾", ["无附加", "CRLF", "LF", "CR"], (int)seed.Ending);
         var crc = OptionsBox("校验", ["无", "CRC-16 / MODBUS", "SUM-8", "XOR-8"], (int)seed.Check);
         var escapes = new CheckBox { Content = "解析转义符", IsChecked = seed.Escapes };
+        var trigger = new TextBox { Header = "应答匹配（可选）", Text = seed.Trigger, PlaceholderText = "与发送格式相同" };
+        var delay = new NumberBox { Header = "批量间隔 (ms，0 为默认)", Value = seed.DelayMs, Minimum = 0, Maximum = 3600000 };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Spacing = 10, Width = 378 };
         void Pair(FrameworkElement a, FrameworkElement b)
@@ -189,6 +191,7 @@ public sealed partial class MainWindow
         form.Children.Add(payload);
         Pair(format, end);
         Pair(crc, escapes);
+        Pair(trigger, delay);
         form.Children.Add(error);
         var dialog = Dialog(index < 0 ? "新建快捷指令" : "编辑快捷指令", form, "保存");
         dialog.PrimaryButtonClick += (_, args) =>
@@ -196,8 +199,14 @@ public sealed partial class MainWindow
             var item = new CommandSpec(name.Text.Trim(), payload.Text,
                 format.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text, (LineEnding)end.SelectedIndex,
                 format.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8, format.SelectedIndex != 2 && escapes.IsChecked == true,
-                (Checksum)crc.SelectedIndex, group.Text.Trim());
+                (Checksum)crc.SelectedIndex, group.Text.Trim(), trigger.Text, double.IsFinite(delay.Value) ? (int)delay.Value : 0);
             var built = item.Build();
+            if (item.Trigger.Length > 0 && item.Pattern().Bytes.Length is 0 or > 1024)
+            {
+                error.Text = "匹配内容须为有效的 1 至 1024 字节。";
+                args.Cancel = true;
+                return;
+            }
             if (item.Group.Length == 0 || item.Group == "全部分组" || item.Name.Length == 0 || built.Bytes.Length == 0)
             {
                 error.Text = built.Error ?? "请填写有效的名称、分组和内容。";
@@ -236,9 +245,15 @@ public sealed partial class MainWindow
     private void UpdateSend()
     {
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
+        Batch.IsEnabled = FileSend.IsEnabled = CanSend && _answer == null;
+        Answer.IsEnabled = _answer != null || CanSend && _job == null;
+        Answer.Content = _answer == null ? "自动应答" : "停止应答";
+        Capture.IsEnabled = _record != null || _session != null && !_busy;
+        Repeat.IsChecked = _answer != null ? false : Repeat.IsChecked;
         SaveCommand.IsEnabled = _packet.Bytes.Length > 0;
         SendLabel.Text = _job != null ? "停止" + _jobName : Repeat.IsChecked == true ? "开始定时" : "发送";
-        Repeat.IsEnabled = CheckMode.IsEnabled = Draft.IsEnabled = SendFormat.IsEnabled = Ending.IsEnabled = _job == null;
+        Repeat.IsEnabled = _answer == null && _job == null;
+        CheckMode.IsEnabled = Draft.IsEnabled = SendFormat.IsEnabled = Ending.IsEnabled = _job == null;
         SendCharset.IsEnabled = Escapes.IsEnabled = _job == null && _draftMode == 0;
         RepeatInterval.IsEnabled = _job == null && Repeat.IsChecked == true;
         foreach (var button in _quickSend) button.IsEnabled = CanSend;
@@ -250,14 +265,19 @@ public sealed partial class MainWindow
         using var job = new CancellationTokenSource();
         _job = job;
         _jobName = name;
+        _progress = "";
         UpdateSend();
-        try { await run(session, job.Token); }
+        try
+        {
+            await run(session, job.Token);
+            if (!_closed) Notify(name + "完成。" + _progress, InfoBarSeverity.Success);
+        }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Notify(name + "失败。" + ex.Message); }
         finally
         {
             _job = null;
-            if (!_closed) UpdateSend();
+            if (!_closed) { ValidateDraft(); UpdateSend(); }
         }
     }
 
