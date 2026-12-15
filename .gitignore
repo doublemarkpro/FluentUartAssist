@@ -1,0 +1,13 @@
+/UartAssist.exe
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.pfx
+*.snk
+*.pubxml.user
+/artifacts/
+TestResults/
+*.log

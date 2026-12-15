@@ -1,0 +1,412 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using FluentUartAssist.Core;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage.Pickers;
+using Windows.System;
+using Windows.UI.Core;
+using WinRT.Interop;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly TerminalViewModel _vm = new();
+    private readonly Stopwatch _elapsed = new();
+    private readonly DispatcherTimer _display = new() { Interval = TimeSpan.FromMilliseconds(60) };
+    private readonly DispatcherTimer _devices = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly string[] _drafts = ["", ""];
+    private readonly int[] _endings = [0, 0];
+    private SerialSession? _session;
+    private PortOptions _options = new("");
+    private Packet _packet = new([], "", null);
+    private int _draftMode;
+    private bool _ready, _busy, _sending, _closed, _refreshing, _saving;
+    private LogState? _lastState;
+    private string[]? _knownPorts;
+    private bool _scrolling;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleDrag);
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo.ico"));
+        VersionLabel.Text = "v" + Assembly.GetExecutingAssembly().GetName().Version!.ToString(3);
+        Records.ItemsSource = _vm.Rows;
+        Baud.ItemsSource = new[] { "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000" };
+        Baud.SelectedIndex = 7;
+        _display.Tick += (_, _) => Tick();
+        _devices.Tick += RefreshPorts;
+        Closed += OnClosed;
+        _ready = true;
+        ApplyTheme();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs args)
+    {
+        Root.Loaded -= OnLoaded;
+        double scale = Root.XamlRoot.RasterizationScale;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        int width = Math.Min((int)(1050 * scale), area.Width - 32);
+        int height = Math.Min((int)(780 * scale), area.Height - 32);
+        AppWindow.MoveAndResize(new(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        SetMinimumSize();
+        Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
+        Root.SizeChanged += (_, _) => ConnectedState.Visibility = Root.ActualWidth < 840 ? Visibility.Collapsed : Visibility.Visible;
+        // Virtualization also changes offsets. Only a user gesture should disable following.
+        Records.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (e.GetCurrentPoint(Records).Properties.MouseWheelDelta > 0) Follow.IsChecked = false;
+        }), true);
+        Records.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _scrolling = true), true);
+        Records.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
+        Records.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => _scrolling = false), true);
+        if (FindScroll(Records) is { } scroll)
+            scroll.ViewChanging += (_, e) =>
+            {
+                if (_scrolling && e.NextView.VerticalOffset < scroll.VerticalOffset - 2) Follow.IsChecked = false;
+            };
+        RefreshPorts(this, null);
+        UpdateConnection();
+        ValidateDraft();
+        RenderStatus();
+        _display.Start();
+        _devices.Start();
+    }
+
+    private void SetMinimumSize()
+    {
+        if (_closed || Root.XamlRoot is null || AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        double scale = Root.XamlRoot.RasterizationScale;
+        presenter.PreferredMinimumWidth = (int)(750 * scale);
+        presenter.PreferredMinimumHeight = (int)(570 * scale);
+    }
+
+    private static ScrollViewer? FindScroll(DependencyObject node)
+    {
+        if (node is ScrollViewer view) return view;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FindScroll(VisualTreeHelper.GetChild(node, i)) is { } result) return result;
+        return null;
+    }
+
+    private async void OnClosed(object sender, WindowEventArgs args)
+    {
+        _closed = true;
+        _display.Stop();
+        _devices.Stop();
+        if (_session is { } session) await session.DisposeAsync();
+    }
+
+    private void ThemeChanged(FrameworkElement sender, object args)
+    {
+        if (_ready) ApplyTheme();
+    }
+
+    private void ToggleTheme(object sender, RoutedEventArgs args) =>
+        Root.RequestedTheme = Root.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+
+    private void ApplyTheme()
+    {
+        bool dark = Root.ActualTheme == ElementTheme.Dark;
+        ThemeIcon.Glyph = dark ? "\uE706" : "\uE708";
+        var title = AppWindow.TitleBar;
+        title.ButtonBackgroundColor = Colors.Transparent;
+        title.ButtonInactiveBackgroundColor = Colors.Transparent;
+        title.ButtonForegroundColor = dark ? Colors.White : Colors.Black;
+        title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
+        title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
+    }
+
+    private void Notify(string message, InfoBarSeverity severity = InfoBarSeverity.Error)
+    {
+        if (_closed) return;
+        Notice.Severity = severity;
+        Notice.Message = message;
+        Notice.IsOpen = true;
+    }
+
+    private async void RefreshPorts(object? sender, object? args)
+    {
+        if (_refreshing || _closed) return;
+        _refreshing = true;
+        try
+        {
+            var names = await Task.Run(PortOptions.Available);
+            if (_closed) return;
+            if (_knownPorts == null || !names.SequenceEqual(_knownPorts))
+            {
+                string? previous = Ports.SelectedItem as string;
+                _knownPorts = names;
+                Ports.ItemsSource = names.Append(PortOptions.Local).ToArray();
+                Ports.SelectedItem = previous == PortOptions.Local || names.Contains(previous)
+                    ? previous : previous == null && names.Length == 1 ? names[0] : null;
+                UpdateConnection();
+            }
+            if (!_busy && _session is { Options.IsLocal: false } live && !names.Contains(live.Options.PortName))
+                await DisconnectAsync($"{live.Options.PortName} 已移除。请重新插入设备并连接。");
+        }
+        catch (Exception ex) { Notify("无法刷新串口列表。" + ex.Message); }
+        finally { _refreshing = false; }
+    }
+
+    private void PortSelected(object sender, SelectionChangedEventArgs args)
+    {
+        if (_ready) UpdateConnection();
+    }
+
+    private async void Configure(object sender, RoutedEventArgs args)
+    {
+        var dialog = new PortDialog(_options, Root);
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            _options = dialog.Result;
+            Summary.Text = _options.Summary;
+        }
+    }
+
+    private void UseLoopback(object sender, RoutedEventArgs args)
+    {
+        if (_busy || _session != null) return;
+        Ports.SelectedItem = PortOptions.Local;
+        ToggleConnection(sender, args);
+    }
+
+    private async void ToggleConnection(object sender, RoutedEventArgs args)
+    {
+        if (_busy) return;
+        if (_session != null) { await DisconnectAsync(); return; }
+        if (Ports.SelectedItem is not string name) return;
+        int speed = 115200;
+        if (name != PortOptions.Local && (!int.TryParse(Baud.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out speed) || speed < 1))
+        {
+            Notify("请输入有效的正整数波特率。");
+            return;
+        }
+        _busy = true;
+        Notice.IsOpen = false;
+        UpdateConnection();
+        try
+        {
+            var options = _options with { PortName = name, BaudRate = speed };
+            var session = await SerialSession.ConnectAsync(options, _vm.Log);
+            if (_closed) { await session.DisposeAsync(); return; }
+            _session = session;
+            _elapsed.Restart();
+            if (_vm.Paused) TogglePause(this, args);
+            Draft.Focus(FocusState.Programmatic);
+        }
+        catch (UnauthorizedAccessException) { Notify($"无法打开 {name}，端口可能被其他程序占用或当前用户没有访问权限。"); }
+        catch (Exception ex) { Notify($"无法打开 {name}。{ex.Message}"); }
+        finally { _busy = false; if (!_closed) UpdateConnection(); }
+    }
+
+    private async Task DisconnectAsync(string? reason = null)
+    {
+        if (_busy || _session is not { } old) return;
+        _busy = true;
+        _elapsed.Stop();
+        UpdateConnection();
+        await old.DisposeAsync();
+        _session = null;
+        _busy = false;
+        if (_closed) return;
+        if (reason != null || old.Failure != null)
+            Notify($"{DateTime.Now:HH:mm:ss}  " + (reason ?? $"连接已断开。{old.Failure!.Message}"));
+        UpdateConnection();
+        Tick();
+    }
+
+    private void UpdateConnection()
+    {
+        bool online = _session != null;
+        bool local = (Ports.SelectedItem as string) == PortOptions.Local;
+        Ports.IsEnabled = Refresh.IsEnabled = !_busy && !online;
+        Baud.IsEnabled = Parameters.IsEnabled = !_busy && !online && !local;
+        ConnectButton.IsEnabled = !_busy && (online || Ports.SelectedItem != null);
+        ConnectButton.Style = (Style)Application.Current.Resources[online ? "DefaultButtonStyle" : "AccentButtonStyle"];
+        ConnectLabel.Text = online ? "断开" : "连接";
+        ConnectGlyph.Glyph = online ? "\uE711" : "\uE71B";
+        StateLabel.Text = _busy ? (online ? "断开中…" : "连接中…") : online ? "已连接" : "未连接";
+        StateDot.Fill = new SolidColorBrush(online ? Windows.UI.Color.FromArgb(255, 20, 160, 91) : Colors.Gray);
+        SessionInfo.Text = _session is { } session
+            ? session.Options.IsLocal ? "本地回环 · 未使用硬件" : $"{session.Options.PortName}  ·  {session.Options.BaudRate}  ·  {session.Options.Summary}"
+            : "";
+        EmptyTitle.Text = online ? "等待收发数据" : "等待连接";
+        EmptyHint.Text = online ? local ? "输入数据并发送，回环会原样返回。" : "已连接到 " + _session!.Options.PortName
+            : "选择串口和波特率，然后点击连接。";
+        TryLoopback.Visibility = online ? Visibility.Collapsed : Visibility.Visible;
+        TryLoopback.IsEnabled = !_busy && _knownPorts != null;
+        UpdateSend();
+    }
+
+    private async void Tick()
+    {
+        if (_closed) return;
+        if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
+        if (_vm.Refresh()) ScrollToLatest();
+        var elapsed = _elapsed.Elapsed;
+        string time = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+        if (Duration.Text != time) Duration.Text = time;
+        if (_vm.Log.State != _lastState) RenderStatus();
+    }
+
+    private void RenderStatus()
+    {
+        var state = _vm.Log.State;
+        _lastState = state;
+        RecordCount.Text = _vm.Describe(state);
+        Empty.Visibility = _vm.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RxTotal.Text = $"{state.Rx:N0} B";
+        TxTotal.Text = $"{state.Tx:N0} B";
+        Save.IsEnabled = !_saving && state.Count > 0;
+        Copy.IsEnabled = _vm.Rows.Count > 0;
+        Clear.IsEnabled = state.Count > 0;
+    }
+
+    private void ScrollToLatest()
+    {
+        if (Follow.IsChecked == true && _vm.Rows.Count > 0) Records.ScrollIntoView(_vm.Rows[^1]);
+    }
+
+    private void FollowChanged(object sender, RoutedEventArgs args) => ScrollToLatest();
+    private void TimestampChanged(object sender, RoutedEventArgs args) => Reformat();
+    private void ViewChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args) { if (_ready) Reformat(); }
+
+    private void Reformat()
+    {
+        bool hex = ViewFormat.SelectedItem == ViewHex;
+        EncodingLabel.Text = hex ? "十六进制" : "UTF-8";
+        _vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true);
+        ScrollToLatest();
+    }
+
+    private void TogglePause(object sender, RoutedEventArgs args)
+    {
+        _vm.Paused = !_vm.Paused;
+        PauseLabel.Text = _vm.Paused ? "继续" : "暂停";
+        PauseGlyph.Glyph = _vm.Paused ? "\uE768" : "\uE769";
+        Tick();
+        RenderStatus();
+    }
+
+    private void ClearLog(object sender, RoutedEventArgs args) { _vm.Clear(); RenderStatus(); }
+    private void Reset(object sender, RoutedEventArgs args) { _vm.Log.ResetCounters(); RenderStatus(); }
+
+    private async void Inspect(object sender, DoubleTappedRoutedEventArgs args)
+    {
+        if (((FrameworkElement)sender).DataContext is not LogRow row) return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+            Title = row.Time,
+            CloseButtonText = "关闭",
+            Content = new TextBox { Text = row.Body, FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                TextWrapping = TextWrapping.Wrap, IsReadOnly = true, AcceptsReturn = true, MaxHeight = 350 }
+        };
+        await dialog.ShowAsync();
+    }
+
+    private void CopyLog(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var data = new DataPackage();
+            data.SetText(string.Join(Environment.NewLine, _vm.Rows));
+            Clipboard.SetContent(data);
+            Clipboard.Flush();
+        }
+        catch (Exception ex) { Notify("复制失败。" + ex.Message); }
+    }
+
+    private async void SaveText(object sender, RoutedEventArgs args) => await ExportAsync(false);
+    private async void SaveBinary(object sender, RoutedEventArgs args) => await ExportAsync(true);
+
+    private async Task ExportAsync(bool binary)
+    {
+        if (_saving) return;
+        _saving = true;
+        Save.IsEnabled = false;
+        try
+        {
+            var picker = new FileSavePicker { SuggestedFileName = $"UART-{DateTime.Now:yyyyMMdd-HHmmss}" };
+            picker.FileTypeChoices.Add(binary ? "原始 RX 字节" : "收发日志", new[] { binary ? ".bin" : ".txt" });
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var file = await picker.PickSaveFileAsync();
+            if (file == null || _closed) return;
+            var snapshot = _vm.Log.Read();
+            var format = _vm.Format;
+            await Task.Run(async () =>
+            {
+                await using var stream = new FileStream(file.Path, FileMode.Create, FileAccess.Write, FileShare.Read, 65536, true);
+                await TrafficLog.ExportAsync(stream, snapshot.Entries, format, binary);
+            });
+            Notify($"已保存 {file.Name}" + (snapshot.State.Evicted > 0 ? "，仅包含当前缓冲区中的记录。" : "。"), InfoBarSeverity.Success);
+        }
+        catch (Exception ex) { Notify("保存失败。" + ex.Message); }
+        finally { _saving = false; if (!_closed) RenderStatus(); }
+    }
+
+    private void SendModeChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_ready) return;
+        _drafts[_draftMode] = Draft.Text;
+        _endings[_draftMode] = Ending.SelectedIndex;
+        _draftMode = SendFormat.SelectedIndex;
+        Draft.PlaceholderText = _draftMode == 0 ? "输入 UTF-8 文本" : "输入十六进制字节，例如 01 03 00 00 00 02";
+        Draft.Text = _drafts[_draftMode];
+        Ending.SelectedIndex = _endings[_draftMode];
+        ValidateDraft();
+    }
+
+    private void DraftChanged(object sender, TextChangedEventArgs args) { if (_ready) ValidateDraft(); }
+    private void EndingChanged(object sender, SelectionChangedEventArgs args) { if (_ready) ValidateDraft(); }
+    private void ClearDraft(object sender, RoutedEventArgs args) => Draft.Text = "";
+
+    private void ValidateDraft()
+    {
+        _packet = Packet.Create(Draft.Text, (WireFormat)_draftMode, (LineEnding)Ending.SelectedIndex);
+        var prefix = _packet.Suffix.Length == 0 ? "" : $"附加 {_packet.Suffix}   ·   ";
+        Preview.Text = _packet.Error ?? $"{prefix}{_packet.Bytes.Length:N0} B";
+        if (_packet.Error != null) Preview.Foreground = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Colors.Salmon : Colors.Firebrick);
+        else Preview.ClearValue(TextBlock.ForegroundProperty);
+        UpdateSend();
+    }
+
+    private void UpdateSend() => Send.IsEnabled = !_busy && !_sending && _session != null && _packet.Bytes.Length > 0;
+
+    private async void DraftKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Enter ||
+            !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down)) return;
+        args.Handled = true;
+        await SendPacketAsync();
+    }
+
+    private async void SendClick(object sender, RoutedEventArgs args) => await SendPacketAsync();
+
+    private async Task SendPacketAsync()
+    {
+        if (!Send.IsEnabled || _session is not { } session) return;
+        _sending = true;
+        UpdateSend();
+        try { await session.SendAsync(_packet.Bytes); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Notify("发送失败。" + ex.Message); }
+        finally
+        {
+            _sending = false;
+            if (!_closed) { UpdateSend(); Tick(); }
+        }
+    }
+}
