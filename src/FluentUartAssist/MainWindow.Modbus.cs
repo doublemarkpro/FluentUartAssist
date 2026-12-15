@@ -86,6 +86,8 @@ public sealed partial class MainWindow
         if (!_busReady) return;
         bool busy = _busCancel != null;
         BusEdit.IsEnabled = !busy;
+        if (BusViews.SelectedItem == FieldTab) RenderFields(SelectedGroup);
+        if (BusViews.SelectedItem == RawTab) UpdateRawHint();
         NewGroup.IsEnabled = !busy && _groups.Count < 32;
         BusSource.IsEnabled = !busy && _tcp == null;
         TcpHost.IsEnabled = TcpPort.IsEnabled = !busy && _tcp == null;
@@ -143,7 +145,8 @@ public sealed partial class MainWindow
         {
             int previous = RawRows.SelectedIndex;
             RefreshRows<RegisterRow>(RawRows, g.Bytes == null ? [] : g.Group.Rows(g.Bytes).ToArray());
-            if (previous >= 0 && previous < RawRows.Items.Count) RawRows.SelectedIndex = previous;
+            if (RawRows.Items.Count > 0) RawRows.SelectedIndex = Math.Clamp(previous, 0, RawRows.Items.Count - 1);
+            UpdateRawHint();
         }
     }
 
@@ -172,7 +175,34 @@ public sealed partial class MainWindow
         var name = InputBox("组名", original.Name, 48);
         var function = OptionsBox("功能码", Functions.Take(4).Select(f => $"{f.Code:X2}  {f.Label}").ToArray(), original.Function - 1);
         var unit = InputBox("站号", original.Unit);
-        var start = InputBox("起始地址（从 0 开始）", original.Address);
+        var addressMode = OptionsBox("地址格式", ["零基", "一基", "PLC", "HEX"], (int)original.Addressing);
+        var start = InputBox("起始地址", original.DisplayAddress(0));
+        var conversion = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var area = original.Function;
+        var mode = original.Addressing;
+        void ConvertAddress()
+        {
+            if (function.SelectedIndex < 0 || addressMode.SelectedIndex < 0) return;
+            var before = mode;
+            var oldArea = area;
+            mode = (AddressView)addressMode.SelectedIndex;
+            area = (byte)(function.SelectedIndex + 1);
+            try
+            {
+                int address = RegisterAddress.Parse(start.Text, oldArea, before);
+                if (before != mode || oldArea != area) start.Text = RegisterAddress.Format(address, area, mode);
+                conversion.Text = $"协议地址 {address}    ·    0x{address:X4}    ·    PLC {RegisterAddress.Format(address, area, AddressView.Plc)}";
+            }
+            catch (ArgumentException ex)
+            {
+                if (before != mode || oldArea != area) start.Text = "";
+                conversion.Text = ex.Message;
+            }
+        }
+        function.SelectionChanged += (_, _) => ConvertAddress();
+        addressMode.SelectionChanged += (_, _) => ConvertAddress();
+        start.TextChanged += (_, _) => ConvertAddress();
+        ConvertAddress();
         var count = InputBox("数量", original.Count);
         var period = InputBox("轮询周期 (ms)", original.Period);
         var timeout = InputBox("响应超时 (ms)", original.Timeout);
@@ -184,7 +214,7 @@ public sealed partial class MainWindow
         var clear = new CheckBox { Content = "移除原有字段（缩小范围或切换位表时可选）" };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Width = 410, Spacing = 10, Children =
-            { name, FormLine(unit, function), FormLine(start, count), FormLine(period, timeout), FormLine(gap, retries, priority), FormLine(failures, probe), enabled, clear, error } };
+            { name, FormLine(unit, function), FormLine(addressMode, start, count), conversion, FormLine(period, timeout), FormLine(gap, retries, priority), FormLine(failures, probe), enabled, clear, error } };
         if (original.Fields.Length == 0) clear.Visibility = Visibility.Collapsed;
         var dialog = Dialog(add ? "新增读取组" : "读取配置", new ScrollViewer { Content = form }, "保存");
         PollGroup? updated = null;
@@ -196,7 +226,7 @@ public sealed partial class MainWindow
                 {
                     Enabled = enabled.IsChecked == true, Fields = clear.IsChecked == true ? [] : original.Fields,
                     Name = name.Text.Trim(), Unit = PollGroup.Parse(unit.Text, "站号"), Function = (byte)(function.SelectedIndex + 1),
-                    Address = PollGroup.Parse(start.Text, "地址"), Count = PollGroup.Parse(count.Text, "数量"),
+                    Addressing = mode, Address = RegisterAddress.Parse(start.Text, area, mode), Count = PollGroup.Parse(count.Text, "数量"),
                     Gap = PollGroup.Parse(gap.Text, "间隔"), Retries = PollGroup.Parse(retries.Text, "重试次数"), Priority = priority.SelectedIndex,
                     FailureLimit = PollGroup.Parse(failures.Text, "失败阈值"), ProbePeriod = PollGroup.Parse(probe.Text, "探测间隔"),
                     Period = PollGroup.Parse(period.Text, "周期"), Timeout = PollGroup.Parse(timeout.Text, "超时")

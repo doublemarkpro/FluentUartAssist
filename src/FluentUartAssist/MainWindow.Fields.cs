@@ -14,6 +14,8 @@ public sealed partial class MainWindow
         FieldView.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
         int index = FieldRows.SelectedIndex;
+        WriteFieldValue.IsEnabled = _busCancel == null && g.Group.Function == 3 && g.Group.Fields.Length > 0;
+        ToolTipService.SetToolTip(WriteFieldValue, "请停止轮询，选择保持寄存器中的数值字段");
         var fields = g.Group.Fields;
         RefreshRows(FieldRows, fields.Select(f => f.Decode(g.Bytes)).ToArray());
         if (fields.Length != 0) FieldRows.SelectedIndex = Math.Clamp(index, 0, fields.Length - 1);
@@ -57,13 +59,14 @@ public sealed partial class MainWindow
         throw new ArgumentException($"请检查{box.Header}，小数点使用 .");
     }
 
-    private async Task ConfigureField(int index)
+    private async Task ConfigureField(int index, int row = -1)
     {
         var g = SelectedGroup;
         var group = g.Group;
         var original = index >= 0 ? group.Fields[index] : new PayloadField
         {
-            Name = $"字段 {group.Fields.Length + 1}",
+            Name = row < 0 ? $"字段 {group.Fields.Length + 1}" : $"地址 {group.DisplayAddress(row)}",
+            ByteOffset = row < 0 ? 0 : group.Bits ? row / 8 : row * 2, Bit = group.Bits && row >= 0 ? row % 8 : 0,
             Type = group.Bits ? ValueTypeCode.Bool : ValueTypeCode.UInt16, Length = group.Bits ? 1 : 2
         };
         byte[]? snapshot = g.Bytes;
@@ -94,12 +97,17 @@ public sealed partial class MainWindow
         var preview = new TextBlock { FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
             FontSize = 13, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var drag = ByteOrderStrip(order);
+        var inspector = new TextBlock { FontSize = 13, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Width = 420, Spacing = 8, Children =
         {
-            FormLine(name, type), FormLine(offsetUnit, offset, length), FormLine(presets, order),
+            inspector, FormLine(name, type), FormLine(offsetUnit, offset, length), FormLine(presets, order), drag,
             preview, bits, labels, expression, transform, limits, error
         }};
-        var dialog = Dialog(index < 0 ? "新建解析字段" : "编辑解析字段", new ScrollViewer { Content = form }, "保存");
+        var dialog = Dialog(row >= 0 ? "解析所选数据 · 快照" : index < 0 ? "新建解析字段" : "编辑解析字段",
+            new ScrollViewer { Content = form }, row >= 0 ? "保存为字段" : "保存");
+        if (row >= 0) dialog.CloseButtonText = "关闭";
         bool changing = false;
 
         PayloadField Read()
@@ -130,6 +138,8 @@ public sealed partial class MainWindow
             try
             {
                 var f = Read();
+                inspector.Text = row >= 0 && snapshot != null && !group.Bits ? InspectBytes(group, snapshot, f.ByteOffset) : "";
+                inspector.Visibility = inspector.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
                 error.Text = "";
                 if (snapshot == null) { preview.Text = $"范围 +{f.ByteOffset} 至 +{f.ByteOffset + f.Size - 1}  ·  读取后可对比字节序"; return; }
                 var value = f.Decode(snapshot);
@@ -143,7 +153,7 @@ public sealed partial class MainWindow
                         return $"{key}   {text}";
                     }));
             }
-            catch (ArgumentException ex) { preview.Text = ex.Message; }
+            catch (ArgumentException ex) { inspector.Text = ""; preview.Text = ex.Message; }
         }
         void RefreshOptions(bool reset)
         {

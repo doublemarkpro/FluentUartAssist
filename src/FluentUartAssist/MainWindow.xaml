@@ -620,7 +620,8 @@
                         </Grid>
                     </Grid>
                     <Grid x:Name="FieldView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,4,0,4">
-                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
+                            <Button Grid.Column="4" Content="写工程值…" x:Name="WriteFieldValue" Click="WriteField"/>
                             <TextBlock x:Name="FieldHint" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                             <Button Grid.Column="1" Content="＋ 新建字段" Click="AddField"/>
                             <Button Grid.Column="2" x:Name="EditValue" Content="编辑…" Click="EditField"/>
@@ -670,8 +671,13 @@
                             <TextBlock x:Name="FrameText" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                         </ScrollViewer>
                     </Grid>
-                    <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,*" Margin="0,6,0,0">
-                        <Grid Margin="18,4,18,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
+                    <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,6,0,0">
+                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
+                            <TextBlock x:Name="RawHint" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+                            <Button Grid.Column="1" Content="解析所选…" Click="InspectRow"/>
+                            <Button Grid.Column="2" x:Name="WriteRaw" Content="写入所选…" Click="WriteRegister"/>
+                        </Grid>
+                        <Grid Grid.Row="1" Margin="18,4,18,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
                             <TextBlock Text="地址" Style="{StaticResource Caption}"/>
                             <TextBlock Grid.Column="1" Text="字节.位" Style="{StaticResource Caption}"/>
                             <TextBlock Grid.Column="2" Text="HEX" Style="{StaticResource Caption}"/>
@@ -679,7 +685,7 @@
                             <TextBlock Grid.Column="4" Text="有符号" Style="{StaticResource Caption}"/>
                             <TextBlock Grid.Column="5" Text="二进制" Style="{StaticResource Caption}"/>
                         </Grid>
-                        <ListView Grid.Row="1" x:Name="RawRows" AutomationProperties.Name="寄存器与线圈">
+                        <ListView Grid.Row="2" x:Name="RawRows" SelectionChanged="RawSelected" DoubleTapped="RawTapped" AutomationProperties.Name="寄存器与线圈">
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="core:RegisterRow">
                                     <Grid ColumnDefinitions="1.4*,*,*,*,*,1.8*" Height="32" VerticalAlignment="Center">
