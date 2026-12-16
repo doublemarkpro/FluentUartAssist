@@ -239,6 +239,7 @@ public sealed partial class MainWindow
             "请先停止发送、记录和自动应答，断开串口。" :
             _slave != null || !_slaveDrain.IsCompleted || _busCancel != null || _tcp != null || _csv != null || !_csvDrain.IsCompleted ?
             "请先停止 Modbus 轮询、记录和从站监听，断开主站连接。" :
+            _networkDialog != null ? "请先处理网络调试窗口的连接确认。" :
             _netCancel != null || !_netLifetime.IsCompleted || _wireRun != null || !_wireDrain.IsCompleted ?
             "请先断开网络调试连接并停止协议监听。" :
             _saving ? "正在保存日志，请等待保存完成。" : null;

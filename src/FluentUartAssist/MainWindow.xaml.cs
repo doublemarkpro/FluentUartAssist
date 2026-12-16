@@ -104,6 +104,7 @@ public sealed partial class MainWindow : Window
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
         Root.SizeChanged += (_, _) => UpdateHeader();
+        InitializeNetworkDrag();
         InitializeTerminal();
         InitializeLibrary();
         BuildRail();
@@ -138,6 +139,7 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        CloseNetworkWindow();
         await StopSlave();
         EndReorder(false);
         _vm.Log.DataAvailable -= QueueLogRefresh;
@@ -187,6 +189,7 @@ public sealed partial class MainWindow : Window
         EndReorder(false);
         bool dark = Root.ActualTheme == ElementTheme.Dark;
         ApplyTrafficColors(dark);
+        ApplyNetworkTheme();
         ThemeIcon.Glyph = dark ? "\uE706" : "\uE708";
         var title = AppWindow.TitleBar;
         title.ButtonBackgroundColor = Colors.Transparent;

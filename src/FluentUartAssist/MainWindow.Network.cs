@@ -19,11 +19,26 @@ public sealed partial class MainWindow
 
     private void OpenNetwork(object sender, RoutedEventArgs args)
     {
+        if (_closed || _exiting) return;
+        if (_networkWindow is { } floating)
+        {
+            NavNetwork.IsChecked = false;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_closed && !_exiting && _networkWindow == floating) RestoreWindow(floating);
+            });
+            return;
+        }
         HideWorkspaces();
         NavNetwork.IsChecked = true;
         NetLayout.Visibility = Visibility.Visible;
         Heading.Text = "网络调试";
         SyncRail();
+        InitializeNetwork();
+    }
+
+    private void InitializeNetwork()
+    {
         if (NetMode.ItemsSource == null)
         {
             NetMode.ItemsSource = new[] { "TCP 客户端", "TCP 服务端", "UDP", "MQTT" };
@@ -69,6 +84,7 @@ public sealed partial class MainWindow
 
     private async void ToggleNetwork(object sender, RoutedEventArgs args)
     {
+        if (_exiting || _closed) return;
         if (_netCancel != null) { _netCancel.Cancel(); return; }
         NetToggle.IsEnabled = false;
         try
@@ -82,17 +98,17 @@ public sealed partial class MainWindow
             {
                 if (!IPAddress.TryParse(NetBind.Text.Trim(), out var bind)) throw new ArgumentException("请填写有效的本机 IP。");
                 if (!IPAddress.IsLoopback(bind) &&
-                    await Dialog("允许其他设备访问？", $"将在 {bind} 的端口 {local} 接收外部数据，请确认网络和监听地址。", "开始监听").ShowAsync() != ContentDialogResult.Primary) return;
+                    !await ConfirmNetwork("允许其他设备访问？", $"将在 {bind} 的端口 {local} 接收外部数据，请确认网络和监听地址。", "开始监听")) return;
             }
             if (mode == NetworkMode.Mqtt && NetTls.IsChecked != true && NetPassword.Password.Length > 0 &&
-                await Dialog("未启用 TLS", "用户名与密码将以明文传输。请确认仅在可信网络调试。", "继续连接").ShowAsync() != ContentDialogResult.Primary) return;
+                !await ConfirmNetwork("未启用 TLS", "用户名与密码将以明文传输。请确认仅在可信网络调试。", "继续连接")) return;
             if (_closed || _exiting) return;
             var options = new NetworkOptions(mode, NetHost.Text.Trim(), remote, NetBind.Text.Trim(), local, NetSub.Text.Trim(),
                 NetUser.Text, mode == NetworkMode.Mqtt ? NetPassword.Password : "", NetTls.IsChecked == true, NetClientId.Text.Trim());
             if (mode == NetworkMode.Mqtt) NetPassword.Password = "";
             _netLifetime = RunNetwork(options);
         }
-        catch (Exception ex) { if (!_closed) Notify(ex.Message); }
+        catch (Exception ex) { if (!_closed) NotifyNetwork(ex.Message); }
         finally { if (!_closed) NetToggle.IsEnabled = true; }
     }
 
@@ -120,7 +136,7 @@ public sealed partial class MainWindow
             await session.Completion;
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
-        catch (Exception ex) { if (!_exiting) Notify("网络连接失败。" + ex.Message); }
+        catch (Exception ex) { if (!_exiting) NotifyNetwork("网络连接失败。" + ex.Message); }
         finally
         {
             await session.Completion;
@@ -135,7 +151,7 @@ public sealed partial class MainWindow
 
     private async void SendNetwork(object sender, RoutedEventArgs args)
     {
-        if (_network is not { } network) return;
+        if (_closed || _exiting || _network is not { } network) return;
         NetSend.IsEnabled = false;
         try
         {
@@ -146,7 +162,7 @@ public sealed partial class MainWindow
             string target = NetKind == NetworkMode.Mqtt ? NetPub.Text.Trim() : NetPeer.SelectedIndex > 0 ? (string)NetPeer.SelectedItem : "";
             await network.SendAsync(packet.Bytes, target);
         }
-        catch (Exception ex) { if (!_closed && !_exiting && _network == network) Notify("网络发送失败。" + ex.Message); }
+        catch (Exception ex) { if (!_closed && !_exiting && _network == network) NotifyNetwork("网络发送失败。" + ex.Message); }
         finally { if (!_closed && _network == network) NetSend.IsEnabled = true; }
     }
 
@@ -166,6 +182,7 @@ public sealed partial class MainWindow
         if (events.Length > 0) _netDirty = true;
         NetCounts.Text = $"RX {session.Received:N0} B    TX {session.Sent:N0} B    ·    最近 {_networkLog.Count} 条" +
             (session.Skipped > 0 ? $"    ·    队列丢弃 {session.Skipped}" : "");
+        if (_networkWindow != null) _networkWindow.Totals = NetCounts.Text;
         if (NetKind != NetworkMode.Server) return;
         string[] peers = ["全部客户端", .. session.Peers];
         if (NetPeer.ItemsSource is string[] oldPeers && oldPeers.SequenceEqual(peers)) return;
@@ -179,7 +196,7 @@ public sealed partial class MainWindow
         if ((_network == null && !_netDirty) || Environment.TickCount64 < _netAt) return;
         _netAt = Environment.TickCount64 + 160;
         if (_network != null) DrainNetwork(_network);
-        if (!_netDirty || NetLayout.Visibility != Visibility.Visible || NetFreeze.IsChecked == true) return;
+        if (!_netDirty || (_networkWindow == null && NetLayout.Visibility != Visibility.Visible) || NetFreeze.IsChecked == true) return;
         _netDirty = false;
         NetLog.Text = NetworkPreview.Render(_networkLog, _netStream, NetFormat.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text,
             NetFormat.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8);
@@ -214,10 +231,11 @@ public sealed partial class MainWindow
     private void TransferPacket(object sender, RoutedEventArgs args)
     {
         var data = _netLatest;
-        if (data == null || data.Length == 0) { Notify("尚未收到数据。"); return; }
-        if (data.Length > Packet.MaxLength) { Notify("单次解析最多 64 KiB。"); return; }
-        if (_wireRun != null || !_wireDrain.IsCompleted) { Notify("请先停止协议解析中的串口监听。"); return; }
+        if (data == null || data.Length == 0) { NotifyNetwork("尚未收到数据。"); return; }
+        if (data.Length > Packet.MaxLength) { NotifyNetwork("单次解析最多 64 KiB。"); return; }
+        if (_wireRun != null || !_wireDrain.IsCompleted) { NotifyNetwork("请先停止协议解析中的串口监听。"); return; }
         OpenWire(this, new());
         WireInput.Text = Packet.FormatHex(data);
+        if (_networkWindow != null) DispatcherQueue.TryEnqueue(() => { if (!_closed && !_exiting) RestoreWindow(this); });
     }
 }

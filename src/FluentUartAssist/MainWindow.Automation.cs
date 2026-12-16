@@ -22,6 +22,7 @@ public sealed partial class MainWindow
         if (_netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;
         _exiting = true;
+        if (_networkWindow != null) _networkWindow.Surface.IsHitTestVisible = false;
         Root.IsHitTestVisible = false;
         _display.Stop();
         _devices.Stop();

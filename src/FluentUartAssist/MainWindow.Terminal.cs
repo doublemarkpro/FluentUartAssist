@@ -146,6 +146,12 @@ public sealed partial class MainWindow
 
     private void TerminalShortcuts(object sender, KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Escape && _networkDrag != null)
+        {
+            CancelNetworkDrag();
+            args.Handled = true;
+            return;
+        }
         if (args.Key == VirtualKey.Escape && _reorder != null)
         {
             EndReorder(false);

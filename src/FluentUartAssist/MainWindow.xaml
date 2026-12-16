@@ -131,7 +131,7 @@
                     M12.5,2 L17,6.5 L12.5,11 L11.7,10.2 L15.4,6.5 L11.7,2.8 Z M9.6,0 H10.7 L7.4,13 H6.3 Z"/>
             </ToggleButton>
             <Grid>
-                <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试">
+                <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试 · 拖动可独立显示">
                     <FontIcon Glyph="&#xE774;" FontSize="17"/>
                 </ToggleButton>
                 <Ellipse x:Name="NetworkDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -151,13 +151,27 @@
                 M9,1.5 A7.5,7.5 0 0 1 9,16.5 A7.5,7.5 0 0 1 9,1.5 Z
                 M9,4 A1,1 0 0 1 9,6 A1,1 0 0 1 9,4 Z M8.2,7.6 H9.8 V14 H8.2 Z"/>
         </ToggleButton>
-        <Ellipse x:Name="UpdateBadge" Grid.Row="1" Fill="{ThemeResource AccentFillColorDefaultBrush}" Width="9" Height="9"
-                 HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="36,0,0,44" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Grid x:Name="UpdateBadge" Grid.Row="1" Width="9" Height="9" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+              Margin="34,0,0,41" IsHitTestVisible="False" Visibility="Collapsed">
+            <Ellipse Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+            <Ellipse x:Name="CheckedBadge" Fill="{ThemeResource ToggleButtonForegroundChecked}" Visibility="Collapsed"/>
+        </Grid>
         <Grid x:Name="Workspace" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="52,0,10,0" Padding="16,0,16,8"
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               CornerRadius="9" BorderThickness="1">
             <Grid x:Name="WorkspaceHeader" Height="52" ColumnDefinitions="Auto,Auto,*,Auto">
                 <TextBlock x:Name="Heading" Text="串口终端" FontWeight="SemiBold" FontSize="23" VerticalAlignment="Center"/>
+                <Grid Grid.ColumnSpan="3" x:Name="NetworkGrip" Visibility="Collapsed" Background="Transparent"
+                      ManipulationMode="None" ToolTipService.ToolTip="拖到目标位置松开，独立显示网络调试窗口">
+                    <ContentPresenter ContentTemplate="{StaticResource CommandGrip}" Content="拖动" HorizontalAlignment="Left" Margin="96,0,0,0"/>
+                </Grid>
+                <Button x:Name="FloatNetwork" Grid.Column="3" VerticalAlignment="Center" Click="DetachNetworkClicked"
+                        Visibility="Collapsed" ToolTipService.ToolTip="在独立窗口中显示，主窗口返回串口终端">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <FontIcon Glyph="&#xE8A7;" FontSize="14"/>
+                        <TextBlock Text="独立窗口"/>
+                    </StackPanel>
+                </Button>
                 <StackPanel Grid.Column="1" x:Name="ConnectedState" Margin="16,0,0,0" Orientation="Horizontal" Spacing="8">
                     <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{ThemeResource TextFillColorTertiaryBrush}"/>
                     <TextBlock x:Name="StateLabel" Text="未连接" VerticalAlignment="Center" FontSize="13"
@@ -525,7 +539,7 @@
                         <Button x:Name="MbSend" Grid.Column="2" Content="发送到串口" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="SendModbus"/>
                     </Grid>
                 </Grid>
-                <Grid x:Name="PlanPage" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="8">
+                <Grid x:Name="PlanPage" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="4">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <ComboBox x:Name="PlanGroup" HorizontalAlignment="Stretch" SelectionChanged="PlanGroupChanged" AutomationProperties.Name="筛选指令分组"/>
                         <Button x:Name="PlanNew" Grid.Column="1" Content="＋ 新建指令" Click="NewPlanCommand"/>
@@ -549,27 +563,37 @@
                         <ListView x:Name="PlanList" SelectionMode="Single" SelectionChanged="PlanSelectionChanged" AutomationProperties.Name="任务列表">
                             <ListView.ItemContainerStyle>
                                 <Style TargetType="ListViewItem">
-                                    <Setter Property="Padding" Value="6,6,10,6"/>
+                                    <Setter Property="Padding" Value="8,0,14,0"/>
+                                    <Setter Property="MinHeight" Value="34"/>
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 </Style>
                             </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:PlanRow">
-                                    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="3" ColumnSpacing="6">
-                                        <CheckBox Grid.RowSpan="2" Content="{x:Bind Number}" FontSize="12" MinWidth="52" IsChecked="{x:Bind Enabled}" Click="SelectPlanCommand"/>
-                                        <TextBlock Grid.Column="1" Text="{x:Bind Command.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6"
+                                          ToolTipService.ToolTip="{Binding Preview}">
+                                        <CheckBox Grid.RowSpan="2" Content="{x:Bind Number}" FontSize="12" MinWidth="46" Padding="5,0,0,0"
+                                                  IsChecked="{x:Bind Enabled}" Click="SelectPlanCommand" AutomationProperties.Name="{Binding Command.Name}"/>
+                                        <Grid Grid.Column="1" ColumnDefinitions="4*,5*" ColumnSpacing="6" VerticalAlignment="Center">
+                                            <TextBlock Grid.ColumnSpan="{Binding NameSpan}" Text="{x:Bind Command.Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="1" Visibility="{x:Bind BatchVisibility}" Text="{x:Bind Details}" FontFamily="Cascadia Mono, Consolas"
+                                                       FontSize="12" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
                                         <TextBlock Grid.Column="2" Text="{x:Bind Options}" Style="{StaticResource Caption}"/>
-                                        <TextBlock Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" FontFamily="Consolas, Microsoft YaHei UI" FontSize="13"
-                                            Text="{x:Bind Details}" TextTrimming="CharacterEllipsis" Opacity="0.8" ToolTipService.ToolTip="{x:Bind Details}"/>
+                                        <TextBlock Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" Visibility="{x:Bind ReplyVisibility}" Margin="0,2,0,4"
+                                                   FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" Text="{x:Bind Details}" TextTrimming="CharacterEllipsis" Opacity="0.8"/>
                                     </Grid>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
                         <TextBlock x:Name="PlanEmpty" Text="暂无指令" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
                     </Grid>
-                    <Grid x:Name="BatchOptions" Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="10">
-                        <NumberBox x:Name="BatchDelay" Header="默认间隔 (ms)" Minimum="0" Maximum="3600000" Value="500" SpinButtonPlacementMode="Compact"/>
-                        <NumberBox Grid.Column="1" x:Name="BatchLoops" Header="整组循环次数" Minimum="1" Maximum="10000" Value="1" SpinButtonPlacementMode="Compact"/>
+                    <Grid x:Name="BatchOptions" Grid.Row="3" ColumnDefinitions="Auto,6*,Auto,5*" ColumnSpacing="6" Margin="0,3">
+                        <TextBlock Text="间隔 (ms)" Style="{StaticResource Caption}"/>
+                        <NumberBox x:Name="BatchDelay" Grid.Column="1" AutomationProperties.Name="默认间隔（毫秒）" ToolTipService.ToolTip="未单独设定间隔的指令使用此值"
+                                   Minimum="0" Maximum="3600000" Value="500" SpinButtonPlacementMode="Compact"/>
+                        <TextBlock Grid.Column="2" Text="整组循环" Style="{StaticResource Caption}" Margin="6,0,0,0"/>
+                        <NumberBox Grid.Column="3" x:Name="BatchLoops" AutomationProperties.Name="整组循环次数" Minimum="1" Maximum="10000" Value="1" SpinButtonPlacementMode="Compact"/>
                     </Grid>
                     <NumberBox x:Name="AnswerDelay" Grid.Row="3" Header="应答延时 (ms)" Minimum="0" Maximum="3600000" Value="0" SpinButtonPlacementMode="Compact"/>
                     <TextBlock x:Name="PlanStatus" Grid.Row="4" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
@@ -620,7 +644,8 @@
                     <TextBlock Grid.Row="2" x:Name="WireRange" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                 </Grid>
             </Grid>
-            <Grid x:Name="NetLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+            <Grid x:Name="NetLayout" Grid.Row="2" Visibility="Collapsed">
+            <Grid x:Name="NetworkBody" RowDefinitions="Auto,*,Auto" RowSpacing="10">
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="12" RowSpacing="8">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                         <ComboBox x:Name="NetMode" Width="132" AutomationProperties.Name="网络模式"/>
@@ -676,6 +701,7 @@
                         <Button Grid.Column="2" Content="发送" Width="92" x:Name="NetSend" Click="SendNetwork" VerticalAlignment="Bottom" Style="{StaticResource AccentButtonStyle}" IsEnabled="False"/>
                     </Grid>
                 </Grid>
+            </Grid>
             </Grid>
             <Grid x:Name="BusLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="6">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
@@ -1106,6 +1132,13 @@
                 </Grid>
             </Grid>
         </Grid>
+        <Canvas Grid.RowSpan="3" Canvas.ZIndex="10" IsHitTestVisible="False">
+            <Border x:Name="NetworkDragHint" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}" BorderThickness="1" CornerRadius="6"
+                    Padding="12,7" Visibility="Collapsed">
+                <TextBlock Text="松开以独立显示网络调试" FontSize="13"/>
+            </Border>
+        </Canvas>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">
             <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>

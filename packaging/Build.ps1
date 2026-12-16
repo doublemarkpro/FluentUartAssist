@@ -34,7 +34,7 @@ try {
     if ($LASTEXITCODE) { throw 'Tests failed' }
     dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path "$stage/build" -o $app -p:DebugType=None -p:DebugSymbols=false --nologo
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    foreach ($file in 'FluentUartAssist.exe','FluentUartAssist.pri','MainWindow.xbf','App.xbf','Assets/Logo.ico','Assets/Logo.png','coreclr.dll','Microsoft.UI.Xaml.dll','ExcelDataReader.dll','MQTTnet.dll') {
+    foreach ($file in 'FluentUartAssist.exe','FluentUartAssist.pri','MainWindow.xbf','NetworkWindow.xbf','App.xbf','Assets/Logo.ico','Assets/Logo.png','coreclr.dll','Microsoft.UI.Xaml.dll','ExcelDataReader.dll','MQTTnet.dll') {
         if (!(Test-Path -LiteralPath "$app/$file")) { throw "Missing publish file $file" }
     }
     $exe = Join-Path $app 'FluentUartAssist.exe'

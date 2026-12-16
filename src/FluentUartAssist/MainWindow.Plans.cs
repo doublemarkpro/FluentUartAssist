@@ -9,6 +9,10 @@ public sealed class PlanRow(CommandSpec command, int index, bool reply, bool ena
     public CommandSpec Command { get; } = command;
     public string Number => index.ToString("D2");
     public bool? Enabled { get; set; } = enabled;
+    public int NameSpan => reply ? 2 : 1;
+    public Visibility BatchVisibility => reply ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility ReplyVisibility => reply ? Visibility.Visible : Visibility.Collapsed;
+    public string Preview => $"{Command.Name}  ·  {Options}\n{Details}";
     public string Options
     {
         get
@@ -16,7 +20,7 @@ public sealed class PlanRow(CommandSpec command, int index, bool reply, bool ena
             string format = Command.Format == WireFormat.Hex ? "HEX" : Command.Encoding == Charset.Gbk ? "GBK" : "UTF-8";
             if (reply) return format;
             string delay = Command.DelayMs == 0 ? "默认" : $"{Command.DelayMs} ms";
-            return $"{format}   ·   {delay}   ·   ×{Command.RepeatCount}";
+            return $"{format}  {delay}  ×{Command.RepeatCount}";
         }
     }
     public string Details

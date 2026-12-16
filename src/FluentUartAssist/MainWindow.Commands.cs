@@ -57,7 +57,6 @@ public sealed partial class MainWindow
         PlotRange.Width = narrow ? 122 : 134;
         PauseLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        Heading.Visibility = Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
     }
 
@@ -262,11 +261,11 @@ public sealed partial class MainWindow
         Draft.Focus(FocusState.Programmatic);
     }
 
-    private ContentDialog Dialog(string title, object content, string primary)
+    private ContentDialog Dialog(string title, object content, string primary, FrameworkElement? owner = null)
     {
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, RequestedTheme = Root.ActualTheme, Title = title,
+            XamlRoot = (owner ?? Root).XamlRoot, RequestedTheme = Root.ActualTheme, Title = title,
             Content = content, PrimaryButtonText = primary, CloseButtonText = "取消"
         };
         if (_appearance.Accent != null) ApplyPalette(dialog.Resources);

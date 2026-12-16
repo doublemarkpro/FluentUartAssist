@@ -49,6 +49,7 @@ public sealed partial class MainWindow
     private void UpdateHeader()
     {
         if (SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
+        CheckedBadge.Visibility = NavUpdate.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         bool terminal = TerminalLayout.Visibility == Visibility.Visible;
         bool focused = terminal && FocusLog.IsChecked == true;
         WorkspaceHeader.Visibility = focused ? Visibility.Collapsed : Visibility.Visible;
@@ -58,7 +59,7 @@ public sealed partial class MainWindow
         bool bus = BusLayout.Visibility == Visibility.Visible;
         if (bus && SlaveSelected) SlaveLink.Content = Root.ActualWidth < 730 ? "联调…" : "主站联调…";
         bool network = NetLayout.Visibility == Visibility.Visible;
-        NetCounts.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
+        NetworkGrip.Visibility = FloatNetwork.Visibility = NetCounts.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
         SerialFooter.Visibility = bus || network ? Visibility.Collapsed : Visibility.Visible;
         BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
         TcpBar.Visibility = bus && !SlaveSelected && !PointSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
