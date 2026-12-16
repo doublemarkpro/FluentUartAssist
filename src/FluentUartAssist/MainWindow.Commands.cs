@@ -39,8 +39,6 @@ public sealed partial class MainWindow
         Records.SizeChanged += (_, _) => PositionDock();
         DraftRow.SizeChanged += (_, _) => ArrangeSendBar();
         ArrangeSendBar();
-        SendBasics.SizeChanged += (_, _) => ArrangeSendBar();
-        SendOptions.SizeChanged += (_, _) => ArrangeSendBar();
     }
 
     private void ResizeDock()
@@ -469,6 +467,9 @@ public sealed partial class MainWindow
         Draft.IsReadOnly = _job != null;
         SendCharset.IsEnabled = Escapes.IsEnabled = _job == null && _draftMode == 0;
         RepeatInterval.IsEnabled = _job == null && Repeat.IsChecked == true;
+        SendCharset.Visibility = _draftMode == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DraftClear.IsEnabled = _job == null && Draft.Text.Length != 0;
+        ShowSendOptions();
         foreach (var button in _quickSend) button.IsEnabled = CanSend;
         UpdateTools();
     }

@@ -99,6 +99,68 @@ public sealed class TerminalLiveTests
     }
 
     [Fact]
+    public void SwitchingLayoutsKeepsTheSameRecordAndAPartialDocument()
+    {
+        var vm = new TerminalViewModel();
+        for (int i = 0; i < 1500; i++)
+            vm.Log.Append(i % 2 == 0 ? Direction.TX : Direction.RX,
+                Encoding.UTF8.GetBytes($"报文{i:D4} {new string('a', 210)}\r\nOK\r\n"));
+        vm.Project(vm.Refresh()!.Value, true);
+        vm.Paused = true;
+        var anchor = vm.AnchorAt(vm.Text.IndexOf("报文0731", StringComparison.Ordinal));
+        vm.Log.Append(Direction.RX, "queued"u8);
+        foreach (var mode in new[] { LogLayout.Grouped, LogLayout.Compact, LogLayout.Grouped })
+        {
+            vm.Reformat(WireFormat.Text, true, Charset.Utf8, new(Layout: mode), null);
+            int target = vm.PositionOf(anchor);
+            var screen = string.Concat(vm.WindowAround(target).Added.Select(f => f.Text));
+            Assert.Equal(vm.Text.Substring(vm.ScreenOffset, vm.ScreenLength), screen);
+            Assert.StartsWith("报文0731", screen[(target - vm.ScreenOffset)..]);
+            Assert.True(vm.HasNewerRows);
+            Assert.InRange(vm.ScreenLength, 1, 9000);
+            Assert.Contains("报文0000", vm.Text);
+            Assert.Contains("报文1499", vm.Text);
+            Assert.Null(vm.Refresh());
+        }
+        vm.Paused = false;
+        var tail = vm.Project(vm.Refresh()!.Value, true);
+        Assert.False(vm.HasNewerRows);
+        Assert.EndsWith("queued", string.Concat(tail.Added.Select(f => f.Text)));
+    }
+
+    [Fact]
+    public void HistoryWindowHandlesFilteredRowsSearchAndEviction()
+    {
+        var vm = new TerminalViewModel();
+        vm.Reformat(WireFormat.Text, false, Charset.Utf8, new(Labels: false), Direction.RX);
+        for (int i = 0; i < 1500; i++)
+            vm.Log.Append(i % 2 == 0 ? Direction.RX : Direction.TX,
+                Encoding.ASCII.GetBytes($"row{i:D4} {new string('x', 60)}\r\n"));
+        vm.Project(vm.Refresh()!.Value, true);
+        int target = vm.Text.IndexOf("row0700", StringComparison.Ordinal);
+        var window = vm.WindowAround(target, 11000);
+        string screen = string.Concat(window.Added.Select(f => f.Text));
+        Assert.Contains(vm.Text.Substring(target, 11000), screen);
+        Assert.True(vm.HasNewerRows);
+        Assert.DoesNotContain("row0701", screen);
+        for (int i = 0; i < 23; i++)
+        {
+            for (int j = 0; j < 50; j++) vm.Log.Append(Direction.RX, "new data\r\n"u8);
+            var change = vm.Project(vm.Refresh()!.Value, false);
+            screen = screen[change.Removed..] + string.Concat(change.Added.Select(f => f.Text));
+            Assert.Equal(vm.Text.Substring(vm.ScreenOffset, vm.ScreenLength), screen);
+        }
+        Assert.False(vm.HasNewerRows);
+        Assert.EndsWith("new data\r", screen);
+        vm.WindowAround(0);
+        Assert.Equal(vm.Text, string.Concat(vm.ExpandScreen().Added.Select(f => f.Text)));
+        vm.WindowAround(0);
+        vm.Clear();
+        Assert.Equal(0, vm.ScreenLength);
+        Assert.False(vm.HasNewerRows);
+    }
+
+    [Fact]
     public void DisplayNotificationReadsCommittedBytesAndPauseKeepsRawTraffic()
     {
         var vm = new TerminalViewModel { Paused = true };

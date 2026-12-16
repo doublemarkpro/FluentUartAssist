@@ -15,6 +15,7 @@ public sealed class TerminalViewModel
     public TrafficLog Log { get; } = new();
     public WireFormat Format { get; private set; }
     public Charset Encoding { get; private set; }
+    public TerminalStyle Style => _style;
     public bool Paused { get; set; }
     public int Length { get; private set; }
     public string Text => string.Concat(_visible.Select(row => row.Fragment.Text));
@@ -32,6 +33,7 @@ public sealed class TerminalViewModel
 
     public LogChange Reformat(WireFormat format, bool time, Charset encoding, TerminalStyle style, Direction? filter)
     {
+        _layoutCost = ScreenOffset = _hiddenAfter = 0;
         Format = format;
         _time = time;
         Encoding = encoding;
@@ -82,14 +84,27 @@ public sealed class TerminalViewModel
     // RichEdit reflows the whole document when a paragraph is added. Keep a smaller live
     // tail in the control. The full searchable/copyable text and the byte ring stay independent.
     public int ScreenOffset { get; private set; }
-    public int ScreenLength => Length - ScreenOffset;
+    public int ScreenLength => Length - ScreenOffset - _hiddenAfter;
+    public bool HasNewerRows => _hiddenAfter > 0;
+    private int _hiddenAfter;
     private int _layoutCost;
     private static int Cost(LogFragment row) => row.Text.Length + 32 * row.Text.AsSpan().Count('\r');
 
     public LogChange Project(LogChange change, bool follow, bool reset = false)
     {
         const int high = 32768, low = 16384;
-        if (reset) _layoutCost = ScreenOffset = 0;
+        if (reset) _layoutCost = ScreenOffset = _hiddenAfter = 0;
+        if (HasNewerRows)
+        {
+            // A search or a scroll can leave a window in the middle of history.
+            // Incoming bytes still enter the buffer, not the middle of that window.
+            int added = change.Added.Sum(f => f.Text.Length);
+            int before = ScreenLength + change.Removed - added;
+            _hiddenAfter += added;
+            ScreenOffset = Math.Max(0, ScreenOffset - change.Removed);
+            if (!follow && ScreenLength > 0) return new(before - ScreenLength, []);
+            return WindowAround(Length) with { Removed = before };
+        }
         int removed = Math.Max(0, change.Removed - ScreenOffset);
         ScreenOffset = Math.Max(0, ScreenOffset - change.Removed);
         _layoutCost = Math.Max(0, _layoutCost - removed) + change.Added.Sum(Cost);
@@ -111,10 +126,68 @@ public sealed class TerminalViewModel
         return new(removed + cut - change.Added[..^count].Sum(f => f.Text.Length), tail);
     }
 
+    // Keep the same entry in view across a layout change, even when the header length changes.
+    public (long Id, int Column) AnchorAt(int position)
+    {
+        foreach (var (entry, fragment) in _visible)
+        {
+            if (position < fragment.Text.Length) return (entry.Id, position < fragment.BodyStart ? -1 : position - fragment.BodyStart);
+            position -= fragment.Text.Length;
+        }
+        return (long.MaxValue, 0);
+    }
+
+    public int PositionOf((long Id, int Column) anchor)
+    {
+        int position = 0;
+        foreach (var (entry, fragment) in _visible)
+        {
+            if (entry.Id >= anchor.Id && fragment.Text.Length > 0)
+                return anchor.Column < 0 ? position : position + Math.Min(fragment.Text.Length - 1, fragment.BodyStart + anchor.Column);
+            position += fragment.Text.Length;
+        }
+        return Length;
+    }
+
+    // Bound the number of paragraphs RichEdit must lay out synchronously. Offsets and
+    // search matches still refer to the full text. Never split a record or a match.
+    public LogChange WindowAround(int position, int matchLength = 0)
+    {
+        const int budget = 8192;
+        int before = ScreenLength;
+        var rows = _visible.ToArray();
+        int first = 0, start = 0;
+        while (first < rows.Length && start + rows[first].Fragment.Text.Length <= position)
+            start += rows[first++].Fragment.Text.Length;
+        int end = start, last = first, cost = 0;
+        while (last < rows.Length && (end < position + matchLength || cost < budget / 2))
+        {
+            var row = rows[last++].Fragment;
+            end += row.Text.Length;
+            cost += Cost(row);
+        }
+        while (first > 0 && cost < budget)
+        {
+            var row = rows[--first].Fragment;
+            start -= row.Text.Length;
+            cost += Cost(row);
+        }
+        while (last < rows.Length && cost < budget)
+        {
+            var row = rows[last++].Fragment;
+            end += row.Text.Length;
+            cost += Cost(row);
+        }
+        _layoutCost = cost;
+        ScreenOffset = start;
+        _hiddenAfter = Length - end;
+        return new(before, rows[first..last].Select(row => row.Fragment).ToArray());
+    }
+
     public LogChange ExpandScreen()
     {
         int before = ScreenLength;
-        ScreenOffset = 0;
+        ScreenOffset = _hiddenAfter = 0;
         LogFragment[] all = _visible.Select(row => row.Fragment).ToArray();
         _layoutCost = all.Sum(Cost);
         return new(before, all);
@@ -122,7 +195,7 @@ public sealed class TerminalViewModel
 
     public void Clear()
     {
-        ScreenOffset = _layoutCost = 0;
+        ScreenOffset = _hiddenAfter = _layoutCost = 0;
         _cursor = Log.Clear();
         Apply([], true);
     }

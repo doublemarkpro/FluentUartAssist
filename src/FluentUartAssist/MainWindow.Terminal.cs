@@ -14,6 +14,7 @@ public sealed partial class MainWindow
 {
     private TerminalStyle _style = new();
     private bool _rendering, _selectedText;
+    private int _documentRevision;
     private List<int> _hits = [];
     private int _hit = -1;
     private bool HoldingSelection => _selectedText;
@@ -27,12 +28,13 @@ public sealed partial class MainWindow
     }
 
     private int _inputLines = 1;
+    private bool _draftExpanded;
 
     private void FocusLogClicked(object sender, RoutedEventArgs args) => UpdateHeader();
 
     private void ResizeInput()
     {
-        bool expanded = ExpandDraft.IsChecked == true;
+        bool expanded = _draftExpanded;
         // Let TextBox measure actual wrapped lines, including mixed CJK and Latin fonts.
         double single = Math.Max(36, _style.Size * 1.5 + 14);
         Draft.MinHeight = single;
@@ -43,6 +45,7 @@ public sealed partial class MainWindow
 
     private void ExpandInput(object sender, RoutedEventArgs args)
     {
+        _draftExpanded = !_draftExpanded;
         ResizeInput();
         Draft.Focus(FocusState.Programmatic);
     }
@@ -63,32 +66,35 @@ public sealed partial class MainWindow
 
     private void ArrangeSendBar()
     {
-        // Auto columns can exceed the viewport before wrapping. Measure the input row instead.
-        double width = DraftRow.ActualWidth;
-        if (width <= 0) return;
-        bool compact = width < 826;
-        SendBasics.Spacing = compact ? 4 : 5;
-        SendOptions.Spacing = width < 685 ? 5 : 8;
-        DraftClear.MinWidth = SaveCommand.MinWidth = compact ? 28 : 34;
+        bool compact = DraftRow.ActualWidth < 640;
+        SendBasics.Spacing = compact ? 4 : 6;
         SendFormat.Width = compact ? 73 : 85;
         SendCharset.Width = compact ? 88 : 91;
         Ending.Width = compact ? 84 : 98;
-        CheckMode.Width = compact ? 95 : 158;
-        CrcChoice.Content = compact ? "CRC16" : "CRC-16 / MODBUS";
-        Repeat.Content = width < 685 ? "定时" : "定时发送";
-        RepeatInterval.Width = compact ? 80 : 100;
-        RepeatInterval.SpinButtonPlacementMode = compact ? NumberBoxSpinButtonPlacementMode.Hidden : NumberBoxSpinButtonPlacementMode.Compact;
-        Preview.MaxWidth = compact ? 108 : 210;
+        DraftClear.Width = SaveCommand.Width = ExpandDraft.Width = compact ? 28 : 32;
+        Preview.MaxWidth = compact ? 104 : 210;
+    }
 
-        double gap = width < 685 ? 8 : 14;
-        double needed = SendBasics.ActualWidth + SendOptions.ActualWidth + gap;
-        bool wrap = needed > width;
-        Grid.SetRow(SendOptions, wrap ? 1 : 0);
-        Grid.SetColumn(SendOptions, wrap ? 0 : 1);
-        Grid.SetColumnSpan(SendOptions, wrap ? 4 : 1);
-        SendOptions.HorizontalAlignment = HorizontalAlignment.Left;
-        SendOptions.Margin = wrap ? new Thickness(0, 4, 0, 0) : new Thickness(gap, 0, 0, 0);
-        ShortcutLabel.Visibility = width >= needed + 90 ? Visibility.Visible : Visibility.Collapsed;
+    private void RepeatIntervalChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_ready) ShowSendOptions();
+    }
+
+    private void ShowSendOptions()
+    {
+        var active = new List<string>(3);
+        if (_draftMode == 0 && Escapes.IsChecked == true) active.Add("转义");
+        if (CheckMode.SelectedIndex > 0)
+            active.Add(CheckMode.SelectedIndex == (int)Checksum.Modbus ? "CRC16" : ((ComboBoxItem)CheckMode.SelectedItem).Content.ToString()!);
+        if (Repeat.IsChecked == true)
+            active.Add(double.IsFinite(RepeatInterval.Value) ? $"{(int)RepeatInterval.Value}ms" : "缺少间隔");
+        string summary = string.Join(" · ", active);
+        if (OptionSummary.Text == summary) return;
+        OptionSummary.Text = summary;
+        OptionSummary.Visibility = active.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string hint = active.Count > 0 ? $"发送设置，已启用 {summary}" : "转义、校验和定时发送";
+        ToolTipService.SetToolTip(SendOptions, hint);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SendOptions, hint);
     }
 
     private void DirectionChanged(object sender, SelectionChangedEventArgs args) { if (_ready) Reformat(); }
@@ -103,9 +109,10 @@ public sealed partial class MainWindow
         RenderStatus();
     }
 
-    private void RenderLog(LogChange change, bool reset = false)
+    private void RenderLog(LogChange change, bool reset = false, bool updateSearch = true)
     {
         if (!reset && change.Removed == 0 && !change.Added.Any(f => f.Text.Length > 0)) return;
+        _documentRevision++;
         var doc = Records.Document;
         int start = doc.Selection.StartPosition, end = doc.Selection.EndPosition;
         bool preserve = !reset && end > start;
@@ -115,12 +122,7 @@ public sealed partial class MainWindow
         doc.BatchDisplayUpdates();
         try
         {
-            if (reset)
-            {
-                doc.SetText(TextSetOptions.None, "");
-                _selectedText = false;
-            }
-            else if (change.Removed > 0)
+            if (!reset && change.Removed > 0)
                 doc.GetRange(0, change.Removed).Text = "";
 
             int added = change.Added.Sum(part => part.Text.Length);
@@ -132,11 +134,13 @@ public sealed partial class MainWindow
                     return (uint)(color.R << 16 | color.G << 8 | color.B);
                 }
                 uint muted = Root.ActualTheme == ElementTheme.Dark ? 0xAEB1B9U : 0x656A75U;
-                string rtf = TerminalRtf.Build(change.Added, _style, Rgb(Records.Foreground), muted,
+                string rtf = TerminalRtf.Build(change.Added, _vm.Style, Rgb(Records.Foreground), muted,
                     Rgb(RxMark.Foreground), Rgb(TxMark.Foreground));
                 int offset = _vm.ScreenLength - added;
-                doc.GetRange(offset, offset).SetText(TextSetOptions.FormatRtf, rtf);
+                if (reset) doc.SetText(TextSetOptions.FormatRtf, rtf);
+                else doc.GetRange(offset, offset).SetText(TextSetOptions.FormatRtf, rtf);
             }
+            else if (reset) doc.SetText(TextSetOptions.None, "");
             if (reset) doc.Selection.SetRange(0, 0);
             else if (preserve)
             {
@@ -154,7 +158,7 @@ public sealed partial class MainWindow
             _selectedText = doc.Selection.Length != 0;
             _rendering = false;
         }
-        if (_ready && SearchBar.Visibility == Visibility.Visible) Search(keepPosition: !reset);
+        if (_ready && updateSearch && SearchBar.Visibility == Visibility.Visible) Search(keepPosition: !reset);
     }
 
     private static bool IsDown(VirtualKey key) =>
@@ -172,7 +176,7 @@ public sealed partial class MainWindow
         else if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.Home)
         {
             ReviewHistory();
-            ExpandLogHistory();
+            if (_vm.ScreenOffset > 0) ShowHistoryAt(0, PointOptions.Start);
             Records.Document.Selection.SetRange(0, 0);
             Records.Document.Selection.ScrollIntoView(PointOptions.Start);
         }
@@ -224,7 +228,6 @@ public sealed partial class MainWindow
     private void OpenSearch(object sender, RoutedEventArgs args)
     {
         string selected = Records.Document.Selection.Text;
-        ExpandLogHistory();
         SearchBar.Visibility = Visibility.Visible;
         if (!string.IsNullOrEmpty(selected) && selected.Length <= 100 && !selected.Contains('\r')) Query.Text = selected;
         Query.Focus(FocusState.Programmatic);
@@ -237,6 +240,7 @@ public sealed partial class MainWindow
         SearchBar.Visibility = Visibility.Collapsed;
         _hits.Clear();
         Records.Document.Selection.SetRange(_vm.ScreenLength, _vm.ScreenLength);
+        if (Following) ShowLatestWindow();
         Records.Focus(FocusState.Programmatic);
         ScrollToLatest();
     }
@@ -253,19 +257,19 @@ public sealed partial class MainWindow
         MoveMatch(IsDown(VirtualKey.Shift) ? -1 : 1);
     }
 
-    private void Search(bool keepPosition = false)
+    private void Search(bool keepPosition = false, int preferredHit = 0)
     {
         _hits = Query.Text.Length > 0 ? TerminalText.Matches(_vm.Text, Query.Text, CaseMatch.IsChecked == true) : [];
         if (keepPosition)
         {
-            _hit = _selectedText ? _hits.BinarySearch(Records.Document.Selection.StartPosition) : -1;
+            _hit = _selectedText ? _hits.BinarySearch(_vm.ScreenOffset + Records.Document.Selection.StartPosition) : -1;
             if (_hit < 0) _hit = -1;
             HitCount.Text = Query.Text.Length == 0 ? "" : _hits.Count == 0 ? "无匹配" :
                 _hit < 0 ? $"{_hits.Count} 处" : $"{_hit + 1} / {_hits.Count}";
             return;
         }
         _hit = -1;
-        if (_hits.Count > 0) MoveMatch(1);
+        if (_hits.Count > 0) MoveMatch(1 + Math.Clamp(preferredHit, 0, _hits.Count - 1));
         else
         {
             HitCount.Text = Query.Text.Length > 0 ? "无匹配" : "";
@@ -278,6 +282,9 @@ public sealed partial class MainWindow
         if (_hits.Count == 0) return;
         _hit = (_hit + step + _hits.Count) % _hits.Count;
         int start = _hits[_hit];
+        if (start < _vm.ScreenOffset || start + Query.Text.Length > _vm.ScreenOffset + _vm.ScreenLength)
+            RenderLog(_vm.WindowAround(start, Query.Text.Length), true, updateSearch: false);
+        start -= _vm.ScreenOffset;
         var selection = Records.Document.Selection;
         selection.SetRange(start, start + Query.Text.Length);
         selection.ScrollIntoView(PointOptions.Start);

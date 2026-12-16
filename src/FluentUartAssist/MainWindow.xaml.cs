@@ -4,6 +4,7 @@ using System.Reflection;
 using FluentUartAssist.Core;
 using Microsoft.UI;
 using Microsoft.UI.Input;
+using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -155,6 +156,7 @@ public sealed partial class MainWindow : Window
         EndReorder(false);
         _vm.Log.DataAvailable -= QueueLogRefresh;
         _logTimer?.Stop();
+        _layoutTimer?.Stop();
         _tcp?.Dispose();
         _updateTask?.Cancel();
         _job?.Cancel();
@@ -453,16 +455,37 @@ public sealed partial class MainWindow : Window
         else ValidateDraft();
     }
 
+    private void SyncLayoutButtons()
+    {
+        CompactLayout.IsChecked = _style.Layout == LogLayout.Compact;
+        GroupedLayout.IsChecked = _style.Layout == LogLayout.Grouped;
+    }
+
     private void Reformat()
     {
         bool hex = ViewFormat.SelectedItem == ViewHex;
         ReceiveCharset.IsEnabled = !hex;
         Direction? filter = LogDirection.SelectedIndex switch { 1 => Direction.RX, 2 => Direction.TX, _ => null };
         Timestamp.IsEnabled = CompactLayout.IsEnabled = GroupedLayout.IsEnabled = _style.Labels;
-        CompactLayout.IsChecked = _style.Layout == LogLayout.Compact;
-        GroupedLayout.IsChecked = _style.Layout == LogLayout.Grouped;
+        SyncLayoutButtons();
+        bool switching = _vm.Style.Layout != _style.Layout;
+        bool hasHit = switching && SearchBar.Visibility == Visibility.Visible && _hit >= 0 && _hit < _hits.Count;
+        bool keepPlace = switching && _vm.ScreenLength > 0 && TerminalLayout.Visibility == Visibility.Visible &&
+            (_reviewing || !Following) && (_vm.HasNewerRows || _logScroll is { } scroll && scroll.ScrollableHeight - scroll.VerticalOffset > 2);
+        // The RichEdit client is the scrollable content, not the ScrollViewer viewport.
+        var anchor = hasHit ? _vm.AnchorAt(_hits[_hit]) : keepPlace ? _vm.AnchorAt(_vm.ScreenOffset + Records.Document.GetRangeFromPoint(
+            new(2, (_logScroll?.VerticalOffset ?? 0) + 2), PointOptions.ClientCoordinates).StartPosition) : default;
         var reformatted = _vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true, RxEncoding, _style, filter);
-        RenderLog(_vm.Project(reformatted, Following && SearchBar.Visibility != Visibility.Visible, reset: true), true);
+        if (switching && _vm.Length > 0)
+        {
+            int position = keepPlace || hasHit ? _vm.PositionOf(anchor) : _vm.Length;
+            RenderLog(_vm.WindowAround(position, hasHit ? Query.Text.Length : 0), true, updateSearch: false);
+            if (SearchBar.Visibility == Visibility.Visible) Search(preferredHit: _hit);
+            if (!HoldingSelection && keepPlace && Following) ReviewHistory();
+            if (!HoldingSelection && !Following)
+                RestoreLogPosition(position, keepPlace ? PointOptions.Start : PointOptions.None);
+        }
+        else RenderLog(_vm.Project(reformatted, Following && SearchBar.Visibility != Visibility.Visible, reset: true), true);
         ScrollToLatest();
         if (_ready) RenderStatus();
     }
@@ -470,7 +493,7 @@ public sealed partial class MainWindow : Window
     private void TogglePause(object sender, RoutedEventArgs args)
     {
         _vm.Paused = !_vm.Paused;
-        if (_vm.Paused && !HoldingSelection) ExpandLogHistory();
+        if (Following) ShowLatestWindow();
         AutomationProperties.SetName(Pause, _vm.Paused ? "继续显示" : "暂停显示");
         ToolTipService.SetToolTip(Pause, _vm.Paused ? "继续显示" : "暂停显示，继续接收和计数");
         PauseGlyph.Glyph = _vm.Paused ? "\uE768" : "\uE769";

@@ -14,10 +14,10 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private DispatcherQueue _logQueue = null!;
-    private DispatcherQueueTimer? _logTimer;
+    private DispatcherQueueTimer? _logTimer, _layoutTimer;
     private long _lastFlush, _unseen;
     private int _queued;
-    private bool _reviewing, _towardEnd;
+    private bool _reviewing, _towardEnd, _towardStart;
     private int _draftAnchor = -1;
     private double _draftPressX;
     private bool Following => Follow.IsChecked == true && !_reviewing && !HoldingSelection && !_vm.Paused;
@@ -35,13 +35,26 @@ public sealed partial class MainWindow
         _logTimer = _logQueue.CreateTimer();
         _logTimer.IsRepeating = false;
         _logTimer.Tick += (_, _) => DrainLog();
+        _layoutTimer = _logQueue.CreateTimer();
+        _layoutTimer.IsRepeating = false;
+        _layoutTimer.Interval = TimeSpan.FromMilliseconds(110);
+        _layoutTimer.Tick += (_, _) =>
+        {
+            if (_closed || _exiting || _vm.Style.Layout == _style.Layout) return;
+            Reformat();
+            SavePreferences();
+        };
         _vm.Log.DataAvailable += QueueLogRefresh;
         _logScroll = FindScroll(Records);
         Records.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
             int delta = e.GetCurrentPoint(Records).Properties.MouseWheelDelta;
             _towardEnd = delta < 0;
-            if (delta > 0 && _logScroll is { ScrollableHeight: > 0 }) ReviewHistory();
+            _towardStart = delta > 0;
+            if (_vm.HasNewerRows || delta > 0 && (_vm.ScreenOffset > 0 || _logScroll is { ScrollableHeight: > 0 })) ReviewHistory();
+            if (_reviewing && _logScroll is { } view && (delta > 0 && view.VerticalOffset <= 1 ||
+                delta < 0 && view.ScrollableHeight - view.VerticalOffset <= 2))
+                _logQueue.TryEnqueue(CheckHistoryEdge);
         }), true);
         Records.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => _scrolling = true), true);
         Records.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(EndLogDrag), true);
@@ -53,19 +66,13 @@ public sealed partial class MainWindow
             {
                 if (!_scrolling) return;
                 _towardEnd = e.NextView.VerticalOffset > scroll.VerticalOffset;
-                if (e.NextView.VerticalOffset < scroll.VerticalOffset - 2) ReviewHistory();
+                _towardStart = e.NextView.VerticalOffset < scroll.VerticalOffset - 2;
+                if (_towardStart || _vm.HasNewerRows) ReviewHistory();
             };
             scroll.ViewChanged += (_, e) =>
             {
-                if (e.IsIntermediate) return;
-                if (_reviewing && scroll.VerticalOffset <= 1 && !_scrolling) LoadPreviousRows();
-                if (!_towardEnd) return;
-                _towardEnd = false;
-                if (scroll.ScrollableHeight - scroll.VerticalOffset <= 2 && _reviewing)
-                {
-                    _reviewing = false;
-                    UpdateFollowState();
-                }
+                if (e.IsIntermediate || _rendering || _scrolling) return;
+                CheckHistoryEdge();
             };
             if (scroll.Content is FrameworkElement content)
                 content.SizeChanged += (_, _) => ScrollToLatest();
@@ -106,7 +113,10 @@ public sealed partial class MainWindow
         if (_vm.Refresh() is not { } change) return;
         _lastFlush = Environment.TickCount64;
         if (!Following) _unseen += change.Added.Count(f => f.Text.Length != 0);
-        RenderLog(_vm.Project(change, Following && SearchBar.Visibility != Visibility.Visible));
+        var projected = _vm.Project(change, Following && SearchBar.Visibility != Visibility.Visible);
+        RenderLog(projected);
+        if (projected.Removed == 0 && projected.Added.Length == 0 && SearchBar.Visibility == Visibility.Visible)
+            Search(keepPosition: true);
         ScrollToLatest();
         RenderStatus();
     }
@@ -114,22 +124,69 @@ public sealed partial class MainWindow
     private void EndLogDrag(object sender, PointerRoutedEventArgs args)
     {
         _scrolling = false;
-        if (_reviewing && _logScroll is { VerticalOffset: <= 1 }) LoadPreviousRows();
+        CheckHistoryEdge();
         QueueLogRefresh();
         ScrollToLatest();
     }
 
     private void ExpandLogHistory()
     {
-        if (_vm.ScreenOffset > 0) RenderLog(_vm.ExpandScreen(), true);
+        if (_vm.ScreenOffset > 0 || _vm.HasNewerRows) RenderLog(_vm.ExpandScreen(), true, updateSearch: false);
     }
 
-    private void LoadPreviousRows()
+    private void CheckHistoryEdge()
     {
-        if (_vm.ScreenOffset == 0 || HoldingSelection) return;
-        int offset = _vm.ScreenOffset;
-        ExpandLogHistory();
-        Records.Document.GetRange(offset, offset).ScrollIntoView(PointOptions.Start);
+        bool earlier = _towardStart, later = _towardEnd;
+        _towardStart = _towardEnd = false;
+        if (_closed || _exiting || _logScroll is not { } scroll || HoldingSelection || !_reviewing) return;
+        if (later)
+        {
+            if (scroll.ScrollableHeight - scroll.VerticalOffset > 2) return;
+            if (_vm.HasNewerRows)
+            {
+                int end = _vm.ScreenOffset + _vm.ScreenLength;
+                ShowHistoryAt(end, PointOptions.None);
+                return;
+            }
+            _reviewing = false;
+            UpdateFollowState();
+        }
+        else if (earlier && scroll.VerticalOffset <= 1 && _vm.ScreenOffset > 0)
+            ShowHistoryAt(_vm.ScreenOffset - 1, PointOptions.Start);
+    }
+
+    private void ShowHistoryAt(int position, PointOptions alignment)
+    {
+        RenderLog(_vm.WindowAround(position), true, updateSearch: false);
+        RestoreLogPosition(position, alignment);
+    }
+
+    private void RestoreLogPosition(int position, PointOptions alignment)
+    {
+        // RichEdit publishes the new extent after SetText, so do not scroll the old document.
+        int revision = _documentRevision;
+        _logQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (_closed || _exiting || _scrolling || HoldingSelection || revision != _documentRevision ||
+                TerminalLayout.Visibility != Visibility.Visible) return;
+            int local = Math.Clamp(position - _vm.ScreenOffset, 0, _vm.ScreenLength);
+            var range = Records.Document.GetRange(local, local);
+            if (_logScroll is not { } scroll) { range.ScrollIntoView(alignment); return; }
+            if (local == _vm.ScreenLength)
+            {
+                scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
+                return;
+            }
+            range.GetPoint(HorizontalCharacterAlignment.Left, VerticalCharacterAlignment.Top,
+                PointOptions.ClientCoordinates | PointOptions.AllowOffClient, out var point);
+            double top = point.Y - (alignment == PointOptions.Start ? 0 : scroll.ViewportHeight - 24);
+            scroll.ChangeView(null, Math.Clamp(top, 0, scroll.ScrollableHeight), null, true);
+        });
+    }
+
+    private void ShowLatestWindow()
+    {
+        if (_vm.HasNewerRows) RenderLog(_vm.WindowAround(_vm.Length), true, updateSearch: false);
     }
 
     private void ReviewHistory()
@@ -182,10 +239,12 @@ public sealed partial class MainWindow
 
     private void ResumeFollowing()
     {
-        _scrolling = _reviewing = _towardEnd = false;
+        _scrolling = _reviewing = _towardStart = _towardEnd = false;
         Follow.IsChecked = true;
         if (HoldingSelection) Records.Document.Selection.SetRange(_vm.ScreenLength, _vm.ScreenLength);
         _selectedText = false;
+        ShowLatestWindow();
+        if (_vm.Paused) RestoreLogPosition(_vm.Length, PointOptions.None);
         FlushTerminal();
         ScrollToLatest();
         RenderStatus();
@@ -205,9 +264,11 @@ public sealed partial class MainWindow
             ((ToggleButton)sender).IsChecked = true;
             return;
         }
+        // Show the choice immediately. An A → B → A burst need not touch RichEdit or disk.
         _style = _style with { Layout = layout };
-        Reformat();
-        SavePreferences();
+        SyncLayoutButtons();
+        _layoutTimer!.Stop();
+        if (layout != _vm.Style.Layout) _layoutTimer.Start();
     }
 
     private void DraftPressed(object sender, PointerRoutedEventArgs args)
