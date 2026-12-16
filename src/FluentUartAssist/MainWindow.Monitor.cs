@@ -102,11 +102,14 @@ public sealed partial class MainWindow
         TraceValue.Text = TraceRange.Text = "";
         if (TraceField.SelectedItem is not string field) { TraceRange.Text = "请先添加数值字段。"; return; }
         var g = SelectedGroup;
-        var values = g.Monitor.Trend(field);
+        DrawSeries(g.Monitor.Trend(field), g.Group.Fields.First(f => f.Name == field).Unit, TraceCanvas, TraceRange, TraceValue);
+    }
+
+    private void DrawSeries(TrendPoint[] values, string unit, Canvas TraceCanvas, TextBlock TraceRange, TextBlock TraceValue)
+    {
         if (values.Length == 0) { TraceRange.Text = "等待读取数据…"; return; }
         var latest = values[^1];
-        var spec = g.Group.Fields.First(f => f.Name == field);
-        TraceValue.Text = $"{latest.Value:G8} {spec.Unit}    ·    {values.Length} 个采样点";
+        TraceValue.Text = $"{latest.Value:G8} {unit}    ·    {values.Length} 个采样点";
         double lo = values.Min(p => p.Value), hi = values.Max(p => p.Value);
         TraceRange.Text = $"{values[0].Time:HH:mm:ss} – {latest.Time:HH:mm:ss}   ·   最小 {lo:G6}   ·   最大 {hi:G6}   ·   最近 600 点";
         double w = TraceCanvas.ActualWidth, h = TraceCanvas.ActualHeight;

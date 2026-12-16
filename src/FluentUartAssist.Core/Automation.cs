@@ -99,6 +99,20 @@ public sealed class LogConsumer : IAsyncDisposable
         }
     }
 
+    public static LogConsumer ParseFrames(TrafficLog source, FrameSpec spec, Action<WireFrame> emit)
+    {
+        spec.Validate();
+        WireParser? parser = null;
+        int session = -1;
+        return new(source, true, true, (reader, token) => reader.Consume(token, entry =>
+        {
+            if (parser == null || entry.Session != session) parser = new(spec);
+            session = entry.Session;
+            parser.Feed(entry.Bytes, entry.Time, emit);
+            return Task.CompletedTask;
+        }));
+    }
+
     public static LogConsumer Record(TrafficLog source, Stream output, bool binary)
     {
         return new(source, binary, true, async (reader, token) =>

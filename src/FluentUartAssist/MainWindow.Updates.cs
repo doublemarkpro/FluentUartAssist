@@ -50,6 +50,8 @@ public sealed partial class MainWindow
         NavSettings.IsChecked = false;
         BusLayout.Visibility = Visibility.Collapsed;
         NavBus.IsChecked = false;
+        NavWire.IsChecked = false;
+        WireLayout.Visibility = Visibility.Collapsed;
     }
 
     private void ShowLastCheck() => LastCheck.Text = _checks.LastSuccess is { } ok

@@ -138,13 +138,13 @@ public sealed class PollCsv : IAsyncDisposable
     private readonly Channel<string> _lines = Channel.CreateBounded<string>(256);
     private readonly Task _write;
 
-    public PollCsv(string path)
+    public PollCsv(string path, bool protocol = false)
     {
         var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 16384, true);
         _write = Task.Run(async () =>
         {
             await using var file = new StreamWriter(stream, new UTF8Encoding(true));
-            await file.WriteLineAsync("时间,数据源,读取组,站号,功能码,起始地址,字段,字节偏移,类型,字节序,原始HEX,数值,单位,状态");
+            await file.WriteLineAsync(protocol ? "时间,帧HEX,状态,字段,原始HEX,数值,单位,字段状态" : "时间,数据源,读取组,站号,功能码,起始地址,字段,字节偏移,类型,字节序,原始HEX,数值,单位,状态");
             await foreach (string batch in _lines.Reader.ReadAllAsync())
             {
                 await file.WriteAsync(batch);
@@ -159,6 +159,20 @@ public sealed class PollCsv : IAsyncDisposable
         if (clean.TrimStart().FirstOrDefault() is '=' or '@' or '-' or '+' &&
             !double.TryParse(clean, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) clean = "'" + clean;
         return "\"" + clean + "\"";
+    }
+
+    public void Append(WireFrame frame)
+    {
+        if (_write.IsCompleted) { _write.GetAwaiter().GetResult(); throw new IOException("CSV 记录已停止。"); }
+        var rows = new StringBuilder();
+        string head = $"{frame.Time:yyyy-MM-dd HH:mm:ss.fff},{Packet.FormatHex(frame.Bytes)},{frame.Status},";
+        if (frame.Values.Length == 0) rows.AppendLine(head + ",,,,");
+        foreach (var v in frame.Values)
+        {
+            rows.AppendLine($"{head}{Cell(v.Name)},{v.Raw},{Cell(v.Text)},{Cell(v.Unit)},{Cell(v.Status)}");
+            head = $"{frame.Time:yyyy-MM-dd HH:mm:ss.fff},,{frame.Status},";
+        }
+        if (!_lines.Writer.TryWrite(rows.ToString())) throw new IOException("CSV 写入速度不足，已停止记录。");
     }
 
     public void Append(DateTime time, PollGroup group, byte[]? bytes, string? failure = null, string source = "")

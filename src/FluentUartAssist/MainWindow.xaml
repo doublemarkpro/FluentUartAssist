@@ -122,6 +122,9 @@
                 </ToggleButton>
                 <Ellipse x:Name="BusDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
             </Grid>
+            <ToggleButton x:Name="NavWire" Width="40" Height="40" Padding="0" Click="OpenWire" AutomationProperties.Name="协议解析" ToolTipService.ToolTip="协议解析">
+                <PathIcon Width="22" Height="18" Data="M6,2 L0,8 V10 L6,16 L7.5,14.5 L2,9 L7.5,3.5 Z M16,2 L22,8 V10 L16,16 L14.5,14.5 L20,9 L14.5,3.5 Z M12,0 H14 L10,18 H8 Z"/>
+            </ToggleButton>
             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
             <StackPanel x:Name="ToolRail" Spacing="6"/>
         </StackPanel>
@@ -555,6 +558,49 @@
                     <Button x:Name="PlanStart" Grid.Row="5" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" Click="RunPlan" Content="开始批量发送"/>
                 </Grid>
             </Grid>
+            </Grid>
+            <Grid x:Name="WireLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,3*,2*" RowSpacing="10">
+                <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,Auto" RowSpacing="8">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <Button x:Name="WireRule" Content="帧规则…" Click="EditWireRule"/>
+                        <TextBlock Grid.Column="1" x:Name="WireSummary" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <CheckBox Grid.Column="2" x:Name="WireRecord" Content="记录 CSV" MinWidth="0"/>
+                        <Button Grid.Column="3" x:Name="WireToggle" Content="监听串口 RX" Style="{StaticResource AccentButtonStyle}" Click="ToggleWire"/>
+                        <Button Grid.Column="4" Content="清空" Click="ClearWire"/>
+                    </Grid>
+                    <Grid x:Name="WireManual" Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="WireInput" FontFamily="Consolas" PlaceholderText="输入 HEX，可分段或多帧连续输入" MaxLength="196608"/>
+                        <Button Grid.Column="1" Content="解析 HEX" Click="TestWire"/>
+                        <Button Grid.Column="2" Content="载入示例…" Click="DemoWire"/>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="1" ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                    <Grid Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock x:Name="WireTotals" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <CheckBox Grid.Column="1" x:Name="WireHold" Content="冻结" MinWidth="0"/>
+                        </Grid>
+                        <ListView x:Name="WireRows" Grid.Row="1" AutomationProperties.Name="最近 100 帧" SelectionChanged="SelectWireRow"/>
+                        <TextBox Grid.Row="2" x:Name="WireBytes" FontFamily="Consolas" IsReadOnly="True" PlaceholderText="解转义后的帧"/>
+                    </Grid>
+                    <Grid Grid.Column="1" Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*" RowSpacing="6">
+                        <StackPanel x:Name="WireTools" Orientation="Horizontal" Spacing="5">
+                            <Button Content="新建" Click="AddWireField"/>
+                            <Button Content="编辑" Click="EditWireField"/>
+                            <Button Content="删除" Click="DeleteWireField"/>
+                            <Button Content="复用…" Click="ImportWireFields" ToolTipService.ToolTip="复用主站读取组的字段"/>
+                        </StackPanel>
+                        <ListView Grid.Row="1" x:Name="WireValues" AutomationProperties.Name="解析字段与结果" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="2" Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                    <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
+                        <ComboBox x:Name="WireField" HorizontalAlignment="Stretch" AutomationProperties.Name="趋势字段"/>
+                        <TextBlock x:Name="WireValue" Grid.Column="1" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                    <Canvas Grid.Row="1" x:Name="WireCanvas"/>
+                    <TextBlock Grid.Row="2" x:Name="WireRange" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                </Grid>
             </Grid>
             <Grid x:Name="BusLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="6">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">

@@ -393,6 +393,7 @@ public sealed partial class MainWindow : Window
         if (!_busy && _session is { Completion.IsCompleted: true }) { await DisconnectAsync(); return; }
         if (!_busy) CheckAutomation();
         SlaveTick();
+        WireTick();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         FlushTerminal();
         CheckLogPosition();
