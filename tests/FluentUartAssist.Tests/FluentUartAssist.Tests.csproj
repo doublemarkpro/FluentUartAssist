@@ -5,10 +5,12 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="MQTTnet.Server" Version="5.2.0.1603" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="../../src/FluentUartAssist.Core/FluentUartAssist.Core.csproj" />
+    <None Include="../../docs/设备点表示例.csv" Link="设备点表示例.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/回环示例.csv" Link="回环示例.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

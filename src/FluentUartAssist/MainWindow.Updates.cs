@@ -50,6 +50,8 @@ public sealed partial class MainWindow
         NavSettings.IsChecked = false;
         BusLayout.Visibility = Visibility.Collapsed;
         NavBus.IsChecked = false;
+        NavNetwork.IsChecked = false;
+        NetLayout.Visibility = Visibility.Collapsed;
         NavWire.IsChecked = false;
         WireLayout.Visibility = Visibility.Collapsed;
     }

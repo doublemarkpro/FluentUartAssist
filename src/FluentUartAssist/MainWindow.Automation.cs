@@ -19,7 +19,7 @@ public sealed partial class MainWindow
     private void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
     {
         if (_exiting) { e.Cancel = true; return; }
-        if (_wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
+        if (_netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;
         _exiting = true;
         Root.IsHitTestVisible = false;
@@ -36,6 +36,8 @@ public sealed partial class MainWindow
     {
         if (!_exiting || _busy || _draining || _closed) return;
         _draining = true;
+        _netCancel?.Cancel();
+        await _netLifetime;
         await StopWire();
         await StopBus();
         await StopSlave();

@@ -151,10 +151,17 @@ public sealed partial class MainWindow
         if (!demo && (cmd.Mode == ModbusMode.Tcp ? tcp == null : !CanSend || _answer != null || serial == null || serial.Options.IsLocal))
         { Notify("请先连接设备并停止其他发送任务。"); return; }
         string target = demo ? "模拟设备（仅内存）" : BusMode == ModbusMode.Tcp ? $"{TcpHost.Text}:{TcpPort.Text}" : serial!.Options.PortName;
+        string details = $"零基地址 {cmd.Address}\n写入值  {cmd.Argument}";
+        if (cmd.Function == 23)
+        {
+            var parts = cmd.Argument.Split([' ', ',', '，', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            details = $"写入地址 {parts[1]}（零基）   ·   {parts.Length - 2} 个寄存器\n写入值  {string.Join(" ", parts.Skip(2))}\n回读地址 {cmd.Address}（零基）   ·   数量 {parts[0]}";
+        }
+        if (cmd.Function == 22) details = $"零基地址 {cmd.Address}\nAND / OR 掩码  {cmd.Argument}";
         var confirm = Dialog("确认写入", new ScrollViewer { Content = new TextBlock
         {
             Width = 410, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
-            Text = $"{target}   ·   {label}\n站号 {cmd.Unit}   ·   零基地址 {cmd.Address}   ·   FC {cmd.Function:X2}\n写入值  {cmd.Argument}\n\n{cmd.Mode} 报文{(cmd.Mode == ModbusMode.Tcp ? "（事务号示例）" : "")}\n{Packet.FormatHex(cmd.Build())}\n\n请核对设备和数值。此操作仅发送一次。"
+            Text = $"{target}   ·   {label}\n站号 {cmd.Unit}   ·   FC {cmd.Function:X2}\n{details}\n\n{cmd.Mode} 报文{(cmd.Mode == ModbusMode.Tcp ? "（事务号示例）" : "")}\n{Packet.FormatHex(cmd.Build())}\n\n请核对设备和数值。此操作仅发送一次。"
         } }, "确认写入");
         confirm.DefaultButton = ContentDialogButton.Close;
         if (await confirm.ShowAsync() != ContentDialogResult.Primary || _closed) return;

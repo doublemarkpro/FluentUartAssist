@@ -33,18 +33,20 @@ public sealed partial class MainWindow
         var skip = InputBox("校验起点", spec.Skip);
         var order = OptionsBox("校验顺序", ["低字节先", "高字节先"], spec.HighFirst ? 1 : 0);
         var esc = new CheckBox { Content = "帧头后解转义（7D 后一个字节 XOR 20）", IsChecked = spec.Escaped };
+        var reset = new CheckBox { Content = "同时移除已有字段，重新定义数据布局" };
         await ConfigureWire("帧规则", new StackPanel { Width = 428, Spacing = 12, Children =
         {
             FormLine(header, fixedSize), FormLine(offset, size, adjust),
             new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "偏移从 0 开始。变长帧总长 = 长度字段值 + 修正值。总长按解转义后计算，含帧头和校验，最多 4096 字节。" },
-            check, FormLine(skip, order), esc
+            check, FormLine(skip, order), esc, reset
         } }, () => spec with
         {
             Header = CheckAlgorithm.Input(header.Text, true), FixedLength = PollGroup.Parse(fixedSize.Text, "固定总长"),
             LengthOffset = PollGroup.Parse(offset.Text, "长度偏移"), LengthSize = size.SelectedIndex == 0 ? 1 : 2,
             LittleEndian = size.SelectedIndex == 2, Adjustment = int.Parse(adjust.Text, CultureInfo.InvariantCulture),
             Check = check.SelectedIndex == 0 ? "" : checks[check.SelectedIndex], Skip = PollGroup.Parse(skip.Text, "校验起点"),
-            HighFirst = order.SelectedIndex == 1, Escaped = esc.IsChecked == true
+            HighFirst = order.SelectedIndex == 1, Escaped = esc.IsChecked == true,
+            Fields = reset.IsChecked == true ? [] : spec.Fields
         });
     }
 

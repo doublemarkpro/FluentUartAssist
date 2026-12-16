@@ -1,0 +1,223 @@
+using System.Net;
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow
+{
+    private NetworkSession? _network;
+    private CancellationTokenSource? _netCancel;
+    private Task _netLifetime = Task.CompletedTask;
+    private readonly Queue<NetworkEvent> _networkLog = [];
+    private int _netBytes;
+    private long _netAt;
+    private bool _netDirty, _netStream;
+    private byte[]? _netLatest;
+    private NetworkMode NetKind => (NetworkMode)NetMode.SelectedIndex;
+
+    private void OpenNetwork(object sender, RoutedEventArgs args)
+    {
+        HideWorkspaces();
+        NavNetwork.IsChecked = true;
+        NetLayout.Visibility = Visibility.Visible;
+        Heading.Text = "网络调试";
+        SyncRail();
+        if (NetMode.ItemsSource == null)
+        {
+            NetMode.ItemsSource = new[] { "TCP 客户端", "TCP 服务端", "UDP", "MQTT" };
+            NetFormat.ItemsSource = new[] { "UTF-8", "GBK", "HEX" };
+            NetEnding.ItemsSource = new[] { "无附加", "CRLF", "LF", "CR" };
+            NetEnding.SelectedIndex = NetFormat.SelectedIndex = NetMode.SelectedIndex = 0;
+            NetMode.SelectionChanged += (_, _) =>
+            {
+                if (NetKind == NetworkMode.Mqtt && NetPort.Text == "8080") NetPort.Text = NetTls.IsChecked == true ? "8883" : "1883";
+                if (NetKind != NetworkMode.Mqtt && NetPort.Text is "1883" or "8883") NetPort.Text = "8080";
+                UpdateNetworkOptions();
+            };
+            NetTls.Checked += (_, _) => { if (NetPort.Text == "1883") NetPort.Text = "8883"; };
+            NetTls.Unchecked += (_, _) => { if (NetPort.Text == "8883") NetPort.Text = "1883"; };
+            NetFormat.SelectionChanged += (_, _) => _netDirty = true;
+            NetFreeze.Unchecked += (_, _) => _netDirty = true;
+            NetLog.SelectionChanged += (_, _) => { if (NetLog.SelectionLength > 0) NetFreeze.IsChecked = true; };
+            UpdateNetworkOptions();
+        }
+        _netDirty = true;
+    }
+
+    private void UpdateNetworkOptions()
+    {
+        bool idle = _netCancel == null;
+        NetMode.IsEnabled = NetHost.IsEnabled = NetPort.IsEnabled = NetBind.IsEnabled = NetBindPort.IsEnabled = idle;
+        NetUser.IsEnabled = NetPassword.IsEnabled = NetTls.IsEnabled = NetSub.IsEnabled = NetClientId.IsEnabled = idle;
+        NetRemote.Visibility = NetKind == NetworkMode.Server ? Visibility.Collapsed : Visibility.Visible;
+        NetLocal.Visibility = NetKind is NetworkMode.Server or NetworkMode.Udp ? Visibility.Visible : Visibility.Collapsed;
+        NetPeer.Visibility = NetKind == NetworkMode.Server ? Visibility.Visible : Visibility.Collapsed;
+        NetBroker.Visibility = NetPublication.Visibility = NetKind == NetworkMode.Mqtt ? Visibility.Visible : Visibility.Collapsed;
+        NetHint.Text = NetKind switch
+        {
+            NetworkMode.Mqtt => "MQTT 3.1.1   ·   QoS 0   ·   更换订阅主题需重新连接",
+            NetworkMode.Server => "最多 32 个客户端   ·   端口 0 自动分配",
+            NetworkMode.Udp => "本机端口填 0 自动分配   ·   每次发送一个数据报",
+            _ => "TCP 按接收块显示   ·   选中文字可冻结显示"
+        };
+        NetworkDot.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+        NetToggle.Content = !idle ? "断开" : NetKind is NetworkMode.Server or NetworkMode.Udp ? "开始监听" : "连接";
+        NetSend.IsEnabled = !idle && _network?.Ready.IsCompletedSuccessfully == true;
+    }
+
+    private async void ToggleNetwork(object sender, RoutedEventArgs args)
+    {
+        if (_netCancel != null) { _netCancel.Cancel(); return; }
+        NetToggle.IsEnabled = false;
+        try
+        {
+            var mode = NetKind;
+            static int Port(string text, string label, int min) => int.TryParse(text, out int port) && port >= min && port <= 65535
+                ? port : throw new ArgumentException($"{label}应为 {min} 到 65535。");
+            int remote = mode == NetworkMode.Server ? 0 : Port(NetPort.Text, "目标端口", 1);
+            int local = mode is NetworkMode.Server or NetworkMode.Udp ? Port(NetBindPort.Text, "本机端口", 0) : 0;
+            if (mode is NetworkMode.Server or NetworkMode.Udp)
+            {
+                if (!IPAddress.TryParse(NetBind.Text.Trim(), out var bind)) throw new ArgumentException("请填写有效的本机 IP。");
+                if (!IPAddress.IsLoopback(bind) &&
+                    await Dialog("允许其他设备访问？", $"将在 {bind} 的端口 {local} 接收外部数据，请确认网络和监听地址。", "开始监听").ShowAsync() != ContentDialogResult.Primary) return;
+            }
+            if (mode == NetworkMode.Mqtt && NetTls.IsChecked != true && NetPassword.Password.Length > 0 &&
+                await Dialog("未启用 TLS", "用户名与密码将以明文传输。请确认仅在可信网络调试。", "继续连接").ShowAsync() != ContentDialogResult.Primary) return;
+            if (_closed || _exiting) return;
+            var options = new NetworkOptions(mode, NetHost.Text.Trim(), remote, NetBind.Text.Trim(), local, NetSub.Text.Trim(),
+                NetUser.Text, mode == NetworkMode.Mqtt ? NetPassword.Password : "", NetTls.IsChecked == true, NetClientId.Text.Trim());
+            if (mode == NetworkMode.Mqtt) NetPassword.Password = "";
+            _netLifetime = RunNetwork(options);
+        }
+        catch (Exception ex) { if (!_closed) Notify(ex.Message); }
+        finally { if (!_closed) NetToggle.IsEnabled = true; }
+    }
+
+    private async Task RunNetwork(NetworkOptions options)
+    {
+        using var cancel = new CancellationTokenSource();
+        _netCancel = cancel;
+        var session = _network = new NetworkSession(options, cancel.Token);
+        ClearNetwork(this, new());
+        NetPeer.ItemsSource = null;
+        _netStream = options.Mode is NetworkMode.Client or NetworkMode.Server;
+        NetStatus.Text = "正在建立连接…";
+        UpdateNetworkOptions();
+        try
+        {
+            await session.Ready;
+            NetStatus.Text = options.Mode switch
+            {
+                NetworkMode.Server => $"正在监听    {session.Local}",
+                NetworkMode.Udp => $"本机    {session.Local}",
+                NetworkMode.Mqtt => options.Tls ? "MQTT 3.1.1   ·   TLS   ·   QoS 0" : "MQTT 3.1.1   ·   QoS 0",
+                _ => $"已连接    {session.Local}"
+            };
+            UpdateNetworkOptions();
+            await session.Completion;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        catch (Exception ex) { if (!_exiting) Notify("网络连接失败。" + ex.Message); }
+        finally
+        {
+            await session.Completion;
+            DrainNetwork(session);
+            _network = null;
+            _netCancel = null;
+            NetStatus.Text = "已断开";
+            NetPeer.ItemsSource = null;
+            UpdateNetworkOptions();
+        }
+    }
+
+    private async void SendNetwork(object sender, RoutedEventArgs args)
+    {
+        if (_network is not { } network) return;
+        NetSend.IsEnabled = false;
+        try
+        {
+            var packet = Packet.Create(NetInput.Text, NetFormat.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text,
+                (LineEnding)NetEnding.SelectedIndex, NetFormat.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8);
+            if (packet.Error != null) throw new ArgumentException(packet.Error);
+            if (NetKind == NetworkMode.Server && NetPeer.SelectedIndex < 0) throw new ArgumentException("请选择在线客户端或全部客户端。");
+            string target = NetKind == NetworkMode.Mqtt ? NetPub.Text.Trim() : NetPeer.SelectedIndex > 0 ? (string)NetPeer.SelectedItem : "";
+            await network.SendAsync(packet.Bytes, target);
+        }
+        catch (Exception ex) { if (!_closed && !_exiting && _network == network) Notify("网络发送失败。" + ex.Message); }
+        finally { if (!_closed && _network == network) NetSend.IsEnabled = true; }
+    }
+
+    private void DrainNetwork(NetworkSession session)
+    {
+        var events = session.Drain();
+        foreach (var e in events)
+        {
+            _networkLog.Enqueue(e);
+            _netBytes += e.Bytes.Length + e.Endpoint.Length;
+            while (_networkLog.Count > 500 || _networkLog.Count > 1 && _netBytes > 256 * 1024)
+            {
+                var old = _networkLog.Dequeue();
+                _netBytes -= old.Bytes.Length + old.Endpoint.Length;
+            }
+        }
+        if (events.Length > 0) _netDirty = true;
+        NetCounts.Text = $"RX {session.Received:N0} B    TX {session.Sent:N0} B    ·    最近 {_networkLog.Count} 条" +
+            (session.Skipped > 0 ? $"    ·    队列丢弃 {session.Skipped}" : "");
+        if (NetKind != NetworkMode.Server) return;
+        string[] peers = ["全部客户端", .. session.Peers];
+        if (NetPeer.ItemsSource is string[] oldPeers && oldPeers.SequenceEqual(peers)) return;
+        var selected = NetPeer.SelectedItem as string;
+        NetPeer.ItemsSource = peers;
+        NetPeer.SelectedIndex = selected != null ? Array.IndexOf(peers, selected) : peers.Length == 2 ? 1 : -1;
+    }
+
+    private void NetworkTick()
+    {
+        if ((_network == null && !_netDirty) || Environment.TickCount64 < _netAt) return;
+        _netAt = Environment.TickCount64 + 160;
+        if (_network != null) DrainNetwork(_network);
+        if (!_netDirty || NetLayout.Visibility != Visibility.Visible || NetFreeze.IsChecked == true) return;
+        _netDirty = false;
+        NetLog.Text = NetworkPreview.Render(_networkLog, _netStream, NetFormat.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text,
+            NetFormat.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8);
+        _netLatest = _networkLog.LastOrDefault(e => e.Direction == Direction.RX)?.Bytes;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_closed && NetFreeze.IsChecked != true && FindScroll(NetLog) is { } viewer)
+            {
+                viewer.UpdateLayout();
+                viewer.ChangeView(null, viewer.ScrollableHeight, null, true);
+            }
+        });
+    }
+
+    private void ClearNetwork(object sender, RoutedEventArgs args)
+    {
+        _network?.Drain();
+        _networkLog.Clear();
+        _netBytes = 0;
+        _netLatest = null;
+        NetFreeze.IsChecked = false;
+        NetLog.Text = "";
+        _netDirty = true;
+    }
+
+    private void CopyNetwork(object sender, RoutedEventArgs args)
+    {
+        string text = NetLog.SelectionLength > 0 ? NetLog.SelectedText : NetLog.Text;
+        if (text.Length > 0) CopyValue(text);
+    }
+
+    private void TransferPacket(object sender, RoutedEventArgs args)
+    {
+        var data = _netLatest;
+        if (data == null || data.Length == 0) { Notify("尚未收到数据。"); return; }
+        if (data.Length > Packet.MaxLength) { Notify("单次解析最多 64 KiB。"); return; }
+        if (_wireRun != null || !_wireDrain.IsCompleted) { Notify("请先停止协议解析中的串口监听。"); return; }
+        OpenWire(this, new());
+        WireInput.Text = Packet.FormatHex(data);
+    }
+}

@@ -125,6 +125,12 @@
             <ToggleButton x:Name="NavWire" Width="40" Height="40" Padding="0" Click="OpenWire" AutomationProperties.Name="协议解析" ToolTipService.ToolTip="协议解析">
                 <PathIcon Width="22" Height="18" Data="M6,2 L0,8 V10 L6,16 L7.5,14.5 L2,9 L7.5,3.5 Z M16,2 L22,8 V10 L16,16 L14.5,14.5 L20,9 L14.5,3.5 Z M12,0 H14 L10,18 H8 Z"/>
             </ToggleButton>
+            <Grid>
+                <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试">
+                    <FontIcon Glyph="&#xE774;" FontSize="21"/>
+                </ToggleButton>
+                <Ellipse x:Name="NetworkDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+            </Grid>
             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
             <StackPanel x:Name="ToolRail" Spacing="6"/>
         </StackPanel>
@@ -602,6 +608,63 @@
                     <TextBlock Grid.Row="2" x:Name="WireRange" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                 </Grid>
             </Grid>
+            <Grid x:Name="NetLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="12" RowSpacing="8">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <ComboBox x:Name="NetMode" Width="132" AutomationProperties.Name="网络模式"/>
+                        <Grid x:Name="NetRemote" Grid.Column="1" ColumnDefinitions="*,94" ColumnSpacing="6">
+                            <TextBox x:Name="NetHost" Text="127.0.0.1" PlaceholderText="目标主机" MaxLength="255" AutomationProperties.Name="目标主机"/>
+                            <TextBox Grid.Column="1" x:Name="NetPort" Text="8080" PlaceholderText="目标端口" MaxLength="5" AutomationProperties.Name="目标端口"/>
+                        </Grid>
+                        <Button Grid.Column="2" x:Name="NetToggle" Content="连接" Width="92" Style="{StaticResource AccentButtonStyle}" Click="ToggleNetwork"/>
+                    </Grid>
+                    <Grid Grid.Row="1" x:Name="NetLocal" Visibility="Collapsed" ColumnDefinitions="Auto,*,94" ColumnSpacing="8">
+                        <TextBlock Text="本机监听" VerticalAlignment="Center"/>
+                        <TextBox x:Name="NetBind" Grid.Column="1" Text="127.0.0.1" PlaceholderText="本机 IP" MaxLength="64" AutomationProperties.Name="本机 IP"/>
+                        <TextBox x:Name="NetBindPort" Grid.Column="2" Text="8080" PlaceholderText="本机端口" MaxLength="5" AutomationProperties.Name="本机端口，0 为随机端口"/>
+                    </Grid>
+                    <Grid Grid.Row="1" x:Name="NetBroker" Visibility="Collapsed" RowDefinitions="Auto,Auto" RowSpacing="8">
+                        <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="NetUser" MaxLength="256" PlaceholderText="用户名（可选）"/>
+                            <PasswordBox x:Name="NetPassword" Grid.Column="1" MaxLength="1024" PlaceholderText="密码（不保存）"/>
+                            <CheckBox x:Name="NetTls" Grid.Column="2" Content="TLS" MinWidth="0"/>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+                            <TextBox x:Name="NetClientId" PlaceholderText="Client ID（留空自动生成）" MaxLength="128"/>
+                            <TextBlock Text="订阅主题" Grid.Column="1" VerticalAlignment="Center"/>
+                            <TextBox x:Name="NetSub" Grid.Column="2" Text="device/#" MaxLength="1024" PlaceholderText="订阅主题（可选）" AutomationProperties.Name="订阅主题"/>
+                        </Grid>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="1" Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*,Auto" RowSpacing="8">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                        <TextBlock x:Name="NetStatus" Text="未连接" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <ComboBox x:Name="NetFormat" Grid.Column="1" Width="99" AutomationProperties.Name="收发格式"/>
+                        <CheckBox x:Name="NetFreeze" Grid.Column="2" Content="冻结" MinWidth="0"/>
+                        <Button Grid.Column="3" Content="复制" Click="CopyNetwork"/>
+                        <Button Grid.Column="4" Content="清空" Click="ClearNetwork"/>
+                    </Grid>
+                    <TextBox x:Name="NetLog" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto" FontFamily="Consolas" VerticalAlignment="Stretch"
+                        VerticalContentAlignment="Top" FontSize="13" PlaceholderText="等待收发数据…" AutomationProperties.Name="网络收发日志"/>
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <TextBlock x:Name="NetHint" Text="选择日志内容可冻结显示" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="1" Click="TransferPacket" Content="最近 RX → 协议解析" ToolTipService.ToolTip="复制最后一个接收块到解析框，TCP 读取块可能只包含部分帧"/>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="2" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="10" RowSpacing="8">
+                    <ComboBox x:Name="NetPeer" HorizontalAlignment="Stretch" Visibility="Collapsed" PlaceholderText="选择发送目标" AutomationProperties.Name="发送目标"/>
+                    <Grid x:Name="NetPublication" Visibility="Collapsed" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <TextBlock Text="发布主题" VerticalAlignment="Center"/>
+                        <TextBox Grid.Column="1" x:Name="NetPub" Text="device/test" MaxLength="1024" PlaceholderText="发布主题" AutomationProperties.Name="发布主题"/>
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="NetInput" PlaceholderText="输入要发送的数据" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="96" MaxLength="196608" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                        <ComboBox Grid.Column="1" Width="100" x:Name="NetEnding" VerticalAlignment="Bottom" AutomationProperties.Name="附加行尾"/>
+                        <Button Grid.Column="2" Content="发送" Width="92" x:Name="NetSend" Click="SendNetwork" VerticalAlignment="Bottom" Style="{StaticResource AccentButtonStyle}" IsEnabled="False"/>
+                    </Grid>
+                </Grid>
+            </Grid>
             <Grid x:Name="BusLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="6">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                     <SelectorBar x:Name="BusRole" Margin="-8,0,0,0">
@@ -1030,6 +1093,7 @@
                 </Grid>
             </Grid>
         </Grid>
+        <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">
             <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="BusActivity" Grid.Column="1" Style="{StaticResource Caption}" FontWeight="SemiBold" Foreground="{ThemeResource Receive}"/>

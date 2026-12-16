@@ -195,6 +195,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
+        if (_offline != null && WireLayout.Visibility == Visibility.Visible) DrawWire();
         if (_busReady && TrendView.Visibility == Visibility.Visible) DrawTrace();
         if (_ready && SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
         if (_vm.Length > 0) Reformat();
@@ -394,6 +395,7 @@ public sealed partial class MainWindow : Window
         if (!_busy) CheckAutomation();
         SlaveTick();
         WireTick();
+        NetworkTick();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         FlushTerminal();
         CheckLogPosition();

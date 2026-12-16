@@ -6,6 +6,25 @@ namespace FluentUartAssist.Tests;
 public class PointBookTests
 {
     [Fact]
+    public async Task ShippedBookRoundTripsThroughTcp()
+    {
+        var book = PointBook.Load(Path.Combine(AppContext.BaseDirectory, "设备点表示例.csv"));
+        var bank = new SlaveStations(book.CreateSlave());
+        await using var host = SlaveHost.Listen(bank, System.Net.IPAddress.Loopback, 0);
+        using var client = await TcpModbusClient.ConnectAsync("127.0.0.1", host.Endpoint!.Port);
+        var actual = new Dictionary<string, double?>();
+        foreach (var group in book.Master.Groups)
+        {
+            var bytes = await client.ExecuteAsync(group.Read(ModbusMode.Tcp), 1500);
+            foreach (var field in group.Fields) actual.Add(field.Name, field.Decode(bytes).Number);
+        }
+        Assert.Equal(25.5, actual["温度"]);
+        Assert.Equal(52, actual["湿度"]);
+        Assert.Equal(1, actual["风机"]);
+        Assert.Equal(12.5, actual["电压"]);
+    }
+
+    [Fact]
     public void MixedStationsAndAreasGenerateCorrectInitialWords()
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.csv");
