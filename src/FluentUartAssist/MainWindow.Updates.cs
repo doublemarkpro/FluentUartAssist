@@ -181,7 +181,7 @@ public sealed partial class MainWindow
         {
             SetUpdateStatus($"v{_available.Version} 已下载并验证", portable
                 ? "签名和 SHA-256 校验通过。请打开文件夹，将便携 ZIP 完整解压到新目录。"
-                : "签名和 SHA-256 校验通过。请保存日志并断开设备，再点「立即安装」。", "\uE73E");
+                : "验证通过。安装时将自动停止收发并退出。", "\uE73E");
             return;
         }
         GetPackage.IsEnabled = _available.CanDownload(portable);
@@ -231,33 +231,43 @@ public sealed partial class MainWindow
         finally { if (!_closed) SetBusy(null); }
     }
 
-    private bool ReadyToInstall()
+    private bool NeedsInstallConfirmation => _windows.Count > 1 || _vm.HasRecords || Draft.Text.Length > 0 ||
+        _drafts.Any(d => d.Length > 0) || _session != null || _job != null || _sending || _record != null ||
+        _slave != null || _busCancel != null || _tcp != null || _csv != null || _netCancel != null ||
+        _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null;
+
+    private bool CanExitForInstall()
     {
         if (_closed || _exiting) return false;
-        string? reason = _windows.Count != 1 ? "请先保存日志并关闭其他会话。" :
-            _busy || _session != null || _job != null || _sending || _answer != null || _record != null || _captureStopping ?
-            "请先停止发送、记录和自动应答，断开串口。" :
-            _slave != null || !_slaveDrain.IsCompleted || _busCancel != null || _tcp != null || _csv != null || !_csvDrain.IsCompleted ?
-            "请先停止 Modbus 轮询、记录和从站监听，断开主站连接。" :
-            _networkDialog != null ? "请先处理网络调试窗口的连接确认。" :
-            _netCancel != null || !_netLifetime.IsCompleted || _wireRun != null || !_wireDrain.IsCompleted ?
-            "请先断开网络调试连接并停止协议监听。" :
-            _saving ? "正在保存日志，请等待保存完成。" : null;
-        if (reason == null) return true;
-        SetUpdateStatus("安装包已就绪", reason + " 完成后再点「立即安装」。");
-        return false;
+        foreach (var window in _windows.Members)
+        {
+            string? reason = window._saving ? "正在保存日志" :
+                window._busy || window._exiting || window._closed ? "正在切换连接或关闭" :
+                window._networkDialog != null || window._commandDialogOpen ? "有未完成的对话框" :
+                window != this && window._updateTask != null ? "正在更新" : null;
+            if (reason == null) continue;
+            SetUpdateStatus("安装包已就绪", $"{window.SessionTitle} {reason}，完成后可继续安装。");
+            return false;
+        }
+        return true;
     }
 
     private async void InstallClicked(object sender, RoutedEventArgs args)
     {
         if (_updateTask != null || _available is not { } release || SelectedPackage is not { Portable: false } package ||
-            !package.Matches(release, false) || !ReadyToInstall()) return;
-        var confirm = Dialog($"安装 FluentUartAssist v{release.Version}？",
-            "请确认已保存日志和仍需使用的输入内容。将再次校验安装包，启动安装向导后退出当前窗口。", "退出并安装");
-        confirm.CloseButtonText = "稍后";
-        confirm.DefaultButton = ContentDialogButton.Close;
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary || !ReadyToInstall() ||
-            _updateTask != null || _available != release || SelectedPackage != package) return;
+            !package.Matches(release, false) || !CanExitForInstall()) return;
+
+        var sessions = _windows.Members.ToArray();
+        bool confirmed = NeedsInstallConfirmation;
+        if (confirmed)
+        {
+            var confirm = Dialog($"安装 FluentUartAssist v{release.Version}？",
+                $"将自动停止收发、完成文件记录并退出全部 {sessions.Length} 个会话。未保存的日志和输入内容将丢失。", "退出并安装");
+            confirm.CloseButtonText = "稍后";
+            confirm.DefaultButton = ContentDialogButton.Close;
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary || !CanExitForInstall() ||
+                _updateTask != null || _available != release || SelectedPackage != package) return;
+        }
 
         using var cancel = new CancellationTokenSource();
         SetBusy(cancel);
@@ -266,13 +276,21 @@ public sealed partial class MainWindow
         {
             using var locked = await package.LockInstallerAsync(release, VersionLabel.Text[1..], cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
-            if (!ReadyToInstall() || _available != release || SelectedPackage != package) return;
+            if (!CanExitForInstall() || _available != release || SelectedPackage != package) return;
+            if (!_windows.Members.SequenceEqual(sessions) || (!confirmed && NeedsInstallConfirmation))
+            {
+                SetUpdateStatus("安装包已就绪", "会话状态已变更，请重新点击「立即安装」。");
+                return;
+            }
+            // Keep all sessions running until the verified installer has actually started.
             using var process = Process.Start(new ProcessStartInfo(package.FilePath)
             {
+                Arguments = "/FUAUPDATE=1",
                 WorkingDirectory = Path.GetDirectoryName(package.FilePath)!,
                 UseShellExecute = true
             }) ?? throw new InvalidOperationException("Windows 未启动安装向导。");
-            Close();
+            _updateTask = null;
+            foreach (var window in sessions) window.BeginExit();
         }
         catch (OperationCanceledException) { if (!_closed && !_exiting) ShowPackage(); }
         catch (Exception ex)

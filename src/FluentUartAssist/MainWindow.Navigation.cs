@@ -155,6 +155,7 @@ public sealed partial class MainWindow
 
     private void SyncRail()
     {
+        CenterEmptyArea();
         UpdateHeader();
         foreach (var (pane, (button, dot)) in _rail)
         {

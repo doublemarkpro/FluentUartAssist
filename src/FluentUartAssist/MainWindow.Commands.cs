@@ -43,9 +43,10 @@ public sealed partial class MainWindow
     private void ResizeDock()
     {
         _compact = Root.ActualWidth < DockBreakpoint;
-        double limit = _compact ? Root.ActualWidth - 110 : Root.ActualWidth - 730;
+        double limit = _compact ? Root.ActualWidth - 270 : Root.ActualWidth - 730;
         Dock.Width = Math.Clamp(_toolWidth, 380, Math.Max(380, limit));
         Grid.SetColumn(Dock, _compact ? 0 : 1);
+        CenterEmptyArea();
         Dock.HorizontalAlignment = _compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         bool narrow = Root.ActualWidth < 710;
         Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 8);
@@ -58,6 +59,13 @@ public sealed partial class MainWindow
         PauseLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
+    }
+
+    private void CenterEmptyArea()
+    {
+        // Only a compact dock overlays the terminal. A wide dock already owns a separate column.
+        double covered = _compact && Dock.Visibility == Visibility.Visible ? Dock.Width : 0;
+        EmptyArea.Margin = new Thickness(0, 0, covered, 0);
     }
 
     private bool ShowingHistory => LibraryTab.SelectedItem == Recents;

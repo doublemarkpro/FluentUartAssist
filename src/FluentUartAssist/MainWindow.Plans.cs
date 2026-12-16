@@ -9,20 +9,40 @@ public sealed class PlanRow(CommandSpec command, int index, bool reply, bool ena
     public CommandSpec Command { get; } = command;
     public string Number => index.ToString("D2");
     public bool? Enabled { get; set; } = enabled;
-    public int NameSpan => reply ? 2 : 1;
+    public int Span => reply ? 2 : 1;
     public Visibility BatchVisibility => reply ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ReplyVisibility => reply ? Visibility.Visible : Visibility.Collapsed;
     public string Preview => $"{Command.Name}  ·  {Options}\n{Details}";
-    public string Options
+    public string Format => Command.Format == WireFormat.Hex ? "HEX" : Command.Encoding == Charset.Gbk ? "GBK" : "UTF-8";
+    public string Delay => Command.DelayMs == 0 ? "默认" : $"{Command.DelayMs} ms";
+    public string Repeat => $"×{Command.RepeatCount}";
+    public string Options => reply ? Format : $"{Format}  {Delay}  {Repeat}";
+
+    public double FormatWidth { get; private set; }
+    public double DelayWidth { get; private set; }
+    public double RepeatWidth { get; private set; }
+
+    // Measure once per list, including rows that have not been realized by the ListView.
+    public static void AlignColumns(PlanRow[] rows, TextBlock ruler)
     {
-        get
+        if (rows.Length == 0) return;
+        double Width(string text)
         {
-            string format = Command.Format == WireFormat.Hex ? "HEX" : Command.Encoding == Charset.Gbk ? "GBK" : "UTF-8";
-            if (reply) return format;
-            string delay = Command.DelayMs == 0 ? "默认" : $"{Command.DelayMs} ms";
-            return $"{format}  {delay}  ×{Command.RepeatCount}";
+            ruler.Text = text;
+            ruler.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(ruler.DesiredSize.Width);
+        }
+        double format = Width("UTF-8");
+        double delay = Math.Max(Width("默认"), Width(rows.MaxBy(r => r.Command.DelayMs)!.Delay));
+        double repeat = Width(rows.MaxBy(r => r.Command.RepeatCount)!.Repeat);
+        foreach (var row in rows)
+        {
+            row.FormatWidth = format;
+            row.DelayWidth = delay;
+            row.RepeatWidth = repeat;
         }
     }
+
     public string Details
     {
         get
@@ -61,6 +81,7 @@ public sealed partial class MainWindow
         PlanGroup.SelectedIndex = PlanRunning || plan.Group == null ? 0 : Array.IndexOf(groups, plan.Group);
         var items = PlanRunning ? (ReplyPage ? _runningRules : _runningBatch) : plan.Visible;
         var rows = items.Select((c, i) => new PlanRow(c, i + 1, ReplyPage, PlanRunning || plan.IsEnabled(c))).ToArray();
+        PlanRow.AlignColumns(rows, new TextBlock { Style = (Style)Root.Resources["Caption"] });
         PlanList.ItemsSource = rows;
         PlanEmpty.Visibility = rows.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         PlanEmpty.Text = ReplyPage ? "新建规则，填写匹配内容和应答数据。" : "从指令库添加发送内容。";

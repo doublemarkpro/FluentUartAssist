@@ -111,9 +111,9 @@
         <ScrollViewer Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,0,0,108" VerticalScrollBarVisibility="Hidden">
         <StackPanel Spacing="6" Padding="6,8">
             <ToggleButton x:Name="NavTerminal" Width="40" Height="40" Padding="0" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
-                <PathIcon Width="17" Height="12" Data="F0 M2,0 H15 Q17,0 16.9,2 L15.4,10 Q15,12 13.3,12 H3.7 Q2,12 1.6,10 L.1,2 Q0,0 2,0 Z
-                    M2.1,1 Q.9,1 1.2,2.2 L2.65,9.9 Q2.85,11 3.9,11 H13.1 Q14.15,11 14.35,9.9 L15.8,2.2 Q16.1,1 14.9,1 Z
-                    M2.85,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M5.35,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M7.85,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M10.35,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M12.85,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M4.10,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M6.60,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M9.10,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M11.60,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z"/>
+                <PathIcon Width="18" Height="15" Data="F0 M2.5,0 H15.5 Q18,0 18,2.5 V12.5 Q18,15 15.5,15 H2.5 Q0,15 0,12.5 V2.5 Q0,0 2.5,0 Z
+                    M2.5,1.15 Q1.15,1.15 1.15,2.5 V12.5 Q1.15,13.85 2.5,13.85 H15.5 Q16.85,13.85 16.85,12.5 V2.5 Q16.85,1.15 15.5,1.15 Z
+                    M4.2,4 L8.2,7.5 L4.2,11 L3.4,10.1 L6.4,7.5 L3.4,4.9 Z M9,9.8 H14.3 V11 H9 Z"/>
             </ToggleButton>
             <ToggleButton x:Name="NavPlot" Width="40" Height="40" Padding="0" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
                 <PathIcon Width="16" Height="15" Data="M0,0 H1 V14 H16 V15 H1 Q0,15 0,14 Z
@@ -280,7 +280,8 @@
                             <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
                         </RichEditBox.Resources>
                     </RichEditBox>
-                    <TextBlock x:Name="FilteredEmpty" Text="当前显示范围内没有匹配的记录" Visibility="Collapsed"
+                    <Grid x:Name="EmptyArea">
+                    <TextBlock x:Name="FilteredEmpty" TextWrapping="Wrap" TextAlignment="Center" Text="当前显示范围内没有匹配的记录" Visibility="Collapsed"
                                VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="9">
                         <Border Background="{ThemeResource AccentFillColorDisabledBrush}" CornerRadius="14" Width="56" Height="56" Margin="0,0,0,5">
@@ -288,11 +289,12 @@
                                       Width="32" Height="27" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                         </Border>
                         <TextBlock x:Name="EmptyTitle" Text="等待连接" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="EmptyHint" Text="选择串口和波特率，然后点击连接。" HorizontalAlignment="Center"
+                        <TextBlock x:Name="EmptyHint" TextWrapping="Wrap" TextAlignment="Center" Text="选择串口和波特率，然后点击连接。" HorizontalAlignment="Center"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         <HyperlinkButton x:Name="TryLoopback" Content="使用本地回环测试" Click="UseLoopback" HorizontalAlignment="Center"
                                          ToolTipService.ToolTip="发送的数据原样返回，不访问硬件"/>
                     </StackPanel>
+                    </Grid>
                 </Grid>
                 <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Padding="10,0" ColumnSpacing="7">
                     <CheckBox x:Name="Timestamp" Content="时间戳" IsChecked="True" Click="TimestampChanged" FontSize="13" MinWidth="0"/>
@@ -570,16 +572,24 @@
                             </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:PlanRow">
-                                    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6"
+                                    <Grid ColumnDefinitions="48,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="5"
                                           ToolTipService.ToolTip="{Binding Preview}">
-                                        <CheckBox Grid.RowSpan="2" Content="{x:Bind Number}" FontSize="12" MinWidth="46" Padding="5,0,0,0"
-                                                  IsChecked="{x:Bind Enabled}" Click="SelectPlanCommand" AutomationProperties.Name="{Binding Command.Name}"/>
+                                        <Grid Grid.RowSpan="{Binding Span}" VerticalAlignment="Center">
+                                            <CheckBox MinWidth="0" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                                      IsChecked="{x:Bind Enabled}" Click="SelectPlanCommand" AutomationProperties.Name="{Binding Command.Name}"/>
+                                            <TextBlock Text="{x:Bind Number}" IsHitTestVisible="False" Margin="24,0,0,0" TextAlignment="Center"
+                                                       VerticalAlignment="Center" FontSize="12" FontFamily="Consolas"/>
+                                        </Grid>
                                         <Grid Grid.Column="1" ColumnDefinitions="4*,5*" ColumnSpacing="6" VerticalAlignment="Center">
-                                            <TextBlock Grid.ColumnSpan="{Binding NameSpan}" Text="{x:Bind Command.Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.ColumnSpan="{Binding Span}" Text="{x:Bind Command.Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Grid.Column="1" Visibility="{x:Bind BatchVisibility}" Text="{x:Bind Details}" FontFamily="Cascadia Mono, Consolas"
                                                        FontSize="12" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         </Grid>
-                                        <TextBlock Grid.Column="2" Text="{x:Bind Options}" Style="{StaticResource Caption}"/>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <TextBlock Width="{Binding FormatWidth}" Text="{Binding Format}" Style="{StaticResource Caption}"/>
+                                            <TextBlock Width="{Binding DelayWidth}" Text="{Binding Delay}" Visibility="{x:Bind BatchVisibility}" Style="{StaticResource Caption}" TextAlignment="Right"/>
+                                            <TextBlock Width="{Binding RepeatWidth}" Text="{Binding Repeat}" Visibility="{x:Bind BatchVisibility}" Style="{StaticResource Caption}" TextAlignment="Right"/>
+                                        </StackPanel>
                                         <TextBlock Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" Visibility="{x:Bind ReplyVisibility}" Margin="0,2,0,4"
                                                    FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" Text="{x:Bind Details}" TextTrimming="CharacterEllipsis" Opacity="0.8"/>
                                     </Grid>
@@ -797,7 +807,7 @@
                                 <DataTemplate x:DataType="core:DecodedValue">
                                     <Grid ColumnDefinitions="1.2*,2*,1.4*,1.6*,0.7*,0.9*" MinHeight="36">
                                         <TextBlock Grid.Column="0" Text="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="1" Text="{x:Bind Format}" ToolTipService.ToolTip="{x:Bind Format}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Format}" ToolTipService.ToolTip="{Binding Format}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Grid.Column="2" Text="{x:Bind Raw}" ToolTipService.ToolTip="{x:Bind Raw}" FontSize="13" FontFamily="Consolas" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Grid.Column="3" Text="{x:Bind Text}" ToolTipService.ToolTip="{x:Bind Text}" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Grid.Column="4" Text="{x:Bind Unit}" ToolTipService.ToolTip="{x:Bind Unit}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>

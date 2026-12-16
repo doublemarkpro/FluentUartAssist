@@ -25,7 +25,7 @@ SetupIconFile={#SourceFolder}\Assets\Logo.ico
 UninstallDisplayIcon={app}\FluentUartAssist.exe
 OutputDir={#OutputFolder}
 OutputBaseFilename=FluentUartAssist-{#ReleaseVersion}-win-x64-setup
-Compression=lzma2/fast
+Compression=lzma2/ultra64
 SolidCompression=yes
 #ifdef SignBuild
 SignTool=release
@@ -54,8 +54,8 @@ InformationTitle=提示
 ConfirmTitle=确认
 ErrorTitle=错误
 SetupAlreadyRunning=安装程序已在运行。
-SetupAppRunningError=%1 仍在运行。%n%n请保存日志、断开串口并退出所有窗口，再点“确定”继续安装。
-UninstallAppRunningError=请先保存日志、断开串口并退出 %1，再继续卸载。
+SetupAppRunningError=%1 仍在运行。请退出其他实例后重试。
+UninstallAppRunningError=请先退出 %1。
 ExitSetupTitle=退出安装
 ExitSetupMessage=安装尚未完成。确认现在退出吗？
 ButtonBack=上一步(&B)
@@ -109,3 +109,22 @@ WizardUninstalling=正在卸载
 UninstallStatusLabel=正在移除 %1，请稍候。
 StatusUninstalling=正在卸载 %1…
 UninstalledAll=已卸载 %1。
+
+[Code]
+function InitializeSetup(): Boolean;
+var
+  Attempts: Integer;
+begin
+  { An in-app upgrade starts Setup while the verified file is locked. Give all
+    sessions time to flush their recordings and exit before the AppMutex check. }
+  if ExpandConstant('{param:FUAUPDATE|0}') = '1' then
+    Attempts := 300
+  else
+    Attempts := 15;
+  while (Attempts > 0) and CheckForMutexes('Local\doublemarkpro.FluentUartAssist.Running') do
+  begin
+    Sleep(100);
+    Attempts := Attempts - 1;
+  end;
+  Result := True;
+end;

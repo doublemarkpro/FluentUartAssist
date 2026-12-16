@@ -34,8 +34,11 @@ try {
     if ($LASTEXITCODE) { throw 'Tests failed' }
     dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path "$stage/build" -o $app -p:DebugType=None -p:DebugSymbols=false --nologo
     if ($LASTEXITCODE) { throw 'Publish failed' }
-    foreach ($file in 'FluentUartAssist.exe','FluentUartAssist.pri','MainWindow.xbf','NetworkWindow.xbf','App.xbf','Assets/Logo.ico','Assets/Logo.png','coreclr.dll','Microsoft.UI.Xaml.dll','ExcelDataReader.dll','MQTTnet.dll') {
+    foreach ($file in 'FluentUartAssist.exe','FluentUartAssist.pri','MainWindow.xbf','NetworkWindow.xbf','App.xbf','Assets/Logo.ico','Assets/Logo.png','coreclr.dll','Microsoft.UI.Xaml.dll','DWriteCore.dll','ExcelDataReader.dll','MQTTnet.dll') {
         if (!(Test-Path -LiteralPath "$app/$file")) { throw "Missing publish file $file" }
+    }
+    foreach ($file in 'onnxruntime.dll','DirectML.dll','Microsoft.Windows.Search.dll','Microsoft.Windows.Widgets.dll') {
+        if (Test-Path -LiteralPath "$app/$file") { throw "Unexpected unused component in package: $file" }
     }
     $exe = Join-Path $app 'FluentUartAssist.exe'
     if ((Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0] -ne $version) { throw 'App version mismatch' }
@@ -45,6 +48,10 @@ try {
     }
     $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$HOME/.nuget/packages" }
     $deps = (Get-Content "$app/FluentUartAssist.deps.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys
+    # Some native components contribute payloads through build targets only.
+    $sdkComponents = ([xml](Get-Content src/FluentUartAssist/FluentUartAssist.csproj -Raw)).Project.ItemGroup.PackageReference |
+        Where-Object { $_.Include -like 'Microsoft.WindowsAppSDK.*' } | ForEach-Object { "$($_.Include)/$($_.Version)" }
+    $deps = @($deps) + @($sdkComponents) | Sort-Object -Unique
     $licenses = [IO.Directory]::CreateDirectory("$app/ThirdParty").FullName
     $deps | Set-Content "$licenses/Dependencies.txt"
     Copy-Item -LiteralPath 'packaging/ExcelDataReader-LICENSE.txt' -Destination $licenses
@@ -56,7 +63,7 @@ try {
         }
     }
     if (!(Test-Path "$licenses/MQTTnet-*-LICENSE*") -or !(Test-Path "$licenses/ExcelDataReader-LICENSE.txt")) { throw 'Missing debugger dependency licenses' }
-    if (!(Test-Path "$licenses/runtimepack.Microsoft.NETCore.App.Runtime.win-x64-*-LICENSE*") -or !(Test-Path "$licenses/Microsoft.WindowsAppSDK-*-NOTICE*")) { throw 'Missing dependency notices' }
+    if (!(Test-Path "$licenses/runtimepack.Microsoft.NETCore.App.Runtime.win-x64-*-LICENSE*") -or !(Test-Path "$licenses/Microsoft.WindowsAppSDK.WinUI-*-NOTICE*")) { throw 'Missing dependency notices' }
 
     $params = @('/Q',"/DReleaseVersion=$version","/DFileVersion=$fileVersion","/DSourceFolder=$app","/DOutputFolder=$stage")
     if ($CertificateThumbprint) {
@@ -77,7 +84,7 @@ try {
         }
     }
     $zip = "$stage/$name.zip"
-    [IO.Compression.ZipFile]::CreateFromDirectory($app, $zip, 'Optimal', $true)
+    [IO.Compression.ZipFile]::CreateFromDirectory($app, $zip, 'SmallestSize', $true)
     $manifest = "$stage/SHA256SUMS"
     $lines = foreach ($file in $installer, $zip) {
         "$((Get-FileHash $file).Hash.ToLowerInvariant())  $(Split-Path $file -Leaf)"

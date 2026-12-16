@@ -89,18 +89,27 @@ public sealed partial class MainWindow : Window
         _ready = true;
         ApplyTheme();
         UpdateSessionLabels();
+        // Loaded runs after the first frame. Size the hidden HWND before its first activation.
+        PositionBeforeShow(source?.Root.XamlRoot?.RasterizationScale ??
+            Math.Max(1, GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96d));
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs args)
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hwnd);
+
+    private void PositionBeforeShow(double scale)
     {
-        Root.Loaded -= OnLoaded;
-        double scale = Root.XamlRoot.RasterizationScale;
         var area = DisplayArea.GetFromWindowId(_launchFrom ?? AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         int width = Math.Min((int)(1180 * scale), area.Width - 32);
         int height = Math.Min((int)(840 * scale), area.Height - 32);
         int offset = (int)(28 * scale) * ((_slot - 1) % 5);
         AppWindow.MoveAndResize(new(area.X + Math.Min(area.Width - width, (area.Width - width) / 2 + offset),
             area.Y + Math.Min(area.Height - height, (area.Height - height) / 2 + offset), width, height));
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs args)
+    {
+        Root.Loaded -= OnLoaded;
         SetMinimumSize();
         Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
         Root.SizeChanged += (_, _) => UpdateHeader();
