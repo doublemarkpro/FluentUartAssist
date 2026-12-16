@@ -1,7 +1,6 @@
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
 
@@ -126,7 +125,7 @@ public sealed partial class MainWindow
             Canvas.SetTop(label, y - 9);
             TraceCanvas.Children.Add(label);
         }
-        var line = new Polyline { Stroke = (Brush)Root.Resources["Receive"], StrokeThickness = 2 };
+        var line = new Polyline { Stroke = RxMark.Foreground, StrokeThickness = 2 };
         double range = hi - lo;
         double duration = (latest.Time - values[0].Time).TotalMilliseconds;
         for (int i = 0; i < values.Length; i++)
