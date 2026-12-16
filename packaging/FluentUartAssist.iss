@@ -36,7 +36,9 @@ SignedUninstaller=yes
 Name: desktopicon; Description: "创建桌面快捷方式"; Flags: unchecked
 
 [Files]
-Source: "{#SourceFolder}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Keep shared projections in a stable stream so a changed app does not invalidate their compressed bytes.
+Source: "{#SourceFolder}\Microsoft*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceFolder}\*"; Excludes: "Microsoft*.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs solidbreak
 
 [Icons]
 Name: "{userprograms}\FluentUartAssist"; Filename: "{app}\FluentUartAssist.exe"; Check: not WizardNoIcons
@@ -111,6 +113,40 @@ StatusUninstalling=正在卸载 %1…
 UninstalledAll=已卸载 %1。
 
 [Code]
+#include "Prerequisites.iss"
+
+procedure RemoveOldRuntime(RelativePath, Digest: String);
+var
+  Path: String;
+begin
+  Path := ExpandConstant('{app}\') + RelativePath;
+  try
+    if FileExists(Path) and (CompareText(GetSHA256OfFile(Path), Digest) = 0) then
+      if not DeleteFile(Path) then Log('Could not remove legacy runtime: ' + RelativePath);
+  except
+    Log(GetExceptionMessage());
+  end;
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+var
+  Cache, Source: String;
+begin
+  if Step <> ssPostInstall then exit;
+  if FileExists(ExpandConstant('{app}\coreclr.dll')) then
+  begin
+#include AddBackslash(OutputFolder) + "Legacy.iss"
+  end;
+  { Keep a basis for the next signed update even when Setup was downloaded manually. }
+  Cache := ExpandConstant('{localappdata}\FluentUartAssist\Updates\');
+  Source := ExpandConstant('{srcexe}');
+  if ForceDirectories(Cache) then
+  begin
+    Cache := Cache + 'FluentUartAssist-{#ReleaseVersion}-win-x64-setup.exe';
+    if CompareText(Source, Cache) <> 0 then FileCopy(Source, Cache, True);
+  end;
+end;
+
 function InitializeSetup(): Boolean;
 var
   Attempts: Integer;

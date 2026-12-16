@@ -36,8 +36,20 @@ public sealed partial class MainWindow
         InitializeTools();
         ResizeDock();
         Root.SizeChanged += (_, _) => ResizeDock();
-        Composer.SizeChanged += (_, e) =>
-            ShortcutLabel.Visibility = e.NewSize.Width >= 750 ? Visibility.Visible : Visibility.Collapsed;
+        DraftRow.SizeChanged += (_, _) => ArrangeSendBar();
+        ArrangeSendBar();
+        SendBasics.SizeChanged += (_, _) => ArrangeSendBar();
+        SendOptions.SizeChanged += (_, _) => ArrangeSendBar();
+        TerminalPanel.SizeChanged += (_, _) => ArrangeLogTools();
+        ArrangeLogTools();
+    }
+
+    private void ArrangeLogTools()
+    {
+        double width = TerminalPanel.ActualWidth;
+        FileSendLabel.Visibility = width >= 720 ? Visibility.Visible : Visibility.Collapsed;
+        PauseLabel.Visibility = width >= 604 ? Visibility.Visible : Visibility.Collapsed;
+        LogTools.Spacing = width < 604 ? 2 : 5;
     }
 
     private void ResizeDock()
@@ -51,12 +63,9 @@ public sealed partial class MainWindow
         bool narrow = Root.ActualWidth < 710;
         Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 8);
         Ports.Width = narrow ? 125 : Root.ActualWidth < 870 ? 144 : 185;
-        LogTools.Spacing = narrow ? 2 : 5;
         LineTools.Spacing = narrow ? 4 : 8;
-        SendOptions.Spacing = narrow ? 6 : 12;
         PlotSource.Width = narrow ? 105 : 128;
         PlotRange.Width = narrow ? 122 : 134;
-        PauseLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
     }
@@ -450,7 +459,6 @@ public sealed partial class MainWindow
         UpdateBus();
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
         FileSend.IsEnabled = CanSend && _answer == null;
-        Answer.Content = _answer == null ? "自动应答" : "管理应答";
         StopReply.Visibility = _answer == null ? Visibility.Collapsed : Visibility.Visible;
         Capture.IsEnabled = _record != null || _session != null && !_busy;
         Repeat.IsChecked = _answer != null ? false : Repeat.IsChecked;

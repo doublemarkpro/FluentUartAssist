@@ -65,8 +65,6 @@ public sealed partial class MainWindow
         menu.ShowAt((FrameworkElement)sender);
     }
 
-    private void OpenBatch(object sender, RoutedEventArgs args) => ShowTool(ToolPane.Batch);
-    private void OpenAnswer(object sender, RoutedEventArgs args) => ShowTool(ToolPane.Answer);
     private void CloseDock(object sender, RoutedEventArgs args)
     {
         Dock.Visibility = Visibility.Collapsed;

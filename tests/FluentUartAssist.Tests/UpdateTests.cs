@@ -18,6 +18,83 @@ public class UpdateTests
         }
     }
 
+    [Theory]
+    [InlineData("moved", false)]
+    [InlineData("moved", true)]
+    [InlineData("ignored", false)]
+    [InlineData("wrong-range", false)]
+    [InlineData("corrupt", true)]
+    [InlineData("bad-index", false)]
+    [InlineData("cancel", false)]
+    public async Task IncrementalDownloadVerifiesTheWholeFileAndFallsBack(string mode, bool portable)
+    {
+        const int size = 65536;
+        byte[] package = new byte[size * 3 + 200];
+        new Random(13).NextBytes(package);
+        // Both the first and the final block moved. Two consecutive changes require just one request.
+        byte[] basis = [.. package[(size * 3)..], .. package[..size]];
+        var folder = Directory.CreateTempSubdirectory("fluentuart-");
+        var release = new ReleaseInfo("v9.0.0", "", ["SHA256SUMS.sig", "SHA256SUMS"]);
+        string name = release.FileName(portable);
+        release.Assets.Add(name);
+        var current = typeof(UpdateService).Assembly.GetName().Version!.ToString(3);
+        string cache = Path.Combine(folder.FullName, name.Replace("9.0.0", current));
+        await File.WriteAllBytesAsync(cache, basis);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var cancel = new CancellationTokenSource();
+        var index = package.Chunk(size).SelectMany(b => b.Take(16).Concat(SHA256.HashData(b))).ToArray();
+        string map = mode == "bad-index" ? "!" : Convert.ToBase64String(index);
+        var sums = Encoding.ASCII.GetBytes($"{Convert.ToHexString(SHA256.HashData(package))}  {name}\n" +
+            $"# blocks-v1 {name} {package.Length} {size} {map}\n");
+        var signature = key.SignData(sums, HashAlgorithmName.SHA256);
+        int partial = 0, full = 0;
+        using var client = new HttpClient(new Handler(request =>
+        {
+            string file = request.RequestUri!.Segments.Last();
+            if (file == "SHA256SUMS") return new(HttpStatusCode.OK) { Content = new ByteArrayContent(sums) };
+            if (file == "SHA256SUMS.sig") return new(HttpStatusCode.OK) { Content = new StringContent(Convert.ToBase64String(signature)) };
+            Assert.Equal(name, file);
+            if (request.Headers.Range == null)
+            {
+                full++;
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(package) };
+            }
+            var range = Assert.Single(request.Headers.Range.Ranges);
+            Assert.Equal(size, range.From);
+            Assert.Equal(size * 3 - 1, range.To);
+            if (request.RequestUri.Host == "github.com")
+                return new(HttpStatusCode.Found) { Headers = { Location = new($"https://release-assets.githubusercontent.com/{name}") } };
+            partial++;
+            if (mode == "cancel") cancel.Cancel();
+            if (mode == "ignored") return new(HttpStatusCode.OK) { Content = new ByteArrayContent(package) };
+            var data = package[size..(size * 3)];
+            if (mode == "corrupt") data[2] ^= 1;
+            var content = new ByteArrayContent(data);
+            content.Headers.ContentRange = new(mode == "wrong-range" ? 1 : size, size * 3 - 1, package.Length);
+            return new(HttpStatusCode.PartialContent) { Content = content };
+        }));
+        try
+        {
+            var service = new UpdateService(client, key.ExportSubjectPublicKeyInfoPem());
+            var task = service.DownloadVerifiedAsync(release, portable, folder.FullName, null, cancel.Token);
+            if (mode == "cancel")
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+                Assert.Single(folder.GetFiles());
+            }
+            else
+            {
+                var result = await task;
+                Assert.Equal(mode == "moved" ? basis.Length : 0, result.ReusedBytes);
+                Assert.Equal(package, await File.ReadAllBytesAsync(result.FilePath));
+            }
+            Assert.Equal(mode == "bad-index" ? 0 : 1, partial);
+            Assert.Equal(mode is "moved" or "cancel" ? 0 : 1, full);
+            Assert.Equal(basis, await File.ReadAllBytesAsync(cache));
+        }
+        finally { folder.Delete(true); }
+    }
+
     private static HttpResponseMessage Release(string tag, bool draft = false, bool prerelease = false)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK)

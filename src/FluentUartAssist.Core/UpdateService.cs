@@ -44,15 +44,17 @@ public sealed class VerifiedDownload
 {
     public string FilePath { get; }
     public bool Portable { get; }
+    public long ReusedBytes { get; }
     private readonly string _tag;
     private readonly byte[] _expected;
 
-    internal VerifiedDownload(string path, string tag, bool portable, byte[] expected)
+    internal VerifiedDownload(string path, string tag, bool portable, byte[] expected, long reusedBytes = 0)
     {
         FilePath = Path.GetFullPath(path);
         _tag = tag;
         Portable = portable;
         _expected = expected;
+        ReusedBytes = reusedBytes;
     }
 
     public bool Matches(ReleaseInfo release, bool portable) => portable == Portable && release.Tag == _tag &&
@@ -299,14 +301,16 @@ public sealed class UpdateService
     }
 
     // Construct the URL from the pinned repository. Never follow asset links from metadata.
-    private async Task<HttpResponseMessage> GetAsset(string tag, string name, CancellationToken token)
+    private async Task<HttpResponseMessage> GetAsset(string tag, string name, CancellationToken token, RangeHeaderValue? range = null)
     {
         var uri = new Uri($"https://github.com/{Repo}/releases/download/{tag}/{name}");
         for (int hop = 0; hop < 4; hop++)
         {
             using var request = Request(uri);
+            request.Headers.Range = range;
             var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.OK) return response;
+            if (response.StatusCode == HttpStatusCode.OK || range != null && response.StatusCode == HttpStatusCode.PartialContent)
+                return response;
             using (response)
             {
                 if ((int)response.StatusCode is < 300 or >= 400 || response.Headers.Location is not { } destination)
@@ -332,6 +336,57 @@ public sealed class UpdateService
         return Convert.FromHexString(matches[0][..64]);
     }
 
+    private static async Task<bool> MatchesAsync(FileStream output, byte[] wanted, CancellationToken token)
+    {
+        output.Position = 0;
+        byte[] actual = await SHA256.HashDataAsync(output, token).ConfigureAwait(false);
+        return CryptographicOperations.FixedTimeEquals(actual, wanted);
+    }
+
+    // The cache is only a source of bytes. Never edit a running installation or trust
+    // the cached file's name, version or contents. Zero requests a clean full download.
+    private async Task<long> TryReuseAsync(UpdateBlocks map, string previous, string tag, string file,
+        byte[] wanted, FileStream output, IProgress<long>? progress, CancellationToken token)
+    {
+        try
+        {
+            if (!File.Exists(previous)) return 0;
+            await using var cache = new FileStream(previous, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+            if (cache.Length is <= 0 or > UpdateBlocks.MaxBasis) return 0;
+            var basis = new byte[(int)cache.Length];
+            await cache.ReadExactlyAsync(basis, token).ConfigureAwait(false);
+            var plan = await Task.Run(() => map.Plan(basis, token), token).ConfigureAwait(false);
+            long reused = plan.Where(p => p.Source >= 0).Sum(p => p.Count);
+            if (reused < map.Length / 5 || plan.Count(p => p.Source < 0) > 8) return 0;
+
+            long downloaded = 0;
+            foreach (var part in plan)
+            {
+                token.ThrowIfCancellationRequested();
+                if (part.Source >= 0)
+                {
+                    await output.WriteAsync(basis.AsMemory(part.Source, part.Count), token).ConfigureAwait(false);
+                    continue;
+                }
+                long end = part.Target + part.Count - 1;
+                using var response = await GetAsset(tag, file, token, new RangeHeaderValue(part.Target, end)).ConfigureAwait(false);
+                var range = response.Content.Headers.ContentRange;
+                if (response.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
+                    range.From != part.Target || range.To != end || range.Length != map.Length) return 0;
+                await CopyLimited(response, output, part.Count, null, token).ConfigureAwait(false);
+                if (output.Position != end + 1) return 0;
+                downloaded += part.Count;
+                progress?.Report(downloaded);
+            }
+            return await MatchesAsync(output, wanted, token).ConfigureAwait(false) ? reused : 0;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested &&
+            ex is IOException or UnauthorizedAccessException or HttpRequestException or InvalidDataException)
+        {
+            return 0;
+        }
+    }
+
     public async Task<string> DownloadAsync(ReleaseInfo release, bool portable, string folder,
         IProgress<long>? progress, CancellationToken ct) =>
         (await DownloadVerifiedAsync(release, portable, folder, progress, ct).ConfigureAwait(false)).FilePath;
@@ -349,7 +404,10 @@ public sealed class UpdateService
         byte[] manifest = await Small(manifestResponse, 8192, token).ConfigureAwait(false);
         using var signatureResponse = await GetAsset(release.Tag, "SHA256SUMS.sig", token).ConfigureAwait(false);
         var wanted = VerifyManifest(manifest, await Small(signatureResponse, 512, token).ConfigureAwait(false), file);
-        using var response = await GetAsset(release.Tag, file, token).ConfigureAwait(false);
+        var map = UpdateBlocks.Read(manifest, file);
+        string current = typeof(UpdateService).Assembly.GetName().Version!.ToString(3);
+        string previous = Path.Combine(folder, new ReleaseInfo("v" + current, "", []).FileName(portable));
+        long reused = 0;
         Directory.CreateDirectory(folder);
         string final = Path.Combine(folder, file);
         string temp = final + "." + Guid.NewGuid().ToString("N") + ".partial";
@@ -357,18 +415,25 @@ public sealed class UpdateService
         {
             await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, true))
             {
-                await CopyLimited(response, output, MaxPackage, progress, token).ConfigureAwait(false);
-                output.Position = 0;
-                byte[] actual = await SHA256.HashDataAsync(output, token).ConfigureAwait(false);
-                if (!CryptographicOperations.FixedTimeEquals(actual, wanted))
-                    throw new CryptographicException("下载文件与签名清单不符。");
+                if (map != null && release.IsNewerThan(current))
+                    reused = await TryReuseAsync(map, previous, release.Tag, file, wanted, output, progress, token).ConfigureAwait(false);
+                if (reused == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    output.SetLength(0);
+                    output.Position = 0;
+                    using var response = await GetAsset(release.Tag, file, token).ConfigureAwait(false);
+                    await CopyLimited(response, output, MaxPackage, progress, token).ConfigureAwait(false);
+                    if (!await MatchesAsync(output, wanted, token).ConfigureAwait(false))
+                        throw new CryptographicException("下载文件与签名清单不符。");
+                }
             }
             // Preserve the Windows internet zone for downloaded installers.
             if (OperatingSystem.IsWindows())
                 await File.WriteAllTextAsync(temp + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(temp, final, true);
-            return new(final, release.Tag, portable, wanted);
+            return new(final, release.Tag, portable, wanted, reused);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }

@@ -47,11 +47,34 @@ public sealed partial class MainWindow
         Draft.Focus(FocusState.Programmatic);
     }
 
-    private void ToggleSendOptions(object sender, RoutedEventArgs args)
+    private void ArrangeSendBar()
     {
-        bool open = MoreSend.IsChecked == true;
-        AdvancedSend.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        MoreIcon.Glyph = open ? "\uE70E" : "\uE70D";
+        // Auto columns can exceed the viewport before wrapping. Measure the input row instead.
+        double width = DraftRow.ActualWidth;
+        if (width <= 0) return;
+        bool compact = width < 826;
+        SendBasics.Spacing = compact ? 3 : 5;
+        SendOptions.Spacing = compact ? 4 : 8;
+        DraftClear.MinWidth = SaveCommand.MinWidth = compact ? 28 : 34;
+        SendFormat.Width = compact ? 73 : 85;
+        SendCharset.Width = compact ? 80 : 91;
+        Ending.Width = compact ? 84 : 98;
+        CheckMode.Width = compact ? 95 : 158;
+        CrcChoice.Content = compact ? "CRC16" : "CRC-16 / MODBUS";
+        Repeat.Content = compact ? "定时" : "定时发送";
+        RepeatInterval.Width = compact ? 80 : 100;
+        RepeatInterval.SpinButtonPlacementMode = compact ? NumberBoxSpinButtonPlacementMode.Hidden : NumberBoxSpinButtonPlacementMode.Compact;
+        Preview.MaxWidth = compact ? 108 : 210;
+
+        double gap = compact ? 6 : 14;
+        double needed = SendBasics.ActualWidth + SendOptions.ActualWidth + gap;
+        bool wrap = needed > width;
+        Grid.SetRow(SendOptions, wrap ? 1 : 0);
+        Grid.SetColumn(SendOptions, wrap ? 0 : 1);
+        Grid.SetColumnSpan(SendOptions, wrap ? 4 : 1);
+        SendOptions.HorizontalAlignment = HorizontalAlignment.Left;
+        SendOptions.Margin = wrap ? new Thickness(0, 4, 0, 0) : new Thickness(gap, 0, 0, 0);
+        ShortcutLabel.Visibility = width >= needed + 90 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void DirectionChanged(object sender, SelectionChangedEventArgs args) { if (_ready) Reformat(); }

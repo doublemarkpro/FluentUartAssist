@@ -179,14 +179,15 @@ public sealed partial class MainWindow
         GetPackage.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         if (ready)
         {
-            SetUpdateStatus($"v{_available.Version} 已下载并验证", portable
-                ? "签名和 SHA-256 校验通过。请打开文件夹，将便携 ZIP 完整解压到新目录。"
-                : "验证通过。安装时将自动停止收发并退出。", "\uE73E");
+            string saved = SelectedPackage!.ReusedBytes > 0 ? $"已复用本地 {SelectedPackage.ReusedBytes / 1048576.0:F1} MiB。" : "";
+            SetUpdateStatus($"v{_available.Version} 已下载并验证", saved + (portable
+                ? "请打开文件夹，将离线 ZIP 完整解压到新目录。"
+                : "安装时自动停止收发并退出。缺少运行库时需联网补齐。"), "\uE73E");
             return;
         }
         GetPackage.IsEnabled = _available.CanDownload(portable);
         SetUpdateStatus($"发现新版本 v{_available.Version}", GetPackage.IsEnabled
-            ? _available.FileName(portable) + "    ·    下载前验证发布清单签名，完成后核对 SHA-256。"
+            ? _available.FileName(portable) + (portable ? "  ·  含运行库，可离线使用。" : "  ·  轻量安装，缺少运行库时需联网。") + "优先复用已下载的包。"
             : "暂时无法确认该包或清单签名。下载已禁用，可重新检查或查看 GitHub 发布页。", "\uE895");
     }
 

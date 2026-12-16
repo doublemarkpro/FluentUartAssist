@@ -234,6 +234,13 @@
                             </StackPanel>
                         </Button>
                         <Border Style="{StaticResource Divider}"/>
+                        <Button x:Name="FileSend" Style="{StaticResource Tool}" Click="StartFile" AutomationProperties.Name="发送文件"
+                                ToolTipService.ToolTip="发送文件 · 按原始字节分包发送">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE898;" FontSize="16"/>
+                                <TextBlock x:Name="FileSendLabel" Text="发送文件" FontSize="13"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="Capture" Style="{StaticResource Tool}" Click="CaptureClicked" AutomationProperties.Name="连续记录" ToolTipService.ToolTip="连续写入文件">
                             <FontIcon x:Name="CaptureIcon" Glyph="&#xE7C8;" FontSize="16"/>
                         </Button>
@@ -319,8 +326,8 @@
                     <TextBlock Grid.Column="5" x:Name="RecordCount" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextAlignment="Right"/>
                 </Grid>
             </Grid>
-            <Grid x:Name="Composer" Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto" Margin="0,6,0,0" Padding="9,6">
-                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+            <Grid x:Name="Composer" Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Margin="0,6,0,0" Padding="9,6">
+                <Grid x:Name="DraftRow" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
                     <TextBox x:Name="Draft" MinHeight="36" FontSize="14" FontFamily="Consolas"
                              AcceptsReturn="True" TextWrapping="Wrap" MaxLength="196608" IsSpellCheckEnabled="False"
                              SelectionHighlightColorWhenNotFocused="#485E9A" IsTextPredictionEnabled="False"
@@ -330,9 +337,11 @@
                             Padding="4" Click="ExpandInput" ToolTipService.ToolTip="展开编辑区或恢复自动高度" AutomationProperties.Name="多行输入">
                         <FontIcon x:Name="ExpandIcon" Glyph="&#xE70E;" FontSize="14"/>
                     </ToggleButton>
-                    <Button Grid.Column="2" x:Name="StopReply" Visibility="Collapsed" Content="停止应答" Click="StopReplyClicked"
+                    <TextBlock Grid.Column="2" x:Name="Preview" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
+                               MaxWidth="160" VerticalAlignment="Bottom" Margin="2,0,2,10"/>
+                    <Button Grid.Column="3" x:Name="StopReply" Visibility="Collapsed" Content="停止应答" Click="StopReplyClicked"
                             Height="38" VerticalAlignment="Bottom" ToolTipService.ToolTip="停止自动应答并取消等待中的回复"/>
-                    <Button Grid.Column="3" x:Name="Send" AutomationProperties.AutomationId="Send" Style="{StaticResource AccentButtonStyle}"
+                    <Button Grid.Column="4" x:Name="Send" AutomationProperties.AutomationId="Send" Style="{StaticResource AccentButtonStyle}"
                             Height="36" MinWidth="112" VerticalAlignment="Bottom" Click="SendClick" ToolTipService.ToolTip="发送 (Ctrl+Enter)" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="9">
                             <FontIcon Glyph="&#xE724;" FontSize="16"/>
@@ -340,52 +349,40 @@
                         </StackPanel>
                     </Button>
                 </Grid>
-                <Grid Grid.Row="1" Margin="0,4,0,0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="6">
-                    <ComboBox x:Name="SendFormat" Width="85" AutomationProperties.Name="发送格式" SelectionChanged="SendModeChanged" SelectedIndex="0">
-                        <ComboBoxItem Content="文本"/><ComboBoxItem Content="HEX"/>
-                    </ComboBox>
-                    <ComboBox Grid.Column="1" x:Name="SendCharset" Width="91" SelectedIndex="0" SelectionChanged="EncodingChanged"
-                              AutomationProperties.Name="发送编码" ToolTipService.ToolTip="发送编码">
-                        <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
-                    </ComboBox>
-                    <ComboBox Grid.Column="2" x:Name="Ending" Width="98" SelectedIndex="0" SelectionChanged="EndingChanged" AutomationProperties.Name="附加行尾">
-                        <ComboBoxItem Content="无附加"/><ComboBoxItem Content="CRLF"/><ComboBoxItem Content="LF"/><ComboBoxItem Content="CR"/>
-                    </ComboBox>
-                    <Button Grid.Column="3" Style="{StaticResource Tool}" Click="ClearDraft" ToolTipService.ToolTip="清空输入" AutomationProperties.Name="清空输入">
-                        <FontIcon Glyph="&#xE74D;" FontSize="15"/>
-                    </Button>
-                    <Button Grid.Column="4" x:Name="SaveCommand" Style="{StaticResource Tool}" Click="SaveCurrent" ToolTipService.ToolTip="存为快捷指令" AutomationProperties.Name="存为快捷指令">
-                        <FontIcon Glyph="&#xE734;" FontSize="16"/>
-                    </Button>
-                    <ToggleButton Grid.Column="5" x:Name="MoreSend" Click="ToggleSendOptions" Padding="10,4" ToolTipService.ToolTip="转义、校验、定时、批量、自动应答和发送文件">
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <TextBlock x:Name="MoreLabel" Text="发送选项" FontSize="13"/>
-                            <FontIcon x:Name="MoreIcon" Glyph="&#xE70D;" FontSize="11"/>
-                        </StackPanel>
-                    </ToggleButton>
-                    <TextBlock Grid.Column="6" x:Name="Preview" Style="{StaticResource Caption}" TextAlignment="Right" TextTrimming="CharacterEllipsis" Margin="3,0"/>
-                    <TextBlock x:Name="ShortcutLabel" Grid.Column="7" Style="{StaticResource Caption}" Text="Ctrl + Enter" Margin="4,0,3,0"/>
-                </Grid>
-                <StackPanel x:Name="AdvancedSend" Grid.Row="2" Visibility="Collapsed" Spacing="4" Margin="0,6,0,0">
-                    <StackPanel x:Name="SendOptions" Orientation="Horizontal" Spacing="12">
-                        <CheckBox x:Name="Escapes" Content="转义" MinWidth="0" FontSize="13" Click="OptionChanged"
+                <Grid x:Name="SendBar" Grid.Row="1" Margin="0,4,0,0" ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto">
+                    <StackPanel x:Name="SendBasics" Orientation="Horizontal" Spacing="5">
+                        <ComboBox x:Name="SendFormat" Width="85" AutomationProperties.Name="发送格式" SelectionChanged="SendModeChanged" SelectedIndex="0">
+                            <ComboBoxItem Content="文本"/><ComboBoxItem Content="HEX"/>
+                        </ComboBox>
+                        <ComboBox x:Name="SendCharset" Width="91" SelectedIndex="0" SelectionChanged="EncodingChanged"
+                                  AutomationProperties.Name="发送编码" ToolTipService.ToolTip="发送编码">
+                            <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
+                        </ComboBox>
+                        <ComboBox x:Name="Ending" Width="98" SelectedIndex="0" SelectionChanged="EndingChanged" AutomationProperties.Name="附加行尾">
+                            <ComboBoxItem Content="无附加"/><ComboBoxItem Content="CRLF"/><ComboBoxItem Content="LF"/><ComboBoxItem Content="CR"/>
+                        </ComboBox>
+                        <Button x:Name="DraftClear" Style="{StaticResource Tool}" Padding="4" Click="ClearDraft" ToolTipService.ToolTip="清空输入" AutomationProperties.Name="清空输入">
+                            <FontIcon Glyph="&#xE74D;" FontSize="15"/>
+                        </Button>
+                        <Button x:Name="SaveCommand" Style="{StaticResource Tool}" Padding="4" Click="SaveCurrent" ToolTipService.ToolTip="存为快捷指令" AutomationProperties.Name="存为快捷指令">
+                            <FontIcon Glyph="&#xE734;" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel x:Name="SendOptions" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <CheckBox x:Name="Escapes" Content="转义" MinWidth="0" Padding="5,0,0,0" FontSize="13" Click="OptionChanged"
                                   ToolTipService.ToolTip="支持 \r \n \t \0 \\ \xFF"/>
-                        <ComboBox x:Name="CheckMode" SelectedIndex="0" Width="166" SelectionChanged="EndingChanged" AutomationProperties.Name="附加校验">
-                            <ComboBoxItem Content="无校验"/><ComboBoxItem Content="CRC-16 / MODBUS"/>
+                        <ComboBox x:Name="CheckMode" SelectedIndex="0" Width="144" SelectionChanged="EndingChanged" AutomationProperties.Name="附加校验">
+                            <ComboBoxItem Content="无校验"/><ComboBoxItem x:Name="CrcChoice" Content="CRC-16 / MODBUS" ToolTipService.ToolTip="CRC-16 / MODBUS"/>
                             <ComboBoxItem Content="SUM-8"/><ComboBoxItem Content="XOR-8"/>
                         </ComboBox>
-                        <Border Style="{StaticResource Divider}"/>
-                        <CheckBox x:Name="Repeat" Content="定时发送" MinWidth="0" FontSize="13" Click="OptionChanged"/>
-                        <NumberBox x:Name="RepeatInterval" Value="1000" Minimum="10" Maximum="3600000" Width="104"
+                        <CheckBox x:Name="Repeat" Content="定时发送" Padding="5,0,0,0" MinWidth="0" FontSize="13" Click="OptionChanged"
+                                  AutomationProperties.Name="定时发送" ToolTipService.ToolTip="定时发送 (ms)"/>
+                        <NumberBox x:Name="RepeatInterval" Value="1000" Minimum="10" Maximum="3600000" Width="98"
                                    SmallChange="100" SpinButtonPlacementMode="Compact" AutomationProperties.Name="间隔毫秒"/>
                         <TextBlock Text="ms" Style="{StaticResource Caption}"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="Batch" Style="{StaticResource Tool}" Content="批量发送" Click="OpenBatch"/>
-                        <Button x:Name="Answer" Style="{StaticResource Tool}" Content="自动应答" Click="OpenAnswer"/>
-                        <Button x:Name="FileSend" Style="{StaticResource Tool}" Content="发送文件" Click="StartFile"/>
-                    </StackPanel>
-                </StackPanel>
+                    <TextBlock x:Name="ShortcutLabel" Grid.Column="3" Style="{StaticResource Caption}" Text="Ctrl + Enter" Margin="6,0,3,0"/>
+                </Grid>
             </Grid>
             <Grid x:Name="Dock" Grid.RowSpan="2" Grid.Column="1" Style="{StaticResource Panel}" Visibility="Collapsed"
                   Background="{ThemeResource Paper}" Width="380" Margin="12,0,0,0" Padding="12,8,12,12" RowDefinitions="Auto,*" RowSpacing="10">
@@ -1077,8 +1074,8 @@
                         <ProgressBar Grid.Row="2" x:Name="UpdateProgress" Margin="0,12,0,0" Visibility="Collapsed" IsIndeterminate="True"/>
                         <Grid Grid.Row="3" x:Name="PackageOptions" Margin="0,12,0,0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6" HorizontalAlignment="Left" Visibility="Collapsed">
                             <ComboBox x:Name="PackageKind" MaxWidth="174" MinWidth="118" HorizontalAlignment="Stretch" SelectedIndex="0" AutomationProperties.Name="更新包类型" SelectionChanged="PackageChanged">
-                                <ComboBoxItem Content="安装程序 · x64"/>
-                                <ComboBoxItem Content="便携 ZIP · x64"/>
+                                <ComboBoxItem Content="轻量安装 · x64"/>
+                                <ComboBoxItem Content="离线 ZIP · x64"/>
                             </ComboBox>
                             <Button x:Name="GetPackage" Grid.Column="1" Click="DownloadClicked" Content="下载并验证" Style="{StaticResource AccentButtonStyle}"/>
                             <Button x:Name="InstallPackage" Grid.Column="1" Content="立即安装" Style="{StaticResource AccentButtonStyle}" Click="InstallClicked" Visibility="Collapsed"/>
