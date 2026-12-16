@@ -5,6 +5,37 @@ namespace FluentUartAssist.Tests;
 
 public class ShortcutOrderTests
 {
+    [Theory]
+    [InlineData(22)]
+    [InlineData(27)]
+    [InlineData(499)]
+    public void NewCommandAppendsInOrderAndSurvivesReload(int count)
+    {
+        var old = Enumerable.Range(1, count).Select(n => new CommandSpec($"指令 {n}", $"AT+{n}", Group: n <= 22 ? "设备" : "常用")).ToList();
+        var last = new CommandSpec("新增", "AT+NEW", Group: "设备");
+        List<CommandSpec> next = [.. old, last];
+        Assert.Equal(count, CommandLibrary.AppendStart(old, next));
+        var path = Path.GetTempFileName();
+        try
+        {
+            LocalFiles.Save(path, next);
+            var restored = CommandSpec.Load(path);
+            Assert.Equal(count + 1, restored.Count);
+            Assert.Equal(last, restored.Last(row => row.Group == "设备"));
+            Assert.Equal(old, restored.Take(count));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void ReplacedOrReorderedRowsMustRefreshEvenWhenIdentical()
+    {
+        CommandSpec a = new("AT", "AT"), b = a with { };
+        Assert.Equal(0, CommandLibrary.AppendStart([a, b], [b, a, new("C", "C")]));
+        Assert.Equal(0, CommandLibrary.AppendStart([a, b], [a, b with { }, new("C", "C")]));
+        Assert.Equal(0, CommandLibrary.AppendStart([a, b], [a]));
+    }
+
     [Fact]
     public void GroupReorderOnlyMovesVisibleSlotsAndNeverMutatesTheOriginal()
     {

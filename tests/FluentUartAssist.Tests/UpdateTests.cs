@@ -227,6 +227,69 @@ public class UpdateTests
         Assert.Equal(expected == 2, check.Release!.CanDownload(true));
     }
 
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("cancelled")]
+    [InlineData("portable")]
+    [InlineData("missing")]
+    [InlineData("modified")]
+    [InlineData("other-tag")]
+    [InlineData("same-version")]
+    [InlineData("older")]
+    [InlineData("rc")]
+    public async Task InstallerUsesPreviouslySignedHashAndRechecksFileBeforeLaunch(string scenario)
+    {
+        var folder = Directory.CreateTempSubdirectory("fua-install-");
+        bool portable = scenario == "portable";
+        var release = new ReleaseInfo("v1.4.2", "", ["SHA256SUMS.sig", "SHA256SUMS"]);
+        var name = release.FileName(portable);
+        release.Assets.Add(name);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] bytes = "signed fixture"u8.ToArray();
+        byte[] sums = Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(bytes)) + "  " + name + "\n");
+        var sig = Convert.ToBase64String(key.SignData(sums, HashAlgorithmName.SHA256));
+        using var client = new HttpClient(new Handler(req => new(HttpStatusCode.OK)
+        {
+            Content = req.RequestUri!.Segments.Last() switch
+            {
+                "SHA256SUMS" => new ByteArrayContent(sums),
+                "SHA256SUMS.sig" => new StringContent(sig),
+                _ => new ByteArrayContent(bytes)
+            }
+        }));
+        var service = new UpdateService(client, key.ExportSubjectPublicKeyInfoPem());
+        try
+        {
+            var file = await service.DownloadVerifiedAsync(release, portable, folder.FullName, null, CancellationToken.None);
+            Assert.True(file.Matches(release, portable));
+            Assert.False(file.Matches(release, !portable));
+            if (scenario == "missing") File.Delete(file.FilePath);
+            if (scenario == "modified") await File.WriteAllBytesAsync(file.FilePath, "altered binary"u8.ToArray());
+            if (scenario == "other-tag") release = release with { Tag = "v1.4.3" };
+            string current = scenario switch { "same-version" => "1.4.2", "older" => "1.5.0", "rc" => "1.4.2-rc.1", _ => "1.4.1" };
+            Task<FileStream> Open() => file.LockInstallerAsync(release, current, new CancellationToken(scenario == "cancelled"));
+            switch (scenario)
+            {
+                case "valid" or "rc":
+                    using (var handle = await Open())
+                    {
+                        Assert.Equal(file.FilePath, handle.Name);
+                        if (OperatingSystem.IsWindows()) Assert.Throws<IOException>(() => File.WriteAllText(file.FilePath, "overwrite"));
+                    }
+                    break;
+                case "cancelled": await Assert.ThrowsAnyAsync<OperationCanceledException>(Open); break;
+                case "missing": await Assert.ThrowsAsync<FileNotFoundException>(Open); break;
+                case "modified": await Assert.ThrowsAsync<CryptographicException>(Open); break;
+                default: await Assert.ThrowsAsync<InvalidDataException>(Open); break;
+            }
+        }
+        finally
+        {
+            File.Delete(Path.Combine(folder.FullName, name));
+            folder.Delete();
+        }
+    }
+
     [Fact]
     public void StartupCheckRequiresOptInAndWaitsOneDay()
     {

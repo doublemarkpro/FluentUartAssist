@@ -82,7 +82,7 @@ public sealed partial class MainWindow
             if (path == null) return;
             if (new FileInfo(path).Length > 4194304) throw new InvalidDataException("CSV 超过 4 MiB");
             var items = CommandCsv.Read(await File.ReadAllBytesAsync(path));
-            if (items.Count + _commands.Count > 500) throw new InvalidDataException("指令库最多保存 500 条。");
+            if (items.Count + _commands.Count > CommandLibrary.Limit) throw new InvalidDataException("指令库最多保存 500 条。");
             var first = items[0];
             var preview = $"将追加 {items.Count} 条指令，保留现有内容。导入后不会自动发送或启用应答。\n\n"
                 + $"首条 · {first.Name}   {first.Format}\n" + Packet.FormatHex(first.Build().Bytes.Take(48).ToArray());

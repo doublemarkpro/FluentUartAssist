@@ -2,6 +2,18 @@ namespace FluentUartAssist.Core;
 
 public static class CommandLibrary
 {
+    public const int Limit = 500;
+    public const string FullMessage = "指令库已达 500 条上限，请先导出备份并移除不需要的指令。";
+
+    // A pure append leaves the grip indices and existing selection handlers valid.
+    public static int AppendStart(IReadOnlyList<CommandSpec> previous, IReadOnlyList<CommandSpec> next)
+    {
+        if (next.Count <= previous.Count) return 0;
+        for (int i = 0; i < previous.Count; i++)
+            if (!ReferenceEquals(previous[i], next[i])) return 0;
+        return previous.Count;
+    }
+
     // Reorder only the slots in the displayed group. Entries in other groups stay in place.
     public static List<CommandSpec> Reorder(IReadOnlyList<CommandSpec> source, string? group, int from, int to)
     {

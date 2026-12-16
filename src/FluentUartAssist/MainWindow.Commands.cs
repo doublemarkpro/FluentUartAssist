@@ -75,15 +75,16 @@ public sealed partial class MainWindow
         if (!_grouping && _loadedLibrary) RenderLibrary();
     }
 
-    private void ReloadGroups(string? preferred = null)
+    private void ReloadGroups(string? preferred = null, int appendStart = 0)
     {
         _grouping = true;
-        string? selected = preferred ?? Groups.SelectedItem as string;
+        string? before = Groups.SelectedItem as string;
+        string? selected = preferred ?? before;
         string[] groups = ["全部分组", .. _commands.Select(c => c.Group).Distinct()];
-        Groups.ItemsSource = groups;
-        Groups.SelectedItem = groups.Contains(selected) ? selected : groups[0];
+        if (Groups.ItemsSource is not string[] old || !old.SequenceEqual(groups)) Groups.ItemsSource = groups;
+        Groups.SelectedIndex = Math.Max(0, Array.IndexOf(groups, selected));
         _grouping = false;
-        RenderLibrary();
+        RenderLibrary(before == Groups.SelectedItem as string ? appendStart : 0);
     }
 
     private void ToggleEditing(object sender, RoutedEventArgs args)
@@ -92,33 +93,44 @@ public sealed partial class MainWindow
         RenderLibrary();
     }
 
-    private void RenderLibrary()
+    private void RenderLibrary(int appendStart = 0)
     {
         EndReorder(false);
-        Library.Children.Clear();
-        _quickSend.Clear();
-        _libraryChecks.Clear();
+        if (ShowingHistory || Library.Children.FirstOrDefault() is not Grid) appendStart = 0;
+        if (appendStart == 0)
+        {
+            Library.Children.Clear();
+            _quickSend.Clear();
+            _libraryChecks.Clear();
+        }
         LibraryActions.Visibility = _editing && !ShowingHistory ? Visibility.Visible : Visibility.Collapsed;
         bool history = ShowingHistory;
         CsvMenu.Visibility = Groups.Visibility = AddCommand.Visibility = Manage.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
         Manage.Content = _editing ? "完成" : "管理";
         var source = history ? _history : _commands;
-        for (int i = 0; i < source.Count; i++)
+        for (int i = appendStart; i < source.Count; i++)
         {
             int index = i;
             var command = source[i];
             if (!history && Groups.SelectedIndex > 0 && command.Group != Groups.SelectedItem as string) continue;
-            var row = new Grid { ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
-            var text = new StackPanel { Spacing = 4 };
-            text.Children.Add(new TextBlock { Text = command.Name, TextTrimming = TextTrimming.CharacterEllipsis });
-            text.Children.Add(new TextBlock
+            var row = new Grid { Tag = command, MinHeight = 34, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
+            var text = new Grid { ColumnSpacing = 8, ColumnDefinitions =
             {
-                Text = command.Payload.ReplaceLineEndings(" "), FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                Opacity = 0.72, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            var select = new Button { Style = (Style)Root.Resources["Tool"], Content = text, Padding = new Thickness(9),
+                new() { Width = new GridLength(4, GridUnitType.Star) },
+                new() { Width = new GridLength(5, GridUnitType.Star) }
+            } };
+            text.Children.Add(new TextBlock { Text = command.Name, FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis });
+            var brief = command.Payload.Length <= 256 ? command.Payload : command.Payload[..256] + "…";
+            var value = new TextBlock { Text = brief.ReplaceLineEndings(" "), FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                FontSize = 12, Opacity = .75, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            Grid.SetColumn(value, 1);
+            text.Children.Add(value);
+            var select = new Button { Style = (Style)Root.Resources["Tool"], Content = text, Padding = new Thickness(4, 1, 4, 1),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            ToolTipService.SetToolTip(select, _editing ? "编辑指令" : "填入发送框");
+            var intent = _editing ? "编辑指令" : "填入发送框";
+            AutomationProperties.SetName(select, $"{intent} {command.Name}");
+            ToolTipService.SetToolTip(select, $"{command.Name}  ·  {intent}\n{brief}");
             select.Click += async (_, _) =>
             {
                 if (_editing) await EditCommand(command, index);
@@ -162,6 +174,7 @@ public sealed partial class MainWindow
             row.Children.Add(action);
             Library.Children.Add(row);
         }
+        if (!history) ShortcutsTab.Text = $"快捷指令 ({Library.Children.Count})";
         if (Library.Children.Count == 0)
             Library.Children.Add(new TextBlock { Text = history ? "本次运行尚无发送记录" : "暂无快捷指令",
                 Margin = new Thickness(8, 16, 4, 8), Opacity = 0.75, FontSize = 13 });
@@ -268,10 +281,30 @@ public sealed partial class MainWindow
     private static ComboBox OptionsBox(string label, string[] options, int selected) =>
         new() { Header = label, ItemsSource = options, SelectedIndex = selected, HorizontalAlignment = HorizontalAlignment.Stretch };
 
+    private bool _commandDialogOpen;
+
     private async Task EditCommand(CommandSpec seed, int index = -1, bool requireTrigger = false, string? initialGroup = null)
     {
+        if (_commandDialogOpen || _closed || _exiting) return;
+        EndReorder(false);
+        _commandDialogOpen = true;
+        try
+        {
+            if (index < 0 && _commands.Count >= CommandLibrary.Limit)
+            {
+                Notify(CommandLibrary.FullMessage, InfoBarSeverity.Warning);
+                return;
+            }
+            await ShowCommandEditor(seed, index, requireTrigger, initialGroup);
+        }
+        catch (Exception ex) { Notify("无法打开指令编辑器。" + ex.Message); }
+        finally { _commandDialogOpen = false; }
+    }
+
+    private async Task ShowCommandEditor(CommandSpec seed, int index, bool requireTrigger, string? initialGroup)
+    {
         var name = new TextBox { Header = "名称", Text = seed.Name, MaxLength = 64 };
-        var group = new TextBox { Header = "分组", Text = initialGroup ?? (index < 0 && Groups.SelectedIndex > 0 ? (string)Groups.SelectedItem : seed.Group), MaxLength = 48 };
+        var group = new TextBox { Header = "分组", Text = initialGroup ?? (index < 0 && Groups.SelectedIndex > 0 && Groups.SelectedItem is string selected ? selected : seed.Group), MaxLength = 48 };
         var payload = new TextBox { Header = requireTrigger ? "应答内容" : "发送内容", Text = seed.Payload, AcceptsReturn = true, Height = 74, TextWrapping = TextWrapping.Wrap };
         var format = OptionsBox("格式", ["UTF-8", "GBK", "HEX"], seed.Format == WireFormat.Hex ? 2 : (int)seed.Encoding);
         var end = OptionsBox("行尾", ["无附加", "CRLF", "LF", "CR"], (int)seed.Ending);
@@ -300,9 +333,13 @@ public sealed partial class MainWindow
             form.Children.Add(trigger);
             Pair(delay, count);
         }
-        form.Children.Add(error);
-        var dialog = Dialog((index < 0 ? "新建" : "编辑") + (requireTrigger ? "应答规则" : "快捷指令"),
-            new ScrollViewer { Content = form, MaxHeight = Math.Max(260, Root.ActualHeight - 240) }, "保存");
+        var content = new Grid { RowDefinitions = { new(), new() { Height = GridLength.Auto } },
+            MaxHeight = Math.Max(260, Root.ActualHeight - 240) };
+        content.Children.Add(new ScrollViewer { Content = form });
+        Grid.SetRow(error, 1);
+        content.Children.Add(error);
+        var dialog = Dialog((index < 0 ? "新建" : "编辑") + (requireTrigger ? "应答规则" : "快捷指令"), content, "保存");
+        CommandSpec? saved = null;
         dialog.PrimaryButtonClick += (_, args) =>
         {
             if (!ValidNumber(delay) || !ValidNumber(count))
@@ -324,7 +361,9 @@ public sealed partial class MainWindow
             }
             if (item.Group.Length == 0 || item.Group == "全部分组" || item.Name.Length == 0 || built.Bytes.Length == 0)
             {
-                error.Text = built.Error ?? "请填写有效的名称、分组和内容。";
+                error.Text = item.Name.Length == 0 ? "请填写指令名称。" :
+                    item.Group.Length == 0 || item.Group == "全部分组" ? "请填写分组名称，不能使用“全部分组”。" :
+                    built.Error ?? (requireTrigger ? "请填写应答内容。" : "请填写发送内容。");
                 args.Cancel = true;
                 return;
             }
@@ -341,23 +380,43 @@ public sealed partial class MainWindow
                 }
                 copy[current] = item;
             }
-            if (!SaveLibrary(copy, item.Group)) args.Cancel = true;
-            else if (_tool is ToolPane.Batch or ToolPane.Answer) SelectPlanRow(item);
+            string? preferred = index < 0 && _tool == ToolPane.Library && Groups.SelectedIndex == 0 ? null : item.Group;
+            if (!SaveLibrary(copy, preferred, message => error.Text = message)) args.Cancel = true;
+            else saved = item;
         };
-        await dialog.ShowAsync();
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || saved == null) return;
+        if (_tool is ToolPane.Batch or ToolPane.Answer) SelectPlanRow(saved);
+        else if (!ShowingHistory && _tool == ToolPane.Library && Dock.Visibility == Visibility.Visible)
+            DispatcherQueue.TryEnqueue(() => RevealCommand(saved));
     }
 
-    private bool SaveLibrary(List<CommandSpec> copy, string? group = null)
+    private async void RevealCommand(CommandSpec saved)
+    {
+        if (_closed || _exiting || ShowingHistory || LibraryPage.Visibility != Visibility.Visible) return;
+        var row = Library.Children.OfType<Grid>().FirstOrDefault(r => ReferenceEquals(r.Tag, saved));
+        if (row == null) return;
+        // Let the dialog restore focus before bringing the newly appended row into view.
+        LibraryScroll.UpdateLayout();
+        row.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+        row.BorderBrush = AccentChip.Background;
+        await Task.Delay(2000);
+        if (!_closed && !_exiting && row.Parent == Library && (_reorder is not { Active: true } drag || drag.Rows[drag.From] != row))
+            row.ClearValue(Grid.BorderBrushProperty);
+    }
+
+    private bool SaveLibrary(List<CommandSpec> copy, string? group = null, Action<string>? onFailure = null)
     {
         if (_closed || _exiting) return false;
-        if (copy.Count > 500 && copy.Count > _commands.Count) { Notify("指令库最多保存 500 条。"); return false; }
+        onFailure ??= message => Notify(message);
+        if (copy.Count > CommandLibrary.Limit && copy.Count > _commands.Count) { onFailure(CommandLibrary.FullMessage); return false; }
+        int appendStart = CommandLibrary.AppendStart(_commands, copy);
         try { LocalFiles.Save(_commandsFile, copy); }
-        catch (Exception ex) { Notify("保存指令失败。" + ex.Message); return false; }
+        catch (Exception ex) { onFailure("保存指令失败。" + ex.Message); return false; }
         foreach (var window in _windows.Members.Where(w => w._loadedLibrary && !w._closed && !w._exiting))
         {
             window.SynchronizePlans(copy);
             window._commands = copy;
-            window.ReloadGroups(window == this ? group : null);
+            window.ReloadGroups(window == this ? group : null, appendStart);
             if (window._tool is ToolPane.Batch or ToolPane.Answer)
                 window.BuildPlan(window == this ? group : null);
         }

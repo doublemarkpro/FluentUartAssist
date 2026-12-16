@@ -46,7 +46,7 @@ public static class CommandCsv
         {
             var row = csv.ReadFields();
             if (row == null || row.All(string.IsNullOrWhiteSpace)) continue;
-            if (list.Count >= 500) throw new InvalidDataException("一次最多导入 500 条指令");
+            if (list.Count >= CommandLibrary.Limit) throw new InvalidDataException("一次最多导入 500 条指令");
             InvalidDataException Error(string field) => new($"第 {list.Count + 1} 条记录的{field}无效");
             string Get(int column, string fallback = "") => column < 0 || column >= row.Length ? fallback : row[column];
             string Tag(int column) => Get(column).Trim().ToUpperInvariant().Replace("-", "");

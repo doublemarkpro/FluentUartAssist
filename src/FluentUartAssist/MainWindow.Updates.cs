@@ -14,7 +14,8 @@ public sealed partial class MainWindow
     private ReleaseInfo? _available;
     private CancellationTokenSource? _updateTask;
     private Task _downloading = Task.CompletedTask;
-    private string? _verifiedFile;
+    private readonly VerifiedDownload?[] _downloads = new VerifiedDownload?[2];
+    private VerifiedDownload? SelectedPackage => PackageKind.SelectedIndex is 0 or 1 ? _downloads[PackageKind.SelectedIndex] : null;
     private bool _initializedUpdates;
 
     private void InitializeUpdates()
@@ -107,8 +108,7 @@ public sealed partial class MainWindow
         if (AnotherUpdateRunning()) return;
         using var cancel = new CancellationTokenSource();
         _available = null;
-        _verifiedFile = null;
-        RevealPackage.Visibility = NotesPanel.Visibility = UpdateBadge.Visibility = Visibility.Collapsed;
+        RevealPackage.Visibility = InstallPackage.Visibility = NotesPanel.Visibility = UpdateBadge.Visibility = Visibility.Collapsed;
         SetBusy(cancel);
         SetUpdateStatus("正在检查更新…", "正在向 GitHub 请求最新正式版信息。", "\uE895");
         _checks = _checks with { LastAttempt = DateTimeOffset.UtcNow };
@@ -166,15 +166,24 @@ public sealed partial class MainWindow
 
     private void PackageChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_available != null) ShowPackage();
+        if (_available != null && _updateTask == null) ShowPackage();
     }
 
     private void ShowPackage()
     {
         if (_available == null) return;
-        _verifiedFile = null;
-        RevealPackage.Visibility = Visibility.Collapsed;
         bool portable = PackageKind.SelectedIndex == 1;
+        bool ready = SelectedPackage is { } file && file.Matches(_available, portable) && File.Exists(file.FilePath);
+        RevealPackage.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        InstallPackage.Visibility = ready && !portable ? Visibility.Visible : Visibility.Collapsed;
+        GetPackage.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+        if (ready)
+        {
+            SetUpdateStatus($"v{_available.Version} 已下载并验证", portable
+                ? "签名和 SHA-256 校验通过。请打开文件夹，将便携 ZIP 完整解压到新目录。"
+                : "签名和 SHA-256 校验通过。请保存日志并断开设备，再点「立即安装」。", "\uE73E");
+            return;
+        }
         GetPackage.IsEnabled = _available.CanDownload(portable);
         SetUpdateStatus($"发现新版本 v{_available.Version}", GetPackage.IsEnabled
             ? _available.FileName(portable) + "    ·    下载前验证发布清单签名，完成后核对 SHA-256。"
@@ -207,11 +216,10 @@ public sealed partial class MainWindow
         });
         try
         {
-            _verifiedFile = await _updates.DownloadAsync(release, portable, LocalFiles.PathFor("Updates"), progress, cancel.Token);
-            if (_closed) return;
-            SetUpdateStatus("签名和 SHA-256 校验通过", "请先保存日志、断开串口并退出程序。" +
-                (portable ? "请将 ZIP 解压到新目录。" : "再从下载目录手动运行安装程序。"), "\uE73E");
-            RevealPackage.Visibility = Visibility.Visible;
+            var result = await _updates.DownloadVerifiedAsync(release, portable, LocalFiles.PathFor("Updates"), progress, cancel.Token);
+            if (_closed || _exiting) return;
+            _downloads[portable ? 1 : 0] = result;
+            ShowPackage();
         }
         catch (OperationCanceledException) { if (!_closed) ShowCancelled(cancel); }
         catch (Exception ex)
@@ -223,12 +231,69 @@ public sealed partial class MainWindow
         finally { if (!_closed) SetBusy(null); }
     }
 
+    private bool ReadyToInstall()
+    {
+        if (_closed || _exiting) return false;
+        string? reason = _windows.Count != 1 ? "请先保存日志并关闭其他会话。" :
+            _busy || _session != null || _job != null || _sending || _answer != null || _record != null || _captureStopping ?
+            "请先停止发送、记录和自动应答，断开串口。" :
+            _slave != null || !_slaveDrain.IsCompleted || _busCancel != null || _tcp != null || _csv != null || !_csvDrain.IsCompleted ?
+            "请先停止 Modbus 轮询、记录和从站监听，断开主站连接。" :
+            _netCancel != null || !_netLifetime.IsCompleted || _wireRun != null || !_wireDrain.IsCompleted ?
+            "请先断开网络调试连接并停止协议监听。" :
+            _saving ? "正在保存日志，请等待保存完成。" : null;
+        if (reason == null) return true;
+        SetUpdateStatus("安装包已就绪", reason + " 完成后再点「立即安装」。");
+        return false;
+    }
+
+    private async void InstallClicked(object sender, RoutedEventArgs args)
+    {
+        if (_updateTask != null || _available is not { } release || SelectedPackage is not { Portable: false } package ||
+            !package.Matches(release, false) || !ReadyToInstall()) return;
+        var confirm = Dialog($"安装 FluentUartAssist v{release.Version}？",
+            "请确认已保存日志和仍需使用的输入内容。将再次校验安装包，启动安装向导后退出当前窗口。", "退出并安装");
+        confirm.CloseButtonText = "稍后";
+        confirm.DefaultButton = ContentDialogButton.Close;
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary || !ReadyToInstall() ||
+            _updateTask != null || _available != release || SelectedPackage != package) return;
+
+        using var cancel = new CancellationTokenSource();
+        SetBusy(cancel);
+        SetUpdateStatus("正在核对安装包…", Path.GetFileName(package.FilePath), "\uE896");
+        try
+        {
+            using var locked = await package.LockInstallerAsync(release, VersionLabel.Text[1..], cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            if (!ReadyToInstall() || _available != release || SelectedPackage != package) return;
+            using var process = Process.Start(new ProcessStartInfo(package.FilePath)
+            {
+                WorkingDirectory = Path.GetDirectoryName(package.FilePath)!,
+                UseShellExecute = true
+            }) ?? throw new InvalidOperationException("Windows 未启动安装向导。");
+            Close();
+        }
+        catch (OperationCanceledException) { if (!_closed && !_exiting) ShowPackage(); }
+        catch (Exception ex)
+        {
+            if (_closed || _exiting) return;
+            if (ex is IOException or InvalidDataException or CryptographicException or UnauthorizedAccessException)
+            {
+                _downloads[0] = null;
+                ShowPackage();
+                SetUpdateStatus("安装包校验失败", "请重新下载。" + ex.Message, "\uE7BA");
+            }
+            else SetUpdateStatus("未启动安装向导", ex.Message + " 可重试或打开文件夹。", "\uE7BA");
+        }
+        finally { if (!_closed && !_exiting) SetBusy(null); }
+    }
+
     private void RevealClicked(object sender, RoutedEventArgs args)
     {
         try
         {
-            if (!File.Exists(_verifiedFile)) { ShowPackage(); return; }
-            Process.Start(new ProcessStartInfo(Path.GetDirectoryName(_verifiedFile)!) { UseShellExecute = true });
+            if (SelectedPackage is not { } package || !File.Exists(package.FilePath)) { ShowPackage(); return; }
+            Process.Start(new ProcessStartInfo(Path.GetDirectoryName(package.FilePath)!) { UseShellExecute = true });
         }
         catch (Exception ex) { Notify("无法打开更新目录。" + ex.Message); }
     }

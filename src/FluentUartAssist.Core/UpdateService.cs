@@ -28,6 +28,11 @@ public sealed record UpdateSettings(bool Automatic = false, DateTimeOffset? Last
 public sealed record ReleaseInfo(string Tag, string Notes, HashSet<string> Assets)
 {
     public string Version => Tag.TrimStart('v');
+    public bool IsNewerThan(string local)
+    {
+        int comparison = System.Version.Parse(Version).CompareTo(System.Version.Parse(local.Split('-')[0]));
+        return comparison > 0 || comparison == 0 && local.Contains('-');
+    }
     public string FileName(bool portable) => $"FluentUartAssist-{Version}-win-x64" + (portable ? ".zip" : "-setup.exe");
     public bool CanDownload(bool portable) => Assets.Contains(FileName(portable)) &&
         Assets.Contains("SHA256SUMS") && Assets.Contains("SHA256SUMS.sig");
@@ -35,11 +40,47 @@ public sealed record ReleaseInfo(string Tag, string Notes, HashSet<string> Asset
 
 public sealed record ReleaseCheck(ReleaseState State, UpdateSettings Settings, ReleaseInfo? Release = null, bool FromPage = false);
 
+public sealed class VerifiedDownload
+{
+    public string FilePath { get; }
+    public bool Portable { get; }
+    private readonly string _tag;
+    private readonly byte[] _expected;
+
+    internal VerifiedDownload(string path, string tag, bool portable, byte[] expected)
+    {
+        FilePath = Path.GetFullPath(path);
+        _tag = tag;
+        Portable = portable;
+        _expected = expected;
+    }
+
+    public bool Matches(ReleaseInfo release, bool portable) => portable == Portable && release.Tag == _tag &&
+        release.CanDownload(portable) && Path.GetFileName(FilePath) == release.FileName(portable);
+
+    // The caller holds the read handle through ShellExecute. Never launch a path from settings or a release URL.
+    public async Task<FileStream> LockInstallerAsync(ReleaseInfo release, string current, CancellationToken ct)
+    {
+        if (Portable || !Matches(release, false) || !release.IsNewerThan(current))
+            throw new InvalidDataException("安装包与目标版本不符，请重新检查更新。");
+        ct.ThrowIfCancellationRequested();
+        var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+        try
+        {
+            if (stream.Length is <= 0 or > UpdateService.MaxPackage ||
+                !CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false), _expected))
+                throw new CryptographicException("安装包已改变，请重新下载。");
+            return stream;
+        }
+        catch { stream.Dispose(); throw; }
+    }
+}
+
 public sealed class UpdateService
 {
     private const string Repo = "doublemarkpro/FluentUartAssist";
     private const string Endpoint = "https://api.github.com/repos/" + Repo + "/releases/latest";
-    private const int MaxPackage = 512 * 1024 * 1024;
+    internal const int MaxPackage = 512 * 1024 * 1024;
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = Timeout.InfiniteTimeSpan
@@ -226,9 +267,7 @@ public sealed class UpdateService
 
     private static ReleaseCheck Result(string local, ReleaseInfo release, UpdateSettings next, bool page)
     {
-        var comparison = Version.Parse(release.Version).CompareTo(Version.Parse(local.Split('-')[0]));
-        bool newer = comparison > 0 || comparison == 0 && local.Contains('-');
-        return new(newer ? ReleaseState.Available : ReleaseState.Current,
+        return new(release.IsNewerThan(local) ? ReleaseState.Available : ReleaseState.Current,
             next with { LastSuccess = DateTimeOffset.UtcNow, LastTag = release.Tag }, release, page);
     }
 
@@ -294,6 +333,10 @@ public sealed class UpdateService
     }
 
     public async Task<string> DownloadAsync(ReleaseInfo release, bool portable, string folder,
+        IProgress<long>? progress, CancellationToken ct) =>
+        (await DownloadVerifiedAsync(release, portable, folder, progress, ct).ConfigureAwait(false)).FilePath;
+
+    public async Task<VerifiedDownload> DownloadVerifiedAsync(ReleaseInfo release, bool portable, string folder,
         IProgress<long>? progress, CancellationToken ct)
     {
         if (!Stable(release.Tag) || !release.CanDownload(portable))
@@ -325,7 +368,7 @@ public sealed class UpdateService
                 await File.WriteAllTextAsync(temp + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(temp, final, true);
-            return final;
+            return new(final, release.Tag, portable, wanted);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }

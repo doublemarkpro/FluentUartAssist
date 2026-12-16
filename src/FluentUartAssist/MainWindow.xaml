@@ -111,23 +111,28 @@
         <ScrollViewer Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,0,0,108" VerticalScrollBarVisibility="Hidden">
         <StackPanel Spacing="6" Padding="6,8">
             <ToggleButton x:Name="NavTerminal" Width="40" Height="40" Padding="0" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
-                <PathIcon Width="24" Height="18" Data="F0 M3,2 H21 Q24,2 23.5,5 L21.6,15 Q21,18 18,18 H6 Q3,18 2.4,15 L.5,5 Q0,2 3,2 Z M3,4 Q2.3,4 2.5,5 L4.4,15 Q4.6,16 6,16 H18 Q19.4,16 19.6,15 L21.5,5 Q21.7,4 21,4 Z M4.15,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M7.65,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M11.15,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M14.65,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M18.15,8a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M5.9,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M9.4,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M12.9,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z M16.4,12a.85,.85 0 1 0 1.7,0a.85,.85 0 1 0 -1.7,0Z"/>
+                <PathIcon Width="17" Height="12" Data="F0 M2,0 H15 Q17,0 16.9,2 L15.4,10 Q15,12 13.3,12 H3.7 Q2,12 1.6,10 L.1,2 Q0,0 2,0 Z
+                    M2.1,1 Q.9,1 1.2,2.2 L2.65,9.9 Q2.85,11 3.9,11 H13.1 Q14.15,11 14.35,9.9 L15.8,2.2 Q16.1,1 14.9,1 Z
+                    M2.85,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M5.35,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M7.85,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M10.35,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M12.85,4.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M4.10,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M6.60,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M9.10,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z M11.60,7.5 a.65,.65 0 1 0 1.3,0 a.65,.65 0 1 0 -1.3,0 Z"/>
             </ToggleButton>
             <ToggleButton x:Name="NavPlot" Width="40" Height="40" Padding="0" Click="OpenPlot" AutomationProperties.Name="数据曲线" ToolTipService.ToolTip="数据曲线">
-                <PathIcon Width="22" Height="20" Data="M0,0 H2 V19 H23 V21 H1 Q0,21 0,20 Z M4,14 C7,14 7,3 11,3 C15,3 14.5,12 17,12 C19,12 19.5,5 23,4 L23,6.5 C21,7.5 21,14.5 17,14.5 C13,14.5 13,5.5 11,5.5 C9,5.5 9,16 4,16.5 Z"/>
+                <PathIcon Width="16" Height="15" Data="M0,0 H1 V14 H16 V15 H1 Q0,15 0,14 Z
+                    M2.5,10 C5.1,10 4.9,2 7.5,2 C10.2,2 9.9,8.8 11.9,8.8 C13.3,8.8 13.6,4.2 16,3.5 V4.8 C14.5,5.4 14.3,10 11.9,10 C9.1,10 9.2,3.2 7.5,3.2 C6,3.2 5.9,11.2 2.5,11.2 Z"/>
             </ToggleButton>
             <Grid>
                 <ToggleButton x:Name="NavBus" Width="40" Height="40" Padding="0" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
-                    <PathIcon Width="23" Height="21" Data="F0 M9,0 H15 Q16,0 16,1 V6 Q16,7 15,7 H13 V10 H21 Q22,10 22,11 V15 H20 V12 H13 V15 H11 V12 H4 V15 H2 V11 Q2,10 3,10 H11 V7 H9 Q8,7 8,6 V1 Q8,0 9,0 Z M10,2 H14 V5 H10 Z M0,15 h6 v6 h-6 Z M1.65,16.65 h2.7 v2.7 h-2.7 Z M9,15 h6 v6 h-6 Z M10.65,16.65 h2.7 v2.7 h-2.7 Z M18,15 h6 v6 h-6 Z M19.65,16.65 h2.7 v2.7 h-2.7 Z"/>
+                    <PathIcon Width="17" Height="15" Data="F0 M6,1 Q6,0 7,0 H10 Q11,0 11,1 V4 Q11,5 10,5 H9 V7 H14 Q15,7 15,8 V10 H16 Q17,10 17,11 V14 Q17,15 16,15 H13 Q12,15 12,14 V11 Q12,10 13,10 H14 V8 H9 V10 H10 Q11,10 11,11 V14 Q11,15 10,15 H7 Q6,15 6,14 V11 Q6,10 7,10 H8 V8 H3 V10 H4 Q5,10 5,11 V14 Q5,15 4,15 H1 Q0,15 0,14 V11 Q0,10 1,10 H2 V8 Q2,7 3,7 H8 V5 H7 Q6,5 6,4 Z
+                        M7,1 H10 V4 H7 Z M1,11 H4 V14 H1 Z M7,11 H10 V14 H7 Z M13,11 H16 V14 H13 Z"/>
                 </ToggleButton>
                 <Ellipse x:Name="BusDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
             </Grid>
             <ToggleButton x:Name="NavWire" Width="40" Height="40" Padding="0" Click="OpenWire" AutomationProperties.Name="协议解析" ToolTipService.ToolTip="协议解析">
-                <PathIcon Width="22" Height="18" Data="M6,2 L0,8 V10 L6,16 L7.5,14.5 L2,9 L7.5,3.5 Z M16,2 L22,8 V10 L16,16 L14.5,14.5 L20,9 L14.5,3.5 Z M12,0 H14 L10,18 H8 Z"/>
+                <PathIcon Width="17" Height="13" Data="M4.5,2 L0,6.5 L4.5,11 L5.3,10.2 L1.6,6.5 L5.3,2.8 Z
+                    M12.5,2 L17,6.5 L12.5,11 L11.7,10.2 L15.4,6.5 L11.7,2.8 Z M9.6,0 H10.7 L7.4,13 H6.3 Z"/>
             </ToggleButton>
             <Grid>
                 <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试">
-                    <FontIcon Glyph="&#xE774;" FontSize="21"/>
+                    <FontIcon Glyph="&#xE774;" FontSize="17"/>
                 </ToggleButton>
                 <Ellipse x:Name="NetworkDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
             </Grid>
@@ -384,25 +389,14 @@
                         <FontIcon Glyph="&#xE711;" FontSize="13"/>
                     </Button>
                 </Grid>
-                <Grid Grid.Row="1" x:Name="LibraryPage" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="9">
-                    <SelectorBar x:Name="LibraryTab" SelectionChanged="LibraryChanged">
-                        <SelectorBarItem Text="快捷指令" IsSelected="True"/>
-                        <SelectorBarItem x:Name="Recents" Text="历史"/>
-                    </SelectorBar>
-                    <ComboBox Grid.Row="1" x:Name="Groups" HorizontalAlignment="Stretch" SelectionChanged="GroupChanged" AutomationProperties.Name="指令分组"/>
-                    <Grid x:Name="LibraryActions" Grid.Row="2" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
-                        <CheckBox x:Name="SelectGroupCommands" Content="全选" MinWidth="0" Click="SelectVisibleCommands"/>
-                        <TextBlock Grid.Column="1" x:Name="LibraryCount" Style="{StaticResource Caption}"/>
-                        <Button Grid.Column="2" x:Name="MoveSelected" Content="移动分组…" Click="MoveCommands"/>
-                        <Button Grid.Column="3" x:Name="DeleteSelected" Content="删除" Click="DeleteCommands"/>
-                    </Grid>
-                    <ScrollViewer x:Name="LibraryScroll" Grid.Row="3" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="Library" Spacing="5" Margin="0,0,20,0"/>
-                    </ScrollViewer>
-                    <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto">
-                        <Button x:Name="AddCommand" Content="＋  新建指令" HorizontalAlignment="Stretch" Click="NewCommand"/>
-                        <Button x:Name="Manage" Grid.Column="1" Style="{StaticResource Tool}" Click="ToggleEditing" Content="管理"/>
-                        <Button x:Name="CsvMenu" Grid.Column="2" Style="{StaticResource Tool}" AutomationProperties.Name="指令 CSV">
+                <Grid Grid.Row="1" x:Name="LibraryPage" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="4">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                        <SelectorBar x:Name="LibraryTab" Margin="-6,0,0,0" SelectionChanged="LibraryChanged">
+                            <SelectorBarItem x:Name="ShortcutsTab" Text="快捷指令" IsSelected="True"/>
+                            <SelectorBarItem x:Name="Recents" Text="历史"/>
+                        </SelectorBar>
+                        <Button x:Name="Manage" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource Tool}" Click="ToggleEditing" Content="管理"/>
+                        <Button x:Name="CsvMenu" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource Tool}" AutomationProperties.Name="指令 CSV">
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                             <Button.Flyout>
                                 <MenuFlyout>
@@ -412,6 +406,24 @@
                             </Button.Flyout>
                         </Button>
                     </Grid>
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                        <ComboBox x:Name="Groups" HorizontalAlignment="Stretch" SelectionChanged="GroupChanged" AutomationProperties.Name="指令分组"/>
+                        <Button x:Name="AddCommand" Grid.Column="1" Click="NewCommand" AutomationProperties.Name="新建指令">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE710;" FontSize="13"/>
+                                <TextBlock Text="新建指令"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <Grid x:Name="LibraryActions" Grid.Row="2" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                        <CheckBox x:Name="SelectGroupCommands" Content="全选" MinWidth="0" Click="SelectVisibleCommands"/>
+                        <TextBlock Grid.Column="1" x:Name="LibraryCount" Style="{StaticResource Caption}"/>
+                        <Button Grid.Column="2" x:Name="MoveSelected" Content="移动分组…" Click="MoveCommands"/>
+                        <Button Grid.Column="3" x:Name="DeleteSelected" Content="删除" Click="DeleteCommands"/>
+                    </Grid>
+                    <ScrollViewer x:Name="LibraryScroll" Grid.Row="3" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="Library" Margin="0,0,18,0"/>
+                    </ScrollViewer>
                 </Grid>
                 <Grid x:Name="ChecksumPage" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto" RowSpacing="12">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -1027,15 +1039,16 @@
                         </Grid>
                         <TextBlock Grid.Row="1" x:Name="UpdateDetail" Margin="0,12,0,0" Text="仅在你确认后下载。更新不会自动安装或断开串口。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         <ProgressBar Grid.Row="2" x:Name="UpdateProgress" Margin="0,12,0,0" Visibility="Collapsed" IsIndeterminate="True"/>
-                        <StackPanel Grid.Row="3" x:Name="PackageOptions" Margin="0,12,0,0" Orientation="Horizontal" Spacing="10" Visibility="Collapsed">
-                            <ComboBox x:Name="PackageKind" Width="184" SelectedIndex="0" AutomationProperties.Name="更新包类型" SelectionChanged="PackageChanged">
+                        <Grid Grid.Row="3" x:Name="PackageOptions" Margin="0,12,0,0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6" HorizontalAlignment="Left" Visibility="Collapsed">
+                            <ComboBox x:Name="PackageKind" MaxWidth="174" MinWidth="118" HorizontalAlignment="Stretch" SelectedIndex="0" AutomationProperties.Name="更新包类型" SelectionChanged="PackageChanged">
                                 <ComboBoxItem Content="安装程序 · x64"/>
                                 <ComboBoxItem Content="便携 ZIP · x64"/>
                             </ComboBox>
-                            <Button x:Name="GetPackage" Click="DownloadClicked" Content="下载并验证" Style="{StaticResource AccentButtonStyle}"/>
-                            <Button x:Name="RevealPackage" Click="RevealClicked" Content="打开文件夹" Visibility="Collapsed"/>
-                            <Button Click="LaterClicked" Content="稍后更新" Style="{StaticResource Tool}"/>
-                        </StackPanel>
+                            <Button x:Name="GetPackage" Grid.Column="1" Click="DownloadClicked" Content="下载并验证" Style="{StaticResource AccentButtonStyle}"/>
+                            <Button x:Name="InstallPackage" Grid.Column="1" Content="立即安装" Style="{StaticResource AccentButtonStyle}" Click="InstallClicked" Visibility="Collapsed"/>
+                            <Button x:Name="RevealPackage" Grid.Column="2" Click="RevealClicked" Content="打开文件夹" Visibility="Collapsed"/>
+                            <Button Grid.Column="3" Click="LaterClicked" Content="稍后更新" Style="{StaticResource Tool}"/>
+                        </Grid>
                         <Expander Grid.Row="4" x:Name="NotesPanel" Margin="0,12,0,0" Header="版本说明" Visibility="Collapsed" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                             <TextBlock x:Name="ReleaseNotes" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                         </Expander>
