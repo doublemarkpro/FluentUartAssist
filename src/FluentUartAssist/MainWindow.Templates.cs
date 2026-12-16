@@ -26,16 +26,17 @@ public sealed partial class MainWindow
         BusViews.SelectedItem = SelectedGroup.Group.Fields.Length > 0 ? FieldTab : RawTab;
     }
 
-    private async Task ReplaceTemplate(DeviceTemplate data, bool demo)
+    private async Task<bool> ReplaceTemplate(DeviceTemplate data, bool demo)
     {
         var confirm = Dialog("替换当前模板",
             $"载入 {data.Groups.Length} 个读取组，共 {data.Groups.Sum(g => g.Fields.Length)} 个字段。当前配置及历史将被替换，连接方式切回模拟设备。", "载入");
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary || _busCancel != null || _closed) return;
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary || _busCancel != null || _closed) return false;
         BusSource.SelectedIndex = 0;
         if (demo) _demoBus = new();
         ApplyTemplate(data);
         SaveTemplate();
         RenderBus();
+        return true;
     }
 
     private async void RestoreDemo() => await ReplaceTemplate(new(1, [PollGroup.Demo()]), true);

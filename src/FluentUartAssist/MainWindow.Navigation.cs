@@ -59,8 +59,8 @@ public sealed partial class MainWindow
         if (bus && SlaveSelected) SlaveLink.Content = Root.ActualWidth < 730 ? "联调…" : "主站联调…";
         SerialFooter.Visibility = bus ? Visibility.Collapsed : Visibility.Visible;
         BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
-        TcpBar.Visibility = bus && !SlaveSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-        bool config = (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
+        TcpBar.Visibility = bus && !SlaveSelected && !PointSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+        bool config = (bus && PointSelected) || (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
             || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;

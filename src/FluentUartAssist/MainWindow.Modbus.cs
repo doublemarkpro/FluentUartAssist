@@ -396,7 +396,7 @@ public sealed partial class MainWindow
                 LogFrame(g, request, client, g.Elapsed, failure);
                 try { _csv?.Append(DateTime.Now, g.Group, error == null ? g.Bytes : null, error, BusEndpoint); }
                 catch (Exception ex) { Notify(ex.Message); await CloseCsv(); }
-                if (BusLayout.Visibility == Visibility.Visible && !SlaveSelected)
+                if (BusLayout.Visibility == Visibility.Visible && !SlaveSelected && !PointSelected)
                 {
                     if (g == SelectedGroup) RenderBus();
                     else { RefreshAlarms(); UpdateTotals(); RenderFrames(); RenderBoard(g); }

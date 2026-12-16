@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="UpdateKey.pem" LogicalName="UpdateKey.pem" />
+    <PackageReference Include="ExcelDataReader" Version="3.9.0" />
     <PackageReference Include="System.IO.Ports" Version="10.0.15" />
   </ItemGroup>
 </Project>

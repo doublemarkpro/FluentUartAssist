@@ -49,10 +49,12 @@ public sealed partial class MainWindow
     private void SwitchRole()
     {
         SlavePane.Visibility = SlaveSelected ? Visibility.Visible : Visibility.Collapsed;
-        MasterPane.Visibility = SlaveSelected ? Visibility.Collapsed : Visibility.Visible;
+        PointPane.Visibility = PointSelected ? Visibility.Visible : Visibility.Collapsed;
+        if (PointSelected) ShowBooks();
+        MasterPane.Visibility = SlaveSelected || PointSelected ? Visibility.Collapsed : Visibility.Visible;
         UpdateHeader();
         UpdateBus();
-        if (SlaveSelected) RenderSlave(); else RenderBus();
+        if (SlaveSelected) RenderSlave(); else if (!PointSelected) RenderBus();
     }
 
     private void LoadUnits(int unit)

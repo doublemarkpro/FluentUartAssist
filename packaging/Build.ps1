@@ -39,7 +39,7 @@ try {
     }
     $exe = Join-Path $app 'FluentUartAssist.exe'
     if ((Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0] -ne $version) { throw 'App version mismatch' }
-    Copy-Item -LiteralPath 'docs/回环示例.csv','docs/验收-1.0.4.md','packaging/使用说明.txt' -Destination $app
+    Copy-Item -LiteralPath 'docs/回环示例.csv','docs/设备点表示例.csv','docs/验收-1.0.4.md','packaging/使用说明.txt' -Destination $app
     if (Test-Path -LiteralPath "docs/发布说明-$version.md") {
         Copy-Item -LiteralPath "docs/发布说明-$version.md" -Destination $app
     }
@@ -47,6 +47,7 @@ try {
     $deps = (Get-Content "$app/FluentUartAssist.deps.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys
     $licenses = [IO.Directory]::CreateDirectory("$app/ThirdParty").FullName
     $deps | Set-Content "$licenses/Dependencies.txt"
+    Copy-Item -LiteralPath 'packaging/ExcelDataReader-LICENSE.txt' -Destination $licenses
     foreach ($dep in $deps) {
         $path = Join-Path $nuget ($dep.ToLowerInvariant() -replace '^runtimepack\.','')
         if (!(Test-Path $path)) { continue }

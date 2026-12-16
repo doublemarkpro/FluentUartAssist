@@ -55,10 +55,10 @@ public sealed partial class MainWindow
         });
     }
 
-    private async Task<string?> PickOpen(string type)
+    private async Task<string?> PickOpen(params string[] types)
     {
         var picker = new FileOpenPicker();
-        picker.FileTypeFilter.Add(type);
+        foreach (string type in types) picker.FileTypeFilter.Add(type);
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         return (await picker.PickSingleFileAsync())?.Path;
     }

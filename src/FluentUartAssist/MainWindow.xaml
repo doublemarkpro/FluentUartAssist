@@ -561,6 +561,7 @@
                     <SelectorBar x:Name="BusRole" Margin="-8,0,0,0">
                         <SelectorBarItem x:Name="MasterRole" Text="主站轮询" IsSelected="True"/>
                         <SelectorBarItem x:Name="SlaveRole" Text="从站模拟"/>
+                        <SelectorBarItem x:Name="PointRole" Text="设备模板"/>
                     </SelectorBar>
                     <TextBlock x:Name="SlaveInfo" Grid.Column="1" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                     <Button Grid.Column="2" x:Name="StopListener" Visibility="Collapsed" Click="ToggleSlave" Content="停止从站"/>
@@ -736,6 +737,31 @@
                         <TextBlock x:Name="BusBytes" FontFamily="Consolas" FontSize="13" Text="Payload  —" IsTextSelectionEnabled="True"/>
                     </ScrollViewer>
                 </Grid>
+                </Grid>
+                <Grid x:Name="PointPane" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                    <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,Auto" RowSpacing="8">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                            <ComboBox x:Name="BookList" HorizontalAlignment="Stretch" AutomationProperties.Name="设备模板" SelectionChanged="BookChanged"/>
+                            <Button Grid.Column="1" Content="导入点表…" Click="ReadBook" ToolTipService.ToolTip="Excel、CSV、JSON"/>
+                            <Button Grid.Column="2" Content="另存…" Click="SaveBook"/>
+                            <Button Grid.Column="3" Content="导出…" Click="ExportBook"/>
+                            <Button Grid.Column="4" Content="删除" x:Name="RemoveBook" Click="DeleteBook"/>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12">
+                            <ComboBox x:Name="BookGroup" HorizontalAlignment="Stretch" AutomationProperties.Name="点表分组" SelectionChanged="BookGroupChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="BookSummary" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                    </Grid>
+                    <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Padding="12" RowSpacing="8">
+                        <TextBlock x:Name="BookDetails" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <ListView x:Name="BookFields" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="点表预览"/>
+                    </Grid>
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock Style="{StaticResource Caption}" Text="支持 Excel、CSV、JSON" TextTrimming="CharacterEllipsis"/>
+                        <Button Grid.Column="1" Content="复用本组字段…" Click="ShareFields"/>
+                        <Button Grid.Column="2" Content="生成从站…" Click="BuildSlave"/>
+                        <Button Grid.Column="3" Content="生成主站…" Style="{StaticResource AccentButtonStyle}" Click="BuildMaster"/>
+                    </Grid>
                 </Grid>
                 <Grid x:Name="SlavePane" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="10">
                     <Grid Style="{StaticResource Panel}" Padding="12,10" RowDefinitions="Auto,Auto" RowSpacing="8">
