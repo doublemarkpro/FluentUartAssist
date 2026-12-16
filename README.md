@@ -1,14 +1,14 @@
 # FluentUartAssist
 
-面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.4.7**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
+面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.4.8**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
 
-[1.4.7 发布说明](docs/发布说明-1.4.7.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[1.4.8 发布说明](docs/发布说明-1.4.8.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
 1. 使用 Windows x64。轻量安装程序约 8.5 MB，使用共享的 .NET 10 x64 和 Windows App Runtime 2.7 x64。缺少组件时会先确认再下载，两者合计约 156 MB。离线或无管理员权限时，可将自带运行库的便携 ZIP 解压到新文件夹，保留所有依赖文件，双击 `FluentUartAssist.exe`。公开版本见 [GitHub Releases](https://github.com/doublemarkpro/FluentUartAssist/releases)。
 2. 点「使用本地回环测试」，输入 `AT+READ?`，选择 CRLF，核对预览的 10 B，按 Ctrl + Enter。日志会显示相同内容的 TX 与 RX。回环只在本机内存里工作。
-3. 使用真实设备前先断开回环。选中 COM 口、波特率和通信参数，点「连接」。设备名过长时，悬停串口选择框可查看全名。连接后按钮变为红色「× 断开」。程序会周期性更新端口列表，启动或设备重新插入时都不会自动打开串口。
+3. 使用真实设备前先断开回环。选中 COM 口、波特率和通信参数，点「连接」。设备名过长时，悬停串口选择框可查看全名。连接后按钮变为红底白字的「× 断开」。程序会周期性更新端口列表，启动或设备重新插入时都不会自动打开串口。
 4. 顶部「文本 / HEX」控制日志显示，底部下拉列表控制发送格式。两种发送格式分别保留草稿和行尾设置。编辑区默认不附加行尾。
 5. 「暂停」只冻结画面。清空日志保留字节计数，底部的复位按钮单独清零。日志支持跨行拖选、Ctrl+A 全选与 Ctrl+C 复制。选中时仍继续追加，按 Esc 解除选区。Ctrl+C 仅复制选区，无选区时可以点工具栏复制按钮复制当前显示的全部日志。按 F11 可收起或恢复顶部连接栏。上翻可回看，点「↓ 最新」或在日志中按 Ctrl+End 恢复自动跟随。开启自动滚动时，手动发送会退出回看并跟到最新回复。
 6. 右栏默认收起。点左侧星形按钮打开指令库和历史。「新建指令」位于分组框右侧，保存后自动定位并高亮。点指令名称填入发送框，点旁边的发送图标直接发出。拖动指令左边的六点手柄可排序，靠近列表上下边缘会滚动。按 Esc 可取消。点「管理」可勾选多条或全选当前分组，移动到已有或新建分组，也可以批量删除。批量发送每条占一行，悬停可查看名称、格式、间隔、重复次数和内容预览。
@@ -25,7 +25,7 @@
 17. 打开「网络调试」，在两次独立会话中分别选择 TCP 服务端和客户端，使用同一本机端口联调。MQTT 支持 3.1.1、QoS 0 和可选 TLS。
 18. 拖出左侧网络图标或「网络调试」页标题，也可点「独立窗口」。点「与串口并排」可让终端在左、网络在右。关闭独立窗口或点「收回主窗口」保留连接和收发记录。要停止网络通信，请点「断开」。
 
-## 1.4.7 的使用边界
+## 1.4.8 的使用边界
 
 - 收发编码可分别选择 UTF-8 或 GBK。支持 HEX、自定义波特率、数据位、奇偶校验、停止位和流控制。单次发送上限为 64 KiB，包含追加的行尾和校验。写入超时后请核对设备端实际接收量，程序不会自动重发。
 - 文本按 CR、LF、CRLF 换行，连续的接收片段可在同一行显示。单条 RX 记录不代表一帧协议报文。TX 表示系统写入调用成功，设备响应需看 RX。二进制建议使用 HEX 视图。
@@ -37,7 +37,7 @@
 - Modbus 工作区支持串口 RTU、ASCII 和独立 TCP 连接。报文生成器仍通过终端串口发送。批量发送和自动应答收起后继续运行，可从发送区停止。
 - TCP 从站默认仅限本机，必须手动启动监听。串口从站与串口主站请分别使用不同会话和相互连接的串口。每个会话单独保存从站配置，停止时保留写入数据。
 - 通用协议解析按解转义后整帧的字节偏移取值，最多 4096 字节。网络调试台的 TCP 日志按接收块显示，可把最近一个 RX 块送入协议解析框。
-- 1.4.7 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
+- 1.4.8 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -46,7 +46,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.4.7-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.4.8-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

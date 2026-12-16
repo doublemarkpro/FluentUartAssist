@@ -141,7 +141,8 @@ public sealed partial class MainWindow
         tile.Children.Add(body);
         TextBlock Label(string value, bool caption = false)
         {
-            var label = new TextBlock { Text = value, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             if (caption) label.Style = (Style)Root.Resources["Caption"];
             body.Children.Add(label);
             return label;
@@ -149,6 +150,7 @@ public sealed partial class MainWindow
         var title = new Button { Style = (Style)Root.Resources["Tool"], HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left, Content = new TextBlock { Text = g.Group.Name + "   ›",
             TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold } };
+        ToolTipService.SetToolTip(title, g.Group.Name);
         title.Click += (_, _) => OpenGroup(index);
         body.Children.Add(title);
         var description = Label(g.Group.Description, true);
@@ -165,6 +167,7 @@ public sealed partial class MainWindow
             {
                 var v = fields[i].Decode(g.Bytes);
                 values[i].Text = $"{v.Name}     {v.Text} {v.Unit}" + (v.Status is "正常" or "待读取" ? "" : "   ·   " + v.Status);
+                ToolTipService.SetToolTip(values[i], values[i].Text);
             }
             if (more != null) more.Text = g.Bytes == null ? "等待原始数据" : Packet.FormatHex(g.Bytes);
             description.Text = g.Group.Description + "   ·   " + PollStatus(g, index);

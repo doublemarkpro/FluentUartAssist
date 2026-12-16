@@ -81,6 +81,30 @@ public sealed partial class MainWindow
         }
     }
 
+    private static void SetConnectionStyle(Button button, bool connected)
+    {
+        var style = (Style)Application.Current.Resources[connected ? "DefaultButtonStyle" : "AccentButtonStyle"];
+        if (button.Style == style) return;
+        // Only the disconnect state uses the default template keys. Leave high contrast to Windows.
+        if (connected && !button.Resources.ThemeDictionaries.ContainsKey("Light"))
+        {
+            foreach (string theme in new[] { "Light", "Dark" })
+            {
+                var palette = new ResourceDictionary();
+                var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+                foreach (var (state, color) in new[] { ("", 0xC42B1Cu), ("PointerOver", 0xB3261Au), ("Pressed", 0x991F16u) })
+                {
+                    var fill = new SolidColorBrush(ColorOf(color));
+                    palette["ButtonBackground" + state] = fill;
+                    palette["ButtonBorderBrush" + state] = fill;
+                    palette["ButtonForeground" + state] = white;
+                }
+                button.Resources.ThemeDictionaries[theme] = palette;
+            }
+        }
+        button.Style = style;
+    }
+
     // WinUI control templates look up their own brush aliases. Keep high contrast on system resources.
     private void ApplyPalette(ResourceDictionary resources)
     {

@@ -61,13 +61,25 @@ public sealed partial class MainWindow
         _netDirty = true;
     }
 
+    private void NetworkResized(object sender, SizeChangedEventArgs args)
+    {
+        // The network controls may belong to a smaller, independent window.
+        NetInput.MaxHeight = args.NewSize.Height < 480 ? 66 : 86;
+    }
+
     private void UpdateNetworkOptions()
     {
         bool idle = _netCancel == null;
         NetMode.IsEnabled = NetHost.IsEnabled = NetPort.IsEnabled = NetBind.IsEnabled = NetBindPort.IsEnabled = idle;
         NetUser.IsEnabled = NetPassword.IsEnabled = NetTls.IsEnabled = NetSub.IsEnabled = NetClientId.IsEnabled = idle;
         NetRemote.Visibility = NetKind == NetworkMode.Server ? Visibility.Collapsed : Visibility.Visible;
-        NetLocal.Visibility = NetKind is NetworkMode.Server or NetworkMode.Udp ? Visibility.Visible : Visibility.Collapsed;
+        bool udp = NetKind == NetworkMode.Udp;
+        NetLocal.Visibility = NetKind == NetworkMode.Server || udp ? Visibility.Visible : Visibility.Collapsed;
+        NetLocalLabel.Visibility = udp ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(NetLocal, udp ? 1 : 0);
+        Grid.SetColumn(NetLocal, udp ? 0 : 1);
+        Grid.SetColumnSpan(NetLocal, udp ? 2 : 1);
+        NetLocal.Margin = new Thickness(0, udp ? 8 : 0, 0, 0);
         NetPeer.Visibility = NetKind == NetworkMode.Server ? Visibility.Visible : Visibility.Collapsed;
         NetBroker.Visibility = NetPublication.Visibility = NetKind == NetworkMode.Mqtt ? Visibility.Visible : Visibility.Collapsed;
         NetHint.Text = NetKind switch
@@ -78,6 +90,7 @@ public sealed partial class MainWindow
             _ => "TCP 按接收块显示   ·   选中文字可冻结显示"
         };
         NetworkDot.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
+        SetConnectionStyle(NetToggle, !idle);
         NetToggle.Content = !idle ? "断开" : NetKind is NetworkMode.Server or NetworkMode.Udp ? "开始监听" : "连接";
         NetSend.IsEnabled = !idle && _network?.Ready.IsCompletedSuccessfully == true;
     }

@@ -94,6 +94,7 @@ public sealed partial class MainWindow
         NewGroup.IsEnabled = !busy && _groups.Count < 32;
         BusSource.IsEnabled = !busy && _tcp == null;
         TcpHost.IsEnabled = TcpPort.IsEnabled = !busy && _tcp == null;
+        SetConnectionStyle(TcpConnect, _tcp != null);
         TcpConnect.Content = _tcp != null ? "断开 TCP" : "连接 TCP";
         TcpConnect.IsEnabled = !busy;
         ReconnectTcp.IsEnabled = !busy;
@@ -124,14 +125,26 @@ public sealed partial class MainWindow
             if (!EqualityComparer<T>.Default.Equals(rows[i], values[i])) rows[i] = values[i];
     }
 
+    private void GroupSummaryResized(object sender, SizeChangedEventArgs args)
+    {
+        if (_ready && args.NewSize.Width != args.PreviousSize.Width) UpdateGroupSummary();
+    }
+
+    private void UpdateGroupSummary()
+    {
+        if (_groups.Count == 0 || BusGroup.SelectedIndex >= _groups.Count) return;
+        var g = SelectedGroup;
+        string separator = GroupSummary.ActualWidth < 250 ? "\n" : " · ";
+        BusDescription.Text = g.Group.Description.Replace("   ·   ", " · ") + separator + PollStatus(g, _groups.IndexOf(g));
+    }
+
     private void RenderBus()
     {
         var g = SelectedGroup;
         int groupIndex = _groups.IndexOf(g);
         bool paused = _schedule?.Paused(groupIndex) ?? !g.Group.Enabled;
         GroupPause.Content = paused ? "启动该组" : "暂停该组";
-        BusDescription.Text = g.Group.Description + "  ·  " + PollStatus(g, groupIndex);
-        ToolTipService.SetToolTip(BusDescription, BusDescription.Text);
+        UpdateGroupSummary();
         BusState.Text = g.State.Length > 0 ? g.State : BusSource.SelectedIndex == 0
             ? "模拟设备  ·  不会连接实际设备，配置中可修改起始地址和周期。"
             : BusMode == ModbusMode.Tcp ? _tcp != null ? "已连接 TCP，等待读取。" : "请先连接 TCP 主机。"

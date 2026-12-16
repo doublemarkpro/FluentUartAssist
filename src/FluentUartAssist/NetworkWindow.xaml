@@ -5,7 +5,7 @@
     <Grid x:Name="FrameRoot" Padding="12,8,12,10" RowDefinitions="Auto,Auto,*" RowSpacing="4">
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
             <TextBlock x:Name="Counts" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                       TextWrapping="Wrap" VerticalAlignment="Center"/>
             <Button Grid.Column="1" Click="Arrange" ToolTipService.ToolTip="左侧显示串口终端，右侧显示网络调试">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon Glyph="&#xE89F;" FontSize="14"/>

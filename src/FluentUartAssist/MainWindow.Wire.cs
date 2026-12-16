@@ -55,7 +55,7 @@ public sealed partial class MainWindow
         _wireSpec = spec;
         ClearWire(this, new());
         string length = spec.FixedLength > 0 ? $"定长 {spec.FixedLength}" : $"长度 @{spec.LengthOffset} {spec.Adjustment:+0;-0;+0}";
-        WireSummary.Text = $"{Packet.FormatHex(spec.Header)}    ·    {length}    ·    {(spec.Check == "" ? "无校验" : spec.Check)}";
+        WireSummary.Text = $"{Packet.FormatHex(spec.Header)} · {length} · {(spec.Check == "" ? "无校验" : spec.Check)}";
         ToolTipService.SetToolTip(WireSummary, WireSummary.Text);
         var choices = spec.Fields.Where(f => !f.Textual).Select(f => f.Name).ToArray();
         WireField.ItemsSource = choices;
@@ -189,7 +189,7 @@ public sealed partial class MainWindow
         }
         WireTotals.Text = $"{_lastDrawn} 帧  ·  {bad} 异常" + (_offline is { Pending: > 0 } ? $"  ·  缓存 {_offline.Pending} B" : "");
         _wireRendering = true;
-        WireRows.ItemsSource = _displayFrames.Select(f => $"{f.Time:HH:mm:ss.fff}   {f.Bytes.Length} B   {f.Status}").ToArray();
+        WireRows.ItemsSource = _displayFrames.Select(f => $"{f.Time:HH:mm:ss.fff}  {f.Bytes.Length} B  {f.Status}").ToArray();
         WireRows.SelectedIndex = _displayFrames.Length > 0 ? 0 : -1;
         _wireRendering = false;
         ShowWireValues();
@@ -209,10 +209,7 @@ public sealed partial class MainWindow
         WireBytes.Text = row == null ? "" : Packet.FormatHex(row.Bytes);
         int index = WireValues.SelectedIndex;
         WireValues.ItemsSource = _wireSpec.Fields.Select((field, i) =>
-        {
-            var val = row?.Values.ElementAtOrDefault(i);
-            return $"{field.Name}    {val?.Text ?? "—"} {field.Unit}     {field.Format}    {val?.Raw}    {val?.Status}";
-        }).ToArray();
+            row?.Values.ElementAtOrDefault(i) ?? new DecodedValue(field.Name, field.Format, "", "—", field.Unit, "", null)).ToArray();
         if (index >= 0 && index < _wireSpec.Fields.Length) WireValues.SelectedIndex = index;
     }
 

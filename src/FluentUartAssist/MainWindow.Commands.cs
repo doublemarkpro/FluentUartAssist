@@ -54,7 +54,6 @@ public sealed partial class MainWindow
         Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 8);
         LineTools.Spacing = narrow ? 4 : 8;
         PlotSource.Width = narrow ? 105 : 128;
-        PlotRange.Width = narrow ? 122 : 134;
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
     }

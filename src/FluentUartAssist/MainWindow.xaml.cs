@@ -353,7 +353,7 @@ public sealed partial class MainWindow : Window
         Ports.IsEnabled = Refresh.IsEnabled = !_busy && !online;
         Baud.IsEnabled = Parameters.IsEnabled = !_busy && !online && !local;
         ConnectButton.IsEnabled = !_busy && (online || Ports.SelectedItem != null);
-        ConnectButton.Style = (Style)Application.Current.Resources[online ? "DefaultButtonStyle" : "AccentButtonStyle"];
+        SetConnectionStyle(ConnectButton, online);
         ConnectLabel.Text = online ? "断开" : taken ? "切换" : "连接";
         ConnectGlyph.Glyph = online ? "\uE711" : taken ? "\uE8A7" : "\uE71B";
         ToolTipService.SetToolTip(ConnectButton, taken ? $"已由 {owner!.SessionTitle} 占用，切换到该窗口" : null);

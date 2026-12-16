@@ -52,8 +52,7 @@ public sealed partial class MainWindow
         CheckedBadge.Visibility = NavUpdate.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         bool terminal = TerminalLayout.Visibility == Visibility.Visible;
         bool focused = terminal && FocusLog.IsChecked == true;
-        WorkspaceHeader.Visibility = focused ? Visibility.Collapsed : Visibility.Visible;
-        WorkspaceHeader.Height = terminal || NetLayout.Visibility == Visibility.Visible || WireLayout.Visibility == Visibility.Visible || BusLayout.Visibility == Visibility.Visible ? 52 : 70;
+        WorkspaceHeader.Height = SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible ? 70 : 52;
         TerminalLayout.Margin = new Thickness(0, focused ? 6 : 0, 0, 0);
         FocusIcon.Glyph = focused ? "\uE73F" : "\uE740";
         bool bus = BusLayout.Visibility == Visibility.Visible;
@@ -65,6 +64,10 @@ public sealed partial class MainWindow
         TcpBar.Visibility = bus && !SlaveSelected && !PointSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
         bool config = network || (bus && PointSelected) || (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
             || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
+        bool compactBus = bus && config && TcpBar.Visibility == Visibility.Collapsed &&
+            (Root.ActualHeight < 730 || Root.ActualWidth < 760);
+        WorkspaceHeader.Visibility = focused || compactBus ? Visibility.Collapsed : Visibility.Visible;
+        BusLayout.Margin = new Thickness(0, compactBus ? 6 : 0, 0, 0);
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
         Heading.Visibility = !config && Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;

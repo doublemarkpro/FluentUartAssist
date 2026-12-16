@@ -42,6 +42,12 @@
                     <Setter Property="Height" Value="32"/>
                     <Setter Property="Padding" Value="0"/>
                 </Style>
+                <DataTemplate x:Key="ChoiceLabel">
+                    <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding}"/>
+                </DataTemplate>
+                <DataTemplate x:Key="WrappedRow">
+                    <TextBlock Text="{Binding}" FontSize="13" TextWrapping="Wrap" Margin="0,3"/>
+                </DataTemplate>
                 <DataTemplate x:Key="CommandGrip">
                     <Border Width="24" Background="Transparent" VerticalAlignment="Stretch" ManipulationMode="None">
                         <PathIcon Width="9" Height="15" Opacity="0.58" Data="M0,0 h3 v3 h-3 Z M6,0 h3 v3 h-3 Z M0,6 h3 v3 h-3 Z M6,6 h3 v3 h-3 Z M0,12 h3 v3 h-3 Z M6,12 h3 v3 h-3 Z"/>
@@ -185,7 +191,7 @@
                 </StackPanel>
                 <StackPanel x:Name="TcpBar" Grid.Column="3" Orientation="Horizontal" Spacing="8" Visibility="Collapsed" VerticalAlignment="Center">
                     <CheckBox x:Name="ReconnectTcp" Content="轮询重连" MinWidth="0" ToolTipService.ToolTip="只在连续读取断开时重连，不会自动重发写入"/>
-                    <TextBox x:Name="TcpHost" Width="160" Text="127.0.0.1" MaxLength="253" AutomationProperties.Name="TCP 主机"/>
+                    <TextBox x:Name="TcpHost" Width="160" Text="127.0.0.1" MaxLength="253" AutomationProperties.Name="TCP 主机" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     <TextBox x:Name="TcpPort" Width="76" Text="502" MaxLength="5" AutomationProperties.Name="TCP 端口"/>
                     <Button x:Name="TcpConnect" Click="ToggleTcp" Content="连接 TCP" Style="{StaticResource AccentButtonStyle}"/>
                 </StackPanel>
@@ -221,11 +227,6 @@
                     </Button>
                     <Button Grid.Column="4" x:Name="ConnectButton" AutomationProperties.AutomationId="Connect" Click="ToggleConnection" MinWidth="92"
                             Style="{StaticResource AccentButtonStyle}" IsEnabled="False">
-                        <Button.Resources>
-                            <SolidColorBrush x:Key="ButtonForeground" Color="{ThemeResource SystemFillColorCritical}"/>
-                            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource SystemFillColorCritical}"/>
-                            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource SystemFillColorCritical}"/>
-                        </Button.Resources>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon x:Name="ConnectGlyph" Glyph="&#xE71B;" FontSize="16"/>
                             <TextBlock x:Name="ConnectLabel" Text="连接"/>
@@ -632,11 +633,11 @@
                 </Grid>
             </Grid>
             </Grid>
-            <Grid x:Name="WireLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,3*,2*" RowSpacing="10">
+            <Grid x:Name="WireLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,4*,2*" RowSpacing="8">
                 <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,Auto" RowSpacing="8">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
                         <Button x:Name="WireRule" Content="帧规则…" Click="EditWireRule"/>
-                        <TextBlock Grid.Column="1" x:Name="WireSummary" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="1" x:Name="WireSummary" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
                         <CheckBox Grid.Column="2" x:Name="WireRecord" Content="记录 CSV" MinWidth="0"/>
                         <Button Grid.Column="3" x:Name="WireToggle" Content="监听串口 RX" Style="{StaticResource AccentButtonStyle}" Click="ToggleWire"/>
                         <Button Grid.Column="4" Content="清空" Click="ClearWire"/>
@@ -650,11 +651,14 @@
                 <Grid Grid.Row="1" ColumnDefinitions="2*,3*" ColumnSpacing="10">
                     <Grid Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*,Auto" RowSpacing="6">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock x:Name="WireTotals" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="WireTotals" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <CheckBox Grid.Column="1" x:Name="WireHold" Content="冻结" MinWidth="0"/>
                         </Grid>
-                        <ListView x:Name="WireRows" Grid.Row="1" AutomationProperties.Name="最近 100 帧" SelectionChanged="SelectWireRow"/>
-                        <TextBox Grid.Row="2" x:Name="WireBytes" FontFamily="Consolas" IsReadOnly="True" PlaceholderText="解转义后的帧"/>
+                        <ListView x:Name="WireRows" Grid.Row="1" AutomationProperties.Name="最近 100 帧" SelectionChanged="SelectWireRow"
+                                  ItemTemplate="{StaticResource WrappedRow}">
+                            <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+                        </ListView>
+                        <TextBox Grid.Row="2" x:Name="WireBytes" FontFamily="Consolas" FontSize="13" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="66" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="解转义后的帧"/>
                     </Grid>
                     <Grid Grid.Column="1" Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*" RowSpacing="6">
                         <StackPanel x:Name="WireTools" Orientation="Horizontal" Spacing="5">
@@ -663,51 +667,70 @@
                             <Button Content="删除" Click="DeleteWireField"/>
                             <Button Content="复用…" Click="ImportWireFields" ToolTipService.ToolTip="复用主站读取组的字段"/>
                         </StackPanel>
-                        <ListView Grid.Row="1" x:Name="WireValues" AutomationProperties.Name="解析字段与结果" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+                        <ListView Grid.Row="1" x:Name="WireValues" AutomationProperties.Name="解析字段与结果">
+                            <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="Padding" Value="6,1,12,1"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="core:DecodedValue">
+                                    <Grid ColumnDefinitions="*,1.25*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6" Padding="0,2">
+                                        <TextBlock Text="{x:Bind Name}" TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"><Run Text="{x:Bind Text}"/> <Run Text="{x:Bind Unit}"/></TextBlock>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind Status}" Style="{StaticResource Caption}" TextWrapping="Wrap" MaxWidth="86"/>
+                                        <TextBlock Grid.Row="1" Grid.ColumnSpan="3" TextWrapping="Wrap" Style="{StaticResource Caption}"><Run Text="{x:Bind Format}"/>   ·   <Run FontFamily="Consolas" Text="{x:Bind Raw}"/></TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
                     </Grid>
                 </Grid>
-                <Grid Grid.Row="2" Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,*,Auto" RowSpacing="6">
+                <Grid Grid.Row="2" Style="{StaticResource Panel}" Padding="12,8" RowDefinitions="Auto,*,Auto" RowSpacing="6">
                     <Grid ColumnDefinitions="2*,3*" ColumnSpacing="10">
-                        <ComboBox x:Name="WireField" HorizontalAlignment="Stretch" AutomationProperties.Name="趋势字段"/>
-                        <TextBlock x:Name="WireValue" Grid.Column="1" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="WireField" HorizontalAlignment="Stretch" AutomationProperties.Name="趋势字段"/>
+                        <TextBlock x:Name="WireValue" Grid.Column="1" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </Grid>
                     <Canvas Grid.Row="1" x:Name="WireCanvas"/>
-                    <TextBlock Grid.Row="2" x:Name="WireRange" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="2" x:Name="WireRange" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                 </Grid>
             </Grid>
             <Grid x:Name="NetLayout" Grid.Row="2" Visibility="Collapsed">
-            <Grid x:Name="NetworkBody" RowDefinitions="Auto,*,Auto" RowSpacing="10">
-                <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="12" RowSpacing="8">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                        <ComboBox x:Name="NetMode" Width="132" AutomationProperties.Name="网络模式"/>
-                        <Grid x:Name="NetRemote" Grid.Column="1" ColumnDefinitions="*,94" ColumnSpacing="6">
-                            <TextBox x:Name="NetHost" Text="127.0.0.1" PlaceholderText="目标主机" MaxLength="255" AutomationProperties.Name="目标主机"/>
+            <Grid x:Name="NetworkBody" RowDefinitions="Auto,*,Auto" RowSpacing="8" SizeChanged="NetworkResized">
+                <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                        <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="NetMode" Width="132" AutomationProperties.Name="网络模式"/>
+                        <Grid x:Name="NetRemote" Grid.Column="1" ColumnDefinitions="*,78" ColumnSpacing="8">
+                            <TextBox x:Name="NetHost" Text="127.0.0.1" PlaceholderText="目标主机" MaxLength="255" AutomationProperties.Name="目标主机" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                             <TextBox Grid.Column="1" x:Name="NetPort" Text="8080" PlaceholderText="目标端口" MaxLength="5" AutomationProperties.Name="目标端口"/>
                         </Grid>
                         <Button Grid.Column="2" x:Name="NetToggle" Content="连接" Width="92" Style="{StaticResource AccentButtonStyle}" Click="ToggleNetwork"/>
+                        <Grid Grid.Row="1" Grid.ColumnSpan="2" x:Name="NetLocal" Visibility="Collapsed" ColumnDefinitions="Auto,*,78">
+                            <TextBlock x:Name="NetLocalLabel" Width="132" Margin="0,0,8,0" Text="本机监听" VerticalAlignment="Center"/>
+                            <TextBox x:Name="NetBind" Grid.Column="1" Margin="0,0,8,0" Text="127.0.0.1" PlaceholderText="本机 IP" MaxLength="64" AutomationProperties.Name="本机 IP" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            <TextBox x:Name="NetBindPort" Grid.Column="2" Text="8080" PlaceholderText="本机端口" MaxLength="5" AutomationProperties.Name="本机端口，0 为随机端口"/>
+                        </Grid>
                     </Grid>
-                    <Grid Grid.Row="1" x:Name="NetLocal" Visibility="Collapsed" ColumnDefinitions="Auto,*,94" ColumnSpacing="8">
-                        <TextBlock Text="本机监听" VerticalAlignment="Center"/>
-                        <TextBox x:Name="NetBind" Grid.Column="1" Text="127.0.0.1" PlaceholderText="本机 IP" MaxLength="64" AutomationProperties.Name="本机 IP"/>
-                        <TextBox x:Name="NetBindPort" Grid.Column="2" Text="8080" PlaceholderText="本机端口" MaxLength="5" AutomationProperties.Name="本机端口，0 为随机端口"/>
-                    </Grid>
-                    <Grid Grid.Row="1" x:Name="NetBroker" Visibility="Collapsed" RowDefinitions="Auto,Auto" RowSpacing="8">
+                    <Grid Grid.Row="1" x:Name="NetBroker" Margin="0,8,0,0" Visibility="Collapsed" RowDefinitions="Auto,Auto" RowSpacing="8">
                         <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
                             <TextBox x:Name="NetUser" MaxLength="256" PlaceholderText="用户名（可选）"/>
                             <PasswordBox x:Name="NetPassword" Grid.Column="1" MaxLength="1024" PlaceholderText="密码（不保存）"/>
                             <CheckBox x:Name="NetTls" Grid.Column="2" Content="TLS" MinWidth="0"/>
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
-                            <TextBox x:Name="NetClientId" PlaceholderText="Client ID（留空自动生成）" MaxLength="128"/>
+                            <TextBox x:Name="NetClientId" PlaceholderText="客户端 ID（可选）" AutomationProperties.Name="客户端 ID，留空自动生成" MaxLength="128" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                             <TextBlock Text="订阅主题" Grid.Column="1" VerticalAlignment="Center"/>
-                            <TextBox x:Name="NetSub" Grid.Column="2" Text="device/#" MaxLength="1024" PlaceholderText="订阅主题（可选）" AutomationProperties.Name="订阅主题"/>
+                            <TextBox x:Name="NetSub" Grid.Column="2" Text="device/#" MaxLength="1024" PlaceholderText="订阅主题（可选）" AutomationProperties.Name="订阅主题" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                         </Grid>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="1" Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*,Auto" RowSpacing="8">
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
-                        <TextBlock x:Name="NetStatus" Text="未连接" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <ComboBox x:Name="NetFormat" Grid.Column="1" Width="99" AutomationProperties.Name="收发格式"/>
+                        <TextBlock x:Name="NetStatus" Text="未连接" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="NetFormat" Grid.Column="1" Width="99" AutomationProperties.Name="收发格式"/>
                         <CheckBox x:Name="NetFreeze" Grid.Column="2" Content="冻结" MinWidth="0"/>
                         <Button Grid.Column="3" Content="复制" Click="CopyNetwork"/>
                         <Button Grid.Column="4" Content="清空" Click="ClearNetwork"/>
@@ -716,18 +739,18 @@
                         ScrollViewer.VerticalScrollBarVisibility="Auto" FontFamily="Consolas" VerticalAlignment="Stretch"
                         VerticalContentAlignment="Top" FontSize="13" PlaceholderText="等待收发数据…" AutomationProperties.Name="网络收发日志"/>
                     <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                        <TextBlock x:Name="NetHint" Text="选择日志内容可冻结显示" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="NetHint" Text="选择日志内容可冻结显示" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                         <Button Grid.Column="1" Click="TransferPacket" Content="最近 RX → 协议解析" ToolTipService.ToolTip="复制最后一个接收块到解析框，TCP 读取块可能只包含部分帧"/>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="2" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="10" RowSpacing="8">
-                    <ComboBox x:Name="NetPeer" HorizontalAlignment="Stretch" Visibility="Collapsed" PlaceholderText="选择发送目标" AutomationProperties.Name="发送目标"/>
+                    <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="NetPeer" HorizontalAlignment="Stretch" Visibility="Collapsed" PlaceholderText="选择发送目标" AutomationProperties.Name="发送目标"/>
                     <Grid x:Name="NetPublication" Visibility="Collapsed" ColumnDefinitions="Auto,*" ColumnSpacing="8">
                         <TextBlock Text="发布主题" VerticalAlignment="Center"/>
-                        <TextBox Grid.Column="1" x:Name="NetPub" Text="device/test" MaxLength="1024" PlaceholderText="发布主题" AutomationProperties.Name="发布主题"/>
+                        <TextBox Grid.Column="1" x:Name="NetPub" Text="device/test" MaxLength="1024" PlaceholderText="发布主题" AutomationProperties.Name="发布主题" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </Grid>
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                        <TextBox x:Name="NetInput" PlaceholderText="输入要发送的数据" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="96" MaxLength="196608" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                        <TextBox x:Name="NetInput" VerticalAlignment="Bottom" PlaceholderText="输入要发送的数据" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="96" MaxLength="196608" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                         <ComboBox Grid.Column="1" Width="100" x:Name="NetEnding" VerticalAlignment="Bottom" AutomationProperties.Name="附加行尾"/>
                         <Button Grid.Column="2" Content="发送" Width="92" x:Name="NetSend" Click="SendNetwork" VerticalAlignment="Bottom" Style="{StaticResource AccentButtonStyle}" IsEnabled="False"/>
                     </Grid>
@@ -741,25 +764,27 @@
                         <SelectorBarItem x:Name="SlaveRole" Text="从站模拟"/>
                         <SelectorBarItem x:Name="PointRole" Text="设备模板"/>
                     </SelectorBar>
-                    <TextBlock x:Name="SlaveInfo" Grid.Column="1" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="SlaveInfo" Grid.Column="1" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                     <Button Grid.Column="2" x:Name="StopListener" Visibility="Collapsed" Click="ToggleSlave" Content="停止从站"/>
                 </Grid>
                 <Grid x:Name="MasterPane" Grid.Row="1" RowDefinitions="Auto,*,Auto" RowSpacing="10">
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="12,10" RowSpacing="8">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
                         <ComboBox x:Name="BusSource" Width="128" AutomationProperties.Name="Modbus 通信方式"/>
-                        <ComboBox x:Name="BusGroup" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="轮询组"/>
+                        <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="BusGroup" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="轮询组"/>
                         <Button Grid.Column="2" Content="配置…" x:Name="BusEdit" Click="EditBusGroup"/>
                         <Button Grid.Column="3" Click="BusMenu" AutomationProperties.Name="更多 Modbus 工具" ToolTipService.ToolTip="更多 Modbus 工具">
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                         </Button>
                     </Grid>
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
-                        <TextBlock x:Name="BusDescription" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                        <Grid x:Name="GroupSummary" SizeChanged="GroupSummaryResized">
+                            <TextBlock x:Name="BusDescription" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap"/>
+                        </Grid>
                         <Button Grid.Column="1" x:Name="GroupPause" Click="PauseGroup" Content="暂停该组" Visibility="Collapsed"/>
                         <Button x:Name="CsvToggle" Grid.Column="2" Content="记录 CSV" Click="ToggleCsv"/>
                         <Button x:Name="BusRead" Grid.Column="3" Content="读取一次" Click="ReadBusOnce"/>
-                        <Button x:Name="BusPoll" Grid.Column="4" Style="{StaticResource AccentButtonStyle}" MinWidth="100" Content="开始轮询" Click="PollBus"/>
+                        <Button x:Name="BusPoll" Grid.Column="4" Style="{StaticResource AccentButtonStyle}" MinWidth="84" Content="开始轮询" Click="PollBus"/>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*">
@@ -775,7 +800,7 @@
                     <Grid x:Name="BusBoard" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*" Padding="12,4,12,10" RowSpacing="8" SizeChanged="BoardResized">
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
                             <ToggleButton x:Name="TreeToggle" Click="ToggleTree" IsChecked="True" Content="设备树" ToolTipService.ToolTip="显示或隐藏站号和读取组"/>
-                            <TextBlock Grid.Column="1" x:Name="BoardSummary" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1" x:Name="BoardSummary" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Button Grid.Column="2" x:Name="PickWatch" Content="选择字段…" Click="PickWatched"/>
                             <Button Grid.Column="3" x:Name="NewGroup" Content="＋ 读取组" Click="AddReadGroup"/>
                         </Grid>
@@ -810,12 +835,12 @@
                     <Grid x:Name="FieldView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,4,0,4">
                         <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
                             <Button Grid.Column="4" Content="写工程值…" x:Name="WriteFieldValue" Click="WriteField"/>
-                            <TextBlock x:Name="FieldHint" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="FieldHint" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Button Grid.Column="1" Content="＋ 新建字段" Click="AddField"/>
                             <Button Grid.Column="2" x:Name="EditValue" Content="编辑…" Click="EditField"/>
                             <Button Grid.Column="3" x:Name="DeleteValue" Click="DeleteField" AutomationProperties.Name="移除字段" ToolTipService.ToolTip="移除字段"><FontIcon Glyph="&#xE74D;" FontSize="15"/></Button>
                         </Grid>
-                        <Grid Margin="18,4,18,8" Grid.Row="1" ColumnDefinitions="1.2*,2*,1.4*,1.6*,0.7*,0.9*">
+                        <Grid Margin="16,4,12,8" Grid.Row="1" ColumnDefinitions="1.2*,2*,1.4*,1.6*,0.7*,0.9*">
                             <TextBlock Text="名称" Style="{StaticResource Caption}"/>
                             <TextBlock Grid.Column="1" Text="偏移 · 类型 / 字节序" Style="{StaticResource Caption}"/>
                             <TextBlock Grid.Column="2" Text="原始字节" Style="{StaticResource Caption}"/>
@@ -827,12 +852,12 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="core:DecodedValue">
                                     <Grid ColumnDefinitions="1.2*,2*,1.4*,1.6*,0.7*,0.9*" MinHeight="36">
-                                        <TextBlock Grid.Column="0" Text="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding Format}" ToolTipService.ToolTip="{Binding Format}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="2" Text="{x:Bind Raw}" ToolTipService.ToolTip="{x:Bind Raw}" FontSize="13" FontFamily="Consolas" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="3" Text="{x:Bind Text}" ToolTipService.ToolTip="{x:Bind Text}" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="4" Text="{x:Bind Unit}" ToolTipService.ToolTip="{x:Bind Unit}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="5" Text="{x:Bind Status}" ToolTipService.ToolTip="{x:Bind Status}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="0" Text="{x:Bind Name}" ToolTipService.ToolTip="{x:Bind Name}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Format}" ToolTipService.ToolTip="{Binding Format}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind Raw}" ToolTipService.ToolTip="{x:Bind Raw}" FontSize="13" FontFamily="Consolas" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="3" Text="{x:Bind Text}" ToolTipService.ToolTip="{x:Bind Text}" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="4" Text="{x:Bind Unit}" ToolTipService.ToolTip="{x:Bind Unit}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="5" Text="{x:Bind Status}" ToolTipService.ToolTip="{x:Bind Status}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" TextTrimming="CharacterEllipsis"/>
                                     </Grid>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
@@ -840,33 +865,35 @@
                     </Grid>
                     <Grid x:Name="TrendView" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" Padding="16,8,16,12" RowSpacing="8">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                            <ComboBox x:Name="TraceField" Width="168" AutomationProperties.Name="曲线数据源" PlaceholderText="选择数值字段"/>
-                            <TextBlock Grid.Column="1" x:Name="TraceValue" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="TraceField" Width="168" AutomationProperties.Name="曲线数据源" PlaceholderText="选择数值字段"/>
+                            <TextBlock Grid.Column="1" x:Name="TraceValue" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"/>
                         </Grid>
                         <Grid Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="6" Padding="10">
                             <Canvas x:Name="TraceCanvas" SizeChanged="TraceSizeChanged"/>
                         </Grid>
-                        <TextBlock Grid.Row="2" x:Name="TraceRange" Style="{StaticResource Caption}"/>
+                        <TextBlock Grid.Row="2" x:Name="TraceRange" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                     </Grid>
-                    <ListView x:Name="AlarmView" Grid.Row="1" Visibility="Collapsed" AutomationProperties.Name="报警和恢复记录"/>
-                    <Grid x:Name="FrameView" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,Auto,*" Padding="14,4,14,10" RowSpacing="8">
-                        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
-                            <ComboBox x:Name="FrameKind" Width="126" AutomationProperties.Name="诊断视图"/>
+                    <ListView ItemTemplate="{StaticResource WrappedRow}" x:Name="AlarmView" Grid.Row="1" Visibility="Collapsed" AutomationProperties.Name="报警和恢复记录"/>
+                    <Grid x:Name="FrameView" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,Auto,*" Padding="14,4,14,10" RowSpacing="4">
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6" SizeChanged="ArrangeFrameTools">
+                            <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="FrameKind" Width="126" AutomationProperties.Name="诊断视图"/>
                             <CheckBox Grid.Column="1" x:Name="FrameScope" Content="当前组" MinWidth="0"/>
                             <ToggleButton Grid.Column="2" x:Name="FrameHold" Content="冻结" ToolTipService.ToolTip="仅冻结诊断视图，后台继续轮询和计数"/>
-                            <TextBlock Grid.Column="3" x:Name="FrameHint" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="3" x:Name="FrameHint" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Button Grid.Column="4" Content="复制详情" Click="CopyFrames"/>
                             <Button Grid.Column="5" x:Name="CopyList" Content="复制列表" Click="CopyFrameList"/>
                             <Button Grid.Column="6" Content="清空" Click="ClearFrames" ToolTipService.ToolTip="清除所有组的通信诊断和统计"/>
                         </Grid>
-                        <TextBlock x:Name="FrameStats" Grid.Row="1" TextWrapping="Wrap" FontSize="13" IsTextSelectionEnabled="True"/>
+                        <TextBlock x:Name="FrameStats" Grid.Row="1" TextWrapping="Wrap" FontSize="12" IsTextSelectionEnabled="True"/>
                         <Grid Grid.Row="2" ColumnDefinitions="2*,3*" ColumnSpacing="10">
                             <ListView x:Name="FrameList" AutomationProperties.Name="最近 200 次通信" SelectionChanged="SelectFrame">
+                                <!-- Polling can insert new results faster than the default entry animation. -->
+                                <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
                                         <StackPanel Padding="0,6" Spacing="2">
-                                            <TextBlock Text="{Binding Title}" FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Title}" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
@@ -880,11 +907,11 @@
                     </Grid>
                     <Grid x:Name="RawView" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="0,6,0,0">
                         <Grid ColumnDefinitions="*,Auto,Auto" Margin="16,0,12,8" ColumnSpacing="6">
-                            <TextBlock x:Name="RawHint" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="RawHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                             <Button Grid.Column="1" Content="解析所选…" Click="InspectRow"/>
                             <Button Grid.Column="2" x:Name="WriteRaw" Content="写入所选…" Click="WriteRegister"/>
                         </Grid>
-                        <Grid Grid.Row="1" Margin="18,4,18,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
+                        <Grid Grid.Row="1" Margin="16,4,12,8" ColumnDefinitions="1.4*,*,*,*,*,1.8*">
                             <TextBlock Text="地址" Style="{StaticResource Caption}"/>
                             <TextBlock Grid.Column="1" Text="字节.位" Style="{StaticResource Caption}"/>
                             <TextBlock Grid.Column="2" Text="HEX" Style="{StaticResource Caption}"/>
@@ -896,7 +923,7 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="core:RegisterRow">
                                     <Grid ColumnDefinitions="1.4*,*,*,*,*,1.8*" Height="32" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Bind Address}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{x:Bind Address}" FontSize="13" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Address}" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Grid.Column="1" Text="{x:Bind Offset}" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="2" Text="{x:Bind Hex}" FontFamily="Consolas" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="3" Text="{x:Bind Value}" VerticalAlignment="Center"/>
@@ -909,8 +936,8 @@
                     </Grid>
                     <TextBlock x:Name="BusEmpty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Text="点击「读取一次」查看设备数据" Style="{StaticResource Caption}"/>
                 </Grid>
-                <Grid Grid.Row="2" Style="{StaticResource Panel}" Padding="14,10" RowDefinitions="Auto,Auto" RowSpacing="6">
-                    <TextBlock x:Name="BusState" FontSize="13" TextWrapping="Wrap" MaxLines="2" IsTextSelectionEnabled="True"/>
+                <Grid Grid.Row="2" Style="{StaticResource Panel}" Padding="14,6" RowDefinitions="Auto,Auto" RowSpacing="4">
+                    <TextBlock x:Name="BusState" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontSize="13" TextWrapping="Wrap" MaxLines="2" IsTextSelectionEnabled="True"/>
                     <ScrollViewer Grid.Row="1" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                         <TextBlock x:Name="BusBytes" FontFamily="Consolas" FontSize="13" Text="Payload  —" IsTextSelectionEnabled="True"/>
                     </ScrollViewer>
@@ -919,23 +946,23 @@
                 <Grid x:Name="PointPane" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="10">
                     <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,Auto" RowSpacing="8">
                         <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
-                            <ComboBox x:Name="BookList" HorizontalAlignment="Stretch" AutomationProperties.Name="设备模板" SelectionChanged="BookChanged"/>
+                            <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="BookList" HorizontalAlignment="Stretch" AutomationProperties.Name="设备模板" SelectionChanged="BookChanged"/>
                             <Button Grid.Column="1" Content="导入点表…" Click="ReadBook" ToolTipService.ToolTip="Excel、CSV、JSON"/>
                             <Button Grid.Column="2" Content="另存…" Click="SaveBook"/>
                             <Button Grid.Column="3" Content="导出…" Click="ExportBook"/>
                             <Button Grid.Column="4" Content="删除" x:Name="RemoveBook" Click="DeleteBook"/>
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12">
-                            <ComboBox x:Name="BookGroup" HorizontalAlignment="Stretch" AutomationProperties.Name="点表分组" SelectionChanged="BookGroupChanged"/>
-                            <TextBlock Grid.Column="1" x:Name="BookSummary" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="BookGroup" HorizontalAlignment="Stretch" AutomationProperties.Name="点表分组" SelectionChanged="BookGroupChanged"/>
+                            <TextBlock Grid.Column="1" x:Name="BookSummary" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                         </Grid>
                     </Grid>
                     <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Padding="12" RowSpacing="8">
                         <TextBlock x:Name="BookDetails" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <ListView x:Name="BookFields" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="点表预览"/>
+                        <ListView ItemTemplate="{StaticResource WrappedRow}" x:Name="BookFields" Grid.Row="1" SelectionMode="None" AutomationProperties.Name="点表预览"/>
                     </Grid>
                     <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
-                        <TextBlock Style="{StaticResource Caption}" Text="支持 Excel、CSV、JSON" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Style="{StaticResource Caption}" Text="支持 Excel、CSV、JSON" TextWrapping="Wrap"/>
                         <Button Grid.Column="1" Content="复用本组字段…" Click="ShareFields"/>
                         <Button Grid.Column="2" Content="生成从站…" Click="BuildSlave"/>
                         <Button Grid.Column="3" Content="生成主站…" Style="{StaticResource AccentButtonStyle}" Click="BuildMaster"/>
@@ -950,13 +977,13 @@
                                     <TextBox x:Name="BindAddress" Text="127.0.0.1" MinWidth="114" MaxLength="48" PlaceholderText="本机 IP" AutomationProperties.Name="监听 IP" ToolTipService.ToolTip="默认只允许本机。指定网卡 IPv4 可供其他设备联调"/>
                                     <TextBox x:Name="BindPort" Grid.Column="1" Text="1502" Width="70" MaxLength="5" PlaceholderText="端口" AutomationProperties.Name="监听端口"/>
                                 </Grid>
-                                <TextBlock x:Name="SlaveSerialHint" Style="{StaticResource Caption}" Text="使用上方已连接的串口" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="SlaveSerialHint" Style="{StaticResource Caption}" Text="使用上方已连接的串口" Visibility="Collapsed" TextWrapping="Wrap"/>
                             </Grid>
                             <Button Grid.Column="2" x:Name="SlaveLink" Content="主站联调…" Click="LinkMaster" ToolTipService.ToolTip="用本窗口主站连接正在监听的 TCP 从站"/>
                             <Button Grid.Column="3" x:Name="SlaveStart" Style="{StaticResource AccentButtonStyle}" Content="开始监听" Click="ToggleSlave"/>
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="7">
-                            <ComboBox x:Name="SlaveUnits" HorizontalAlignment="Stretch" AutomationProperties.Name="模拟站号"/>
+                            <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="SlaveUnits" HorizontalAlignment="Stretch" AutomationProperties.Name="模拟站号"/>
                             <CheckBox Grid.Column="1" x:Name="SlaveOnline" Content="在线" MinWidth="0" Click="ToggleUnit"/>
                             <Button Grid.Column="2" x:Name="UnitEdit" Content="配置站点…" Click="EditStation"/>
                             <Button Grid.Column="3" x:Name="UnitNew" Content="＋ 新增站" Click="NewStation"/>
@@ -974,7 +1001,7 @@
                         </SelectorBar>
                         <Grid x:Name="SlaveData" Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*" Margin="0,4,0,6">
                             <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" Margin="14,0,12,6">
-                                <TextBlock x:Name="AreaTitle" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="AreaTitle" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                                 <Button Grid.Column="1" x:Name="PrevArea" Click="StepPage" ToolTipService.ToolTip="上一页" AutomationProperties.Name="上一页"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
                                 <TextBox Grid.Column="2" x:Name="AreaJump" Width="86" MaxLength="6" AutomationProperties.Name="零基地址" PlaceholderText="零基地址" KeyDown="JumpKey"/>
                                 <Button Grid.Column="3" Click="JumpArea" Content="定位"/>
@@ -982,8 +1009,8 @@
                                 <Button Grid.Column="5" Content="动态…" Click="EditSignal"/>
                                 <Button Grid.Column="6" Content="改值…" Click="EditCells"/>
                             </Grid>
-                            <TextBlock Grid.Row="1" x:Name="AreaHint" Margin="15,0,12,8" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-                            <Grid Grid.Row="2" Margin="18,3,20,6" ColumnDefinitions="1.15*,1.1*,*,*,*,1.9*">
+                            <TextBlock Grid.Row="1" x:Name="AreaHint" Margin="15,0,12,8" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <Grid Grid.Row="2" Margin="16,3,12,6" ColumnDefinitions="1.15*,1.1*,*,*,*,1.9*">
                                 <TextBlock Text="地址" Style="{StaticResource Caption}"/>
                                 <TextBlock Grid.Column="1" Text="PLC" Style="{StaticResource Caption}"/>
                                 <TextBlock Grid.Column="2" Text="HEX" Style="{StaticResource Caption}"/>
@@ -1008,14 +1035,14 @@
                         </Grid>
                         <Grid x:Name="SlaveHistory" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" Padding="12,4,12,12" RowSpacing="8">
                             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
-                                <TextBlock Text="最近 200 次通信 · 选中冻结" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+                                <TextBlock Text="最近 200 次通信 · 选中冻结" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                                 <ToggleButton x:Name="FreezeSlave" Grid.Column="1" Click="RefreshSlaveLog" Content="冻结"/>
                                 <Button Grid.Column="2" Click="CopySlaveLog" Content="复制详情"/>
                                 <Button Grid.Column="3" Click="ClearSlaveLog" Content="清空"/>
                             </Grid>
                             <ListView x:Name="SlaveFrames" Grid.Row="1" SelectionChanged="SelectSlaveFrame" AutomationProperties.Name="从站请求与响应">
                                 <ListView.ItemTemplate>
-                                    <DataTemplate><TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis" FontSize="13"/></DataTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="13"/></DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
                             <ScrollViewer Grid.Row="2" MaxHeight="140">
@@ -1126,7 +1153,7 @@
                     </Grid>
                 </StackPanel>
             </ScrollViewer>
-            <Grid x:Name="PlotLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="*,Auto" RowSpacing="12">
+            <Grid x:Name="PlotLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="*,Auto" RowSpacing="8">
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*,Auto" Padding="16,12,16,10" RowSpacing="9">
                     <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
                         <ComboBox x:Name="PlotSource" Width="128" SelectedIndex="0" SelectionChanged="SourceChanged" AutomationProperties.Name="采样来源">
@@ -1134,15 +1161,15 @@
                             <ComboBoxItem Content="示例回放"/>
                         </ComboBox>
                         <Button Grid.Column="1" Content="字段设置" Click="EditFields"/>
-                        <ComboBox Grid.Column="3" x:Name="PlotRange" Width="134" SelectedIndex="1" SelectionChanged="RangeChanged" AutomationProperties.Name="显示点数">
+                        <ComboBox Grid.Column="3" x:Name="PlotRange" Width="140" SelectedIndex="1" SelectionChanged="RangeChanged" AutomationProperties.Name="显示点数">
                             <ComboBoxItem Content="最近 50 点"/><ComboBoxItem Content="最近 200 点"/><ComboBoxItem Content="最近 1000 点"/>
                         </ComboBox>
                         <Button Grid.Column="4" x:Name="PlotPause" Content="暂停" Click="FreezePlot"/>
                         <Button Grid.Column="5" x:Name="PlotExport" Content="导出 CSV" Click="ExportSamples"/>
                     </Grid>
-                    <Grid Grid.Row="1" ColumnDefinitions="*,*,Auto">
-                        <CheckBox x:Name="CurveA" IsChecked="True" Click="CurveToggle" FontWeight="SemiBold" Foreground="{ThemeResource Transmit}"/>
-                        <CheckBox Grid.Column="1" x:Name="CurveB" IsChecked="True" Click="CurveToggle" FontWeight="SemiBold" Foreground="{ThemeResource Receive}"/>
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*,Auto" ColumnSpacing="8">
+                        <CheckBox x:Name="CurveA" IsChecked="True" Click="CurveToggle" FontWeight="SemiBold" Foreground="{ThemeResource Transmit}" ToolTipService.ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <CheckBox Grid.Column="1" x:Name="CurveB" IsChecked="True" Click="CurveToggle" FontWeight="SemiBold" Foreground="{ThemeResource Receive}" ToolTipService.ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <Button Grid.Column="2" x:Name="StopSending" Click="StopFromPlot" Visibility="Collapsed" Content="停止发送"/>
                     </Grid>
                     <Grid Grid.Row="2">
@@ -1150,16 +1177,16 @@
                         <TextBlock x:Name="NoPoints" Text="等待接收数据" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsHitTestVisible="False"/>
                     </Grid>
-                    <TextBlock Grid.Row="3" x:Name="PlotStatus" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="3" x:Name="PlotStatus" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                 </Grid>
                 <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto" Padding="16,10" RowSpacing="7">
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <TextBlock Text="采样记录" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="1" Margin="16,0,0,0" x:Name="SampleTime" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="1" Margin="16,0,0,0" x:Name="SampleTime" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                         <Button Grid.Column="2" Click="TrackLatest" x:Name="Latest" Style="{StaticResource Tool}" Content="跟随最新"/>
                     </Grid>
-                    <TextBlock Grid.Row="1" x:Name="SampleValue" FontFamily="Cascadia Mono, Consolas" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Grid.Row="2" x:Name="SampleRaw" FontFamily="Cascadia Mono, Consolas" IsTextSelectionEnabled="True" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="1" x:Name="SampleValue" FontFamily="Cascadia Mono, Consolas" TextWrapping="Wrap" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Row="2" x:Name="SampleRaw" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontFamily="Cascadia Mono, Consolas" IsTextSelectionEnabled="True" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                 </Grid>
             </Grid>
         </Grid>
@@ -1170,9 +1197,9 @@
                 <TextBlock Text="松开以独立显示网络调试" FontSize="13"/>
             </Border>
         </Canvas>
-        <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">
-            <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
             <TextBlock x:Name="BusActivity" Grid.Column="1" Style="{StaticResource Caption}" FontWeight="SemiBold" Foreground="{ThemeResource Receive}"/>
         </Grid>
         <Grid x:Name="SerialFooter" Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Padding="23,0" ColumnSpacing="12">

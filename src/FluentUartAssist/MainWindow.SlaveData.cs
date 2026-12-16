@@ -69,7 +69,7 @@ public sealed partial class MainWindow
         ushort[] data = _bank.Read(unit.Unit, area, _firstCell, count);
         PrevArea.IsEnabled = _firstCell > block.Start;
         NextArea.IsEnabled = _firstCell + count <= block.End;
-        AreaTitle.Text = $"站 {unit.Unit}   ·   {block.Start} – {block.End}   ·   共 {block.Count} 项";
+        AreaTitle.Text = $"站 {unit.Unit} · {block.Start}–{block.End} · 共 {block.Count} 项";
         bool bits = area < 2;
         AreaHint.Text = $"FC {area + 1:D2}   ·   {(area is 0 or 2 ? "主站可读写" : "主站只读")}   ·   延时 {unit.Delay} ms" +
             (unit.ExceptionCode != 0 ? $"   ·   强制异常 0x{unit.ExceptionCode:X2}" : "") +

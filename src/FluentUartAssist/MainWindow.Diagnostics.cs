@@ -8,6 +8,15 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
+    private void ArrangeFrameTools(object sender, SizeChangedEventArgs e)
+    {
+        bool stacked = e.NewSize.Width < 740;
+        Grid.SetRow(FrameHint, stacked ? 1 : 0);
+        Grid.SetColumn(FrameHint, stacked ? 0 : 3);
+        Grid.SetColumnSpan(FrameHint, stacked ? 7 : 1);
+        FrameHint.Margin = new Thickness(0, stacked ? 4 : 0, 0, 0);
+    }
+
     private readonly List<BusFrame> _frames = [];
     private readonly ObservableCollection<BusFrame> _shown = [];
     private readonly Stopwatch _busTime = new();
@@ -65,7 +74,9 @@ public sealed partial class MainWindow
         _scope = scope;
         var stats = scope == null ? _totals : SelectedGroup.Stats;
         bool report = _kind == 8;
-        FrameStats.Text = $"{(scope == null ? "全部组" : SelectedGroup.Group.Name)}   ·   请求 {stats.Requests}   ·   失败 {stats.Bad}   ·   成功率 {stats.SuccessRate:F1}%   ·   {stats.Latency}\n{stats.Breakdown}";
+        var name = scope == null ? "全部组" : SelectedGroup.Group.Name;
+        string details = $"{stats.Latency}\n{stats.Breakdown}".Replace("   ·   ", " · ");
+        FrameStats.Text = $"{name} · 请求 {stats.Requests} · 失败 {stats.Bad} · 成功率 {stats.SuccessRate:F1}% · {details}";
         FrameList.Visibility = report ? Visibility.Collapsed : Visibility.Visible;
         CopyList.Visibility = FrameList.Visibility;
         Grid.SetColumn(FrameDetail, report ? 0 : 1);

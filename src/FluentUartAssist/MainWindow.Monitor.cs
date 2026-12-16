@@ -112,15 +112,18 @@ public sealed partial class MainWindow
         double lo = values.Min(p => p.Value), hi = values.Max(p => p.Value);
         TraceRange.Text = $"{values[0].Time:HH:mm:ss} – {latest.Time:HH:mm:ss}   ·   最小 {lo:G6}   ·   最大 {hi:G6}   ·   最近 600 点";
         double w = TraceCanvas.ActualWidth, h = TraceCanvas.ActualHeight;
-        if (w < 2 || h < 2) return;
-        const double gutter = 84;
-        if (w <= gutter) return;
-        for (int i = 0; i <= 4; i++)
+        const double gutter = 90;
+        if (w <= gutter + 4 || h < 8) return;
+        // A short protocol preview may only have room for the two end labels.
+        double pad = Math.Min(h / 2, Math.Max(10, h * 0.07));
+        double Y(double fraction) => pad + (h - 2 * pad) * fraction;
+        int intervals = hi == lo ? 0 : Math.Min(4, (int)((h - 2 * pad) / 21));
+        for (int i = 0; h >= 20 && i <= intervals; i++)
         {
-            if (hi == lo && i != 2) continue;
-            double y = h * (0.07 + 0.86 * i / 4);
-            TraceCanvas.Children.Add(new Line { X1 = gutter, X2 = w, Y1 = y, Y2 = y, Stroke = TraceValue.Foreground, Opacity = 0.14 });
-            var label = new TextBlock { Text = (hi * (1 - i / 4d) + lo * i / 4d).ToString("G5"),
+            double ratio = intervals == 0 ? 0.5 : (double)i / intervals;
+            double y = Y(ratio);
+            TraceCanvas.Children.Add(new Line { X1 = gutter, X2 = w - 4, Y1 = y, Y2 = y, Stroke = TraceValue.Foreground, Opacity = 0.14 });
+            var label = new TextBlock { Text = (hi * (1 - ratio) + lo * ratio).ToString("G5"),
                 Width = gutter - 8, TextAlignment = TextAlignment.Right, Opacity = 0.75, FontSize = 12 };
             Canvas.SetTop(label, y - 9);
             TraceCanvas.Children.Add(label);
@@ -133,7 +136,7 @@ public sealed partial class MainWindow
             double ratio = duration > 0 ? Math.Clamp((values[i].Time - values[0].Time).TotalMilliseconds / duration, 0, 1)
                 : (double)i / Math.Max(1, values.Length - 1);
             double y = range > 0 && double.IsFinite(range) ? (values[i].Value - lo) / range : 0.5;
-            line.Points.Add(new Point(gutter + (w - gutter) * ratio, h * (0.93 - y * 0.86)));
+            line.Points.Add(new Point(gutter + (w - gutter - 4) * ratio, Y(1 - y)));
         }
         TraceCanvas.Children.Add(line);
         var dot = new Ellipse { Width = 7, Height = 7, Fill = line.Stroke };

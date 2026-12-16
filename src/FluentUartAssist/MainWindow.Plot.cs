@@ -176,10 +176,12 @@ public sealed partial class MainWindow
         DrawPlot();
     }
 
+    private const double PlotInset = 76;
+
     private void SelectPoint(object sender, TappedRoutedEventArgs args)
     {
-        if (_points.Length == 0 || Chart.ActualWidth <= 128) return;
-        double f = (args.GetPosition(Chart).X - 64) / (Chart.ActualWidth - 128);
+        if (_points.Length == 0 || Chart.ActualWidth <= 2 * PlotInset) return;
+        double f = (args.GetPosition(Chart).X - PlotInset) / (Chart.ActualWidth - 2 * PlotInset);
         _selected = (int)Math.Round(Math.Clamp(f, 0, 1) * (_points.Length - 1));
         if (!IsDemo) { _frozen = true; PlotPause.Content = "继续"; }
         DrawPlot();
@@ -210,29 +212,29 @@ public sealed partial class MainWindow
         NoPoints.Text = _points.Length == 0 ? "等待接收数据" : "当前记录没有匹配值，请检查字段设置";
         double w = Chart.ActualWidth, h = Chart.ActualHeight;
         if (w < 240 || h < 70 || !hasData) return;
-        double X(int index) => 64 + (w - 128) * index / Math.Max(1, _points.Length - 1);
+        double X(int index) => PlotInset + (w - 2 * PlotInset) * index / Math.Max(1, _points.Length - 1);
         double bottom = h - 26, height = bottom - 12;
         var ink = PlotStatus.Foreground;
         void Line(double x1, double y1, double x2, double y2, double opacity) =>
             Chart.Children.Add(new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = ink, StrokeThickness = 1, Opacity = opacity });
         void Label(string text, double left, double top, Brush color, TextAlignment align = TextAlignment.Center)
         {
-            var label = new TextBlock { Text = text, FontSize = 11, Width = 64, TextAlignment = align, Foreground = color, TextTrimming = TextTrimming.CharacterEllipsis };
+            var label = new TextBlock { Text = text, FontSize = 11, Width = PlotInset - 6, TextAlignment = align, Foreground = color, TextTrimming = TextTrimming.CharacterEllipsis };
             Canvas.SetLeft(label, left);
             Canvas.SetTop(label, top);
             Chart.Children.Add(label);
         }
-        int ticks = h < 170 ? 2 : 4;
+        int ticks = h < 90 ? 1 : h < 170 ? 2 : 4;
         for (int i = 0; i <= ticks; i++)
         {
             double y = bottom - i * height / ticks;
-            Line(64, y, w - 64, y, 0.21);
+            Line(PlotInset, y, w - PlotInset, y, 0.21);
         }
-        int steps = Math.Min(_points.Length - 1, Math.Max(1, (int)((w - 128) / 110)));
+        int steps = Math.Min(_points.Length - 1, Math.Max(1, (int)((w - 2 * PlotInset) / 110)));
         for (int i = 0; i <= steps; i++)
         {
             int index = (int)Math.Round(i * (_points.Length - 1.0) / Math.Max(steps, 1));
-            Label($"#{_points[index].Index}", X(index) - 32, h - 19, ink);
+            Label($"#{_points[index].Index}", X(index) - (PlotInset - 6) / 2, h - 19, ink);
         }
         if (_selected >= 0) Line(X(_selected), 8, X(_selected), bottom, .8);
         if (CurveA.IsChecked == true) Series(s => s.A, CurveA.Foreground, false);
@@ -249,7 +251,7 @@ public sealed partial class MainWindow
             if (max <= min) return;
             for (int j = 0; j <= ticks; j++)
                 Label((min + j * (max - min) / ticks).ToString("G4", CultureInfo.InvariantCulture),
-                      right ? w - 59 : -6, bottom - j * height / ticks - 8, color,
+                      right ? w - PlotInset + 6 : 0, bottom - j * height / ticks - 8, color,
                       right ? TextAlignment.Left : TextAlignment.Right);
             var geometry = new PathGeometry();
             PathFigure? figure = null;
