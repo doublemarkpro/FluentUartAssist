@@ -59,7 +59,7 @@ public static class TerminalRtf
         {
             if (part.Text.Length == 0) continue;
             Encode(part.Text.AsSpan(0, part.TimeStart));
-            bool grouped = style.Grouped && style.Labels;
+            bool grouped = style.Layout == LogLayout.Grouped && style.Labels;
             if (grouped && part.BodyStart > part.LabelStart) rtf.Append(@"\pard\sb90 ");
             if (part.LabelStart > part.TimeStart)
             {

@@ -12,7 +12,7 @@ public class TerminalTextTests
     [Fact]
     public void CrlfAcrossReadsIsOneParagraphAndEmptyLinesSurvive()
     {
-        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Grouped: false), null);
+        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Layout: LogLayout.Compact), null);
         var result = text.Append(Entry(1, "第一行\r")).Text + text.Append(Entry(2, "\n")).Text
             + text.Append(Entry(3, "second\n\nthird\rend\tA\0")).Text;
         Assert.Equal("↙ RX   第一行\r↙ RX   second\r\rthird\rend\tA\\x00", result);
@@ -22,7 +22,7 @@ public class TerminalTextTests
     [Fact]
     public void TransmitDoesNotBreakAReceiveDelimiterAndDelayedLfDoesNotAddABlankLine()
     {
-        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Grouped: false), null);
+        var text = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Layout: LogLayout.Compact), null);
         Assert.Equal("↙ RX   a\r", text.Append(Entry(1, "a\r")).Text);
         Assert.Equal("↗ TX   b\r", text.Append(Entry(2, "b\r\n", Direction.TX)).Text);
         Assert.Equal("↙ RX   c", text.Append(Entry(3, "\nc")).Text);
@@ -61,7 +61,7 @@ public class TerminalTextTests
     [Fact]
     public void SelectionOffsetsUseDocumentUnitsAndSearchHonorsCase()
     {
-        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(Grouped: false), null);
+        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(Layout: LogLayout.Compact), null);
         var first = fmt.Append(Entry(1, "Test 中文😀"));
         var next = fmt.Append(Entry(2, "test", Direction.TX));
         Assert.Equal("Test 中文😀", first.Text[first.BodyStart..]);
@@ -115,6 +115,27 @@ public class TerminalTextTests
         Assert.Contains(@"\par ", rtf);
         Assert.DoesNotContain(@"\u", rtf[..rtf.IndexOf(@"{\colortbl", StringComparison.Ordinal)].Replace(@"\uc1", ""));
         Assert.All(rtf, ch => Assert.True(char.IsAscii(ch)));
+    }
+
+    [Fact]
+    public void CompactIsTheDefaultAndGroupedIsRememberedAfterUpgrade()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            Assert.Equal(LogLayout.Compact, new Preferences().Terminal.Layout);
+            File.WriteAllText(path, """{"Terminal":{"Grouped":true,"Size":18,"Chinese":"宋体","FullDate":false}}""");
+            var upgraded = Preferences.Load(path);
+            Assert.Equal(new TerminalStyle(Chinese: "宋体", Size: 18, FullDate: false), upgraded.Terminal);
+            var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, false, upgraded.Terminal, null);
+            Assert.Equal("↙ RX   OK", fmt.Append(Entry(1, "OK")).Text);
+
+            var grouped = upgraded with { Terminal = upgraded.Terminal with { Layout = LogLayout.Grouped } };
+            LocalFiles.Save(path, grouped);
+            Assert.Equal(grouped, Preferences.Load(path));
+            Assert.Equal(LogLayout.Compact, (new TerminalStyle(Layout: (LogLayout)99)).Validated().Layout);
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

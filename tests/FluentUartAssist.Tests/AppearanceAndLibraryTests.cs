@@ -88,7 +88,7 @@ public sealed class AppearanceAndLibraryTests
     [InlineData(true)]
     public void CompactAndUnlabelledBodyUseConfiguredDirectionColors(bool labels)
     {
-        var style = new TerminalStyle(Labels: labels, Grouped: false);
+        var style = new TerminalStyle(Labels: labels, Layout: LogLayout.Compact);
         var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, false, style, null);
         var tx = fmt.Append(new(1, DateTime.UnixEpoch, Direction.TX, [65], 1));
         var rx = fmt.Append(new(2, DateTime.UnixEpoch, Direction.RX, [66], 1));

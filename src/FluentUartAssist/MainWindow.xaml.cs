@@ -64,7 +64,6 @@ public sealed partial class MainWindow : Window
         DateStyle.SelectedIndex = _style.FullDate ? 0 : 1;
         _appearance = source?._appearance ?? AppearanceOptions.Load(AppearancePath);
         InstallAccent();
-        LogLayout.SelectedIndex = _style.Grouped ? 0 : 1;
         ApplyFont();
         Records.Document.UndoLimit = 0;
         Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(TerminalShortcuts), true);
@@ -126,6 +125,8 @@ public sealed partial class MainWindow : Window
         RenderStatus();
         _display.Start();
         _devices.Start();
+        // The first tab stop is the session menu. Start in the composer without hiding keyboard focus cues.
+        Draft.Focus(FocusState.Programmatic);
         InitializeUpdates();
     }
 
@@ -457,7 +458,9 @@ public sealed partial class MainWindow : Window
         bool hex = ViewFormat.SelectedItem == ViewHex;
         ReceiveCharset.IsEnabled = !hex;
         Direction? filter = LogDirection.SelectedIndex switch { 1 => Direction.RX, 2 => Direction.TX, _ => null };
-        Timestamp.IsEnabled = LogLayout.IsEnabled = _style.Labels;
+        Timestamp.IsEnabled = CompactLayout.IsEnabled = GroupedLayout.IsEnabled = _style.Labels;
+        CompactLayout.IsChecked = _style.Layout == LogLayout.Compact;
+        GroupedLayout.IsChecked = _style.Layout == LogLayout.Grouped;
         var reformatted = _vm.Reformat(hex ? WireFormat.Hex : WireFormat.Text, Timestamp.IsChecked == true, RxEncoding, _style, filter);
         RenderLog(_vm.Project(reformatted, Following && SearchBar.Visibility != Visibility.Visible, reset: true), true);
         ScrollToLatest();

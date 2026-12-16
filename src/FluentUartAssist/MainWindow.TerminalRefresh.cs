@@ -1,9 +1,11 @@
+using FluentUartAssist.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using VirtualKey = Windows.System.VirtualKey;
 
@@ -195,10 +197,15 @@ public sealed partial class MainWindow
         else UpdateFollowState();
     }
 
-    private void LogLayoutChanged(object sender, SelectionChangedEventArgs args)
+    private void LogLayoutChanged(object sender, RoutedEventArgs args)
     {
-        if (!_ready || LogLayout.SelectedIndex < 0) return;
-        _style = _style with { Grouped = LogLayout.SelectedIndex == 0 };
+        var layout = ReferenceEquals(sender, GroupedLayout) ? LogLayout.Grouped : LogLayout.Compact;
+        if (_style.Layout == layout)
+        {
+            ((ToggleButton)sender).IsChecked = true;
+            return;
+        }
+        _style = _style with { Layout = layout };
         Reformat();
         SavePreferences();
     }

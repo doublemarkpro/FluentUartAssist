@@ -36,6 +36,7 @@ public sealed partial class MainWindow
         InitializeTools();
         ResizeDock();
         Root.SizeChanged += (_, _) => ResizeDock();
+        Records.SizeChanged += (_, _) => PositionDock();
         DraftRow.SizeChanged += (_, _) => ArrangeSendBar();
         ArrangeSendBar();
         SendBasics.SizeChanged += (_, _) => ArrangeSendBar();
@@ -48,6 +49,7 @@ public sealed partial class MainWindow
         double limit = _compact ? Root.ActualWidth - 270 : Root.ActualWidth - 730;
         Dock.Width = Math.Clamp(_toolWidth, 380, Math.Max(380, limit));
         Grid.SetColumn(Dock, _compact ? 0 : 1);
+        PositionDock();
         CenterEmptyArea();
         Dock.HorizontalAlignment = _compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         bool narrow = Root.ActualWidth < 710;
@@ -56,6 +58,14 @@ public sealed partial class MainWindow
         PlotSource.Width = narrow ? 105 : 128;
         VersionLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         SessionLabel.MaxWidth = narrow ? 90 : Root.ActualWidth < 800 ? 116 : 200;
+    }
+
+    private void PositionDock()
+    {
+        // An overlay must leave both the log toolbar and the optional search row accessible.
+        var rows = TerminalPanel.RowDefinitions;
+        double top = _compact ? TerminalPanel.BorderThickness.Top + rows[0].ActualHeight + rows[1].ActualHeight : 0;
+        Dock.Margin = new Thickness(12, top, 0, 0);
     }
 
     private void CenterEmptyArea()

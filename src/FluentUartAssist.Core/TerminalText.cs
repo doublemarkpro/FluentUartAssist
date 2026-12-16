@@ -2,8 +2,11 @@ using System.Text;
 
 namespace FluentUartAssist.Core;
 
+// Pre-1.4.9 settings always wrote the old Grouped default. Only a saved Layout overrides Compact.
+public enum LogLayout { Compact, Grouped }
+
 public sealed record TerminalStyle(string Latin = "Consolas", string Chinese = "Microsoft YaHei UI",
-    int Size = 14, bool Escaped = false, bool Labels = true, bool Grouped = true, bool FullDate = true)
+    int Size = 14, bool Escaped = false, bool Labels = true, LogLayout Layout = LogLayout.Compact, bool FullDate = true)
 {
     public TerminalStyle Validated()
     {
@@ -13,6 +16,7 @@ public sealed record TerminalStyle(string Latin = "Consolas", string Chinese = "
         {
             Latin = Valid(Latin) ? Latin : "Consolas",
             Chinese = Valid(Chinese) ? Chinese : "Microsoft YaHei UI",
+            Layout = Enum.IsDefined(Layout) ? Layout : LogLayout.Compact,
             Size = Math.Clamp(Size, 10, 30)
         };
     }
@@ -60,7 +64,7 @@ public sealed class TerminalText(WireFormat format, Charset charset, bool timest
         if (!_lineStart && (!flow || !continuous)) output.Append('\r');
         int time = output.Length;
         // One heading per burst, even when CRLF-delimited replies span many device reads.
-        bool grouped = style.Labels && style.Grouped;
+        bool grouped = style.Labels && style.Layout == LogLayout.Grouped;
         bool sameGroup = grouped && flow && continuous &&
             (entry.Time - _previous!.Time).TotalMilliseconds < 250 &&
             (entry.Time - _headingTime).TotalSeconds < 1;

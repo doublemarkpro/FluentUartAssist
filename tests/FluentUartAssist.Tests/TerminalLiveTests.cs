@@ -12,7 +12,7 @@ public sealed class TerminalLiveTests
     [Fact]
     public void GroupedHeadingDoesNotBreakLinesOrRepeatBetweenSerialReads()
     {
-        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(), null);
+        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(Layout: LogLayout.Grouped), null);
         var data = fmt.Append(PacketAt(10, "ATI\r\n", Direction.TX)).Text +
             fmt.Append(PacketAt(35, "ATI\r")).Text +
             fmt.Append(PacketAt(36, "\n\r\nQue")).Text +
@@ -26,7 +26,7 @@ public sealed class TerminalLiveTests
     [Fact]
     public void LongStreamsRepeatHeadingsOnlyAtLineBoundaries()
     {
-        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(), null);
+        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Layout: LogLayout.Grouped), null);
         for (int i = 0; i < 10; i++) fmt.Append(PacketAt(i * 100, "line\r\n"));
         Assert.Equal("↙ RX\rdata", fmt.Append(PacketAt(1000, "data")).Text);
         Assert.Equal("123\r", fmt.Append(PacketAt(1100, "123\r")).Text);
@@ -36,10 +36,10 @@ public sealed class TerminalLiveTests
     [Fact]
     public void IndependentHeadersForHexAndNewSessions()
     {
-        var fmt = new TerminalText(WireFormat.Hex, Charset.Utf8, false, new(), null);
+        var fmt = new TerminalText(WireFormat.Hex, Charset.Utf8, false, new(Layout: LogLayout.Grouped), null);
         Assert.Equal("↙ RX\r41 54", fmt.Append(PacketAt(1, "AT")).Text);
         Assert.Equal("\r↙ RX\r0D 0A", fmt.Append(PacketAt(2, "\r\n")).Text);
-        var txt = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(), null);
+        var txt = new TerminalText(WireFormat.Text, Charset.Utf8, false, new(Layout: LogLayout.Grouped), null);
         txt.Append(PacketAt(1, "OK\r\n"));
         Assert.Equal("↙ RX\rOK", txt.Append(PacketAt(2, "OK", session: 2)).Text);
     }
@@ -47,13 +47,13 @@ public sealed class TerminalLiveTests
     [Fact]
     public void HeaderAndBodyColorsPreserveSelectionOffsets()
     {
-        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(), null);
+        var fmt = new TerminalText(WireFormat.Text, Charset.Utf8, true, new(Layout: LogLayout.Grouped), null);
         var first = fmt.Append(PacketAt(101, "AT\r\n", Direction.TX));
         var second = fmt.Append(PacketAt(102, "数值\r\nOK"));
         var tail = fmt.Append(PacketAt(103, "!\r\n"));
         Assert.Equal("数值\rOK", second.Text[second.BodyStart..]);
         Assert.Equal("!\r", tail.Text);
-        string rtf = TerminalRtf.Build([first, second, tail], new(), 0, 0, 0, 0);
+        string rtf = TerminalRtf.Build([first, second, tail], new(Layout: LogLayout.Grouped), 0, 0, 0, 0);
         Assert.Contains(@"\cf4 \b ", rtf);
         Assert.Contains(@"\cf3 \b ", rtf);
         Assert.Contains(@"\li180 \cf3 !", rtf);
@@ -113,7 +113,7 @@ public sealed class TerminalLiveTests
         Assert.Equal(2, vm.Refresh()!.Value.Added.Length);
         Assert.Null(vm.Refresh());
         Assert.EndsWith("OK\r", vm.Text);
-        vm.Reformat(WireFormat.Text, false, Charset.Utf8, new(Grouped:false), null);
+        vm.Reformat(WireFormat.Text, false, Charset.Utf8, new(Layout: LogLayout.Compact), null);
         Assert.Equal("↗ TX   AT\r↙ RX   OK\r", vm.Text);
         vm.Reformat(WireFormat.Text, false, Charset.Utf8, new(Labels:false), null);
         Assert.Equal("AT\rOK\r", vm.Text);

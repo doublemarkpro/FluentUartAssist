@@ -37,7 +37,7 @@
                     <Setter Property="Padding" Value="8,4"/>
                 </Style>
                 <Style x:Key="LogTool" TargetType="Button" BasedOn="{StaticResource Tool}">
-                    <Setter Property="MinWidth" Value="32"/>
+                    <Setter Property="MinWidth" Value="28"/>
                     <Setter Property="Width" Value="32"/>
                     <Setter Property="Height" Value="32"/>
                     <Setter Property="Padding" Value="0"/>
@@ -237,7 +237,7 @@
             <InfoBar Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
             <Grid x:Name="TerminalLayout" Grid.Row="2" ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
             <Grid x:Name="TerminalPanel" RowDefinitions="42,Auto,*,38" Style="{StaticResource Panel}">
-                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="6,0,10,0">
+                <Grid x:Name="LogHeader" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="6,0,10,0" SizeChanged="ArrangeLogTools">
                     <SelectorBar x:Name="ViewFormat" VerticalAlignment="Center" SelectionChanged="ViewChanged">
                         <SelectorBarItem x:Name="ViewText" Text="文本" IsSelected="True"/>
                         <SelectorBarItem x:Name="ViewHex" Text="HEX"/>
@@ -248,7 +248,7 @@
                         <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
                     </ComboBox>
                     <StackPanel x:Name="LogTools" Grid.Column="4" Orientation="Horizontal" Spacing="3">
-                        <ToggleButton x:Name="FocusLog" Width="32" Height="32" Padding="0" Click="FocusLogClicked"
+                        <ToggleButton x:Name="FocusLog" MinWidth="28" Width="32" Height="32" Padding="0" Click="FocusLogClicked"
                                       ToolTipService.ToolTip="显示或隐藏连接栏 (F11)" AutomationProperties.Name="专注模式">
                             <FontIcon x:Name="FocusIcon" Glyph="&#xE740;" FontSize="16"/>
                         </ToggleButton>
@@ -285,6 +285,20 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
+                        <Button x:Name="LogFont" Style="{StaticResource LogTool}" Content="Aa" FontSize="15" FontWeight="SemiBold"
+                                Click="ChooseFont" AutomationProperties.Name="字体与显示" ToolTipService.ToolTip="字体与显示"/>
+                        <Border Style="{StaticResource Divider}"/>
+                        <ToggleButton x:Name="CompactLayout" Width="32" MinWidth="28" Height="32" Padding="0" Click="LogLayoutChanged"
+                                      AutomationProperties.Name="紧凑显示" ToolTipService.ToolTip="紧凑显示 · 收发标记与正文同一行">
+                            <PathIcon Width="16" Height="14" Data="M0,0 H3 V1.2 H0 Z M5,0 H16 V1.2 H5 Z
+                                M0,4 H3 V5.2 H0 Z M5,4 H16 V5.2 H5 Z M0,8 H3 V9.2 H0 Z M5,8 H16 V9.2 H5 Z
+                                M0,12 H3 V13.2 H0 Z M5,12 H16 V13.2 H5 Z"/>
+                        </ToggleButton>
+                        <ToggleButton x:Name="GroupedLayout" Margin="2,0,0,0" Width="32" MinWidth="28" Height="32" Padding="0" Click="LogLayoutChanged"
+                                      AutomationProperties.Name="分组显示" ToolTipService.ToolTip="分组显示 · 收发标记单独一行，正文缩进">
+                            <PathIcon Width="16" Height="14" Data="M0,0 H9 V1.5 H0 Z M3,3.5 H16 V4.7 H3 Z
+                                M0,8.5 H9 V10 H0 Z M3,12 H16 V13.2 H3 Z"/>
+                        </ToggleButton>
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="SearchBar" Grid.Row="1" Visibility="Collapsed" Padding="12,3,12,8"
@@ -327,27 +341,21 @@
                     </StackPanel>
                     </Grid>
                 </Grid>
-                <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Padding="10,0" ColumnSpacing="7">
+                <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="10,0" ColumnSpacing="7">
                     <CheckBox x:Name="Timestamp" Content="时间戳" IsChecked="True" Click="TimestampChanged" FontSize="13" MinWidth="0"/>
                     <CheckBox Grid.Column="1" x:Name="Follow" Content="自动滚动" IsChecked="True" Click="FollowChanged" FontSize="13" MinWidth="0"/>
                     <ComboBox Grid.Column="2" x:Name="LogDirection" SelectedIndex="0" Width="86" VerticalAlignment="Center"
                         AutomationProperties.Name="收发筛选" ToolTipService.ToolTip="筛选显示方向" SelectionChanged="DirectionChanged">
                         <ComboBoxItem Content="全部"/><ComboBoxItem Content="RX"/><ComboBoxItem Content="TX"/>
                     </ComboBox>
-                    <Button Grid.Column="3" Style="{StaticResource Tool}" Content="Aa" FontSize="15" Click="ChooseFont"
-                            FontWeight="SemiBold" AutomationProperties.Name="字体与显示" ToolTipService.ToolTip="字体与显示"/>
-                    <ComboBox x:Name="LogLayout" Grid.Column="4" Width="82" SelectedIndex="0" VerticalAlignment="Center"
-                              SelectionChanged="LogLayoutChanged" AutomationProperties.Name="日志排版" ToolTipService.ToolTip="分组显示或紧凑单行">
-                        <ComboBoxItem Content="分组"/><ComboBoxItem Content="紧凑"/>
-                    </ComboBox>
-                    <Button x:Name="JumpLive" Grid.Column="6" Style="{StaticResource Tool}" Visibility="Collapsed"
+                    <Button x:Name="JumpLive" Grid.Column="4" Style="{StaticResource Tool}" Visibility="Collapsed"
                             Click="JumpToLatest" ToolTipService.ToolTip="清除日志选区并恢复跟随 (Ctrl+End)" AutomationProperties.Name="回到最新">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                             <FontIcon FontSize="13" Glyph="&#xE74B;"/>
                             <TextBlock x:Name="JumpText" Text="最新" FontSize="12"/>
                         </StackPanel>
                     </Button>
-                    <TextBlock Grid.Column="5" x:Name="RecordCount" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextAlignment="Right"/>
+                    <TextBlock Grid.Column="3" x:Name="RecordCount" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" TextAlignment="Right"/>
                 </Grid>
             </Grid>
             <Grid x:Name="Composer" Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Margin="0,6,0,0" Padding="9,6">
@@ -1207,8 +1215,8 @@
             <TextBlock x:Name="RxTotal" Grid.Column="1" Text="0 B" Style="{StaticResource Caption}" Margin="-6,0,8,0"/>
             <TextBlock x:Name="TxMark" Grid.Column="2" Text="↗ TX" FontWeight="SemiBold" Style="{StaticResource Caption}" Foreground="{ThemeResource Transmit}"/>
             <TextBlock x:Name="TxTotal" Grid.Column="3" Text="0 B" Style="{StaticResource Caption}" Margin="-6,0,0,0"/>
-            <Button Grid.Column="4" Style="{StaticResource Tool}" Click="Reset" ToolTipService.ToolTip="收发计数清零" AutomationProperties.Name="收发计数清零">
-                <FontIcon Glyph="&#xE7A7;" FontSize="14"/>
+            <Button Grid.Column="4" Style="{StaticResource Tool}" Click="Reset" ToolTipService.ToolTip="收发计数清零，保留日志" AutomationProperties.Name="收发计数清零">
+                <FontIcon Glyph="&#xEA99;" FontSize="16"/>
             </Button>
             <TextBlock x:Name="SessionInfo" Grid.Column="5" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
             <StackPanel x:Name="LineTools" Grid.Column="6" Orientation="Horizontal" Spacing="8">

@@ -47,6 +47,20 @@ public sealed partial class MainWindow
         Draft.Focus(FocusState.Programmatic);
     }
 
+    private void ArrangeLogTools(object sender, SizeChangedEventArgs args)
+    {
+        // Use the terminal's width, which also changes when the tools pane is resized.
+        double width = args.NewSize.Width;
+        bool tight = width < 630;
+        LogTools.Spacing = width < 570 ? 0 : width < 650 ? 1 : 3;
+        ReceiveCharset.Width = tight ? 86 : 94;
+        foreach (var child in LogTools.Children)
+        {
+            if (child is Control button) button.Width = tight ? 28 : 32;
+            if (child is Border divider) divider.Margin = new Thickness(tight ? 2 : 6, 0, tight ? 2 : 6, 0);
+        }
+    }
+
     private void ArrangeSendBar()
     {
         // Auto columns can exceed the viewport before wrapping. Measure the input row instead.
@@ -57,7 +71,7 @@ public sealed partial class MainWindow
         SendOptions.Spacing = width < 685 ? 5 : 8;
         DraftClear.MinWidth = SaveCommand.MinWidth = compact ? 28 : 34;
         SendFormat.Width = compact ? 73 : 85;
-        SendCharset.Width = compact ? 80 : 91;
+        SendCharset.Width = compact ? 88 : 91;
         Ending.Width = compact ? 84 : 98;
         CheckMode.Width = compact ? 95 : 158;
         CrcChoice.Content = compact ? "CRC16" : "CRC-16 / MODBUS";
@@ -317,7 +331,7 @@ public sealed partial class MainWindow
         PreviewStyle();
         if (await Dialog("字体与显示", panel, "应用").ShowAsync() != ContentDialogResult.Primary) return;
         _style = new TerminalStyle(latin.SelectedItem as string ?? _style.Latin, chinese.SelectedItem as string ?? _style.Chinese,
-            double.IsFinite(size.Value) ? (int)Math.Round(size.Value) : 14, raw.IsChecked == true, labels.IsChecked == true, LogLayout.SelectedIndex == 0, _style.FullDate).Validated();
+            double.IsFinite(size.Value) ? (int)Math.Round(size.Value) : 14, raw.IsChecked == true, labels.IsChecked == true, _style.Layout, _style.FullDate).Validated();
         ApplyFont();
         Reformat();
         SavePreferences();
