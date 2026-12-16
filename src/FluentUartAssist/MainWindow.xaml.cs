@@ -368,7 +368,10 @@ public sealed partial class MainWindow : Window
             : "选择串口和波特率，然后点击连接。";
         TryLoopback.Visibility = online ? Visibility.Collapsed : Visibility.Visible;
         TryLoopback.IsEnabled = !_busy && _knownPorts != null;
-        ToolTipService.SetToolTip(Ports, Ports.SelectedItem as string ?? "选择串口");
+        // The disabled selector cannot receive pointer events while connected.
+        string portLabel = Ports.SelectedItem as string ?? "选择串口";
+        ToolTipService.SetToolTip(PortHost, portLabel);
+        AutomationProperties.SetHelpText(Ports, portLabel);
         UpdateSessionTitle();
         UpdateSend();
         RenderLines();

@@ -189,28 +189,49 @@
                     <TextBox x:Name="TcpPort" Width="76" Text="502" MaxLength="5" AutomationProperties.Name="TCP 端口"/>
                     <Button x:Name="TcpConnect" Click="ToggleTcp" Content="连接 TCP" Style="{StaticResource AccentButtonStyle}"/>
                 </StackPanel>
-                <StackPanel x:Name="SerialBar" Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <ComboBox x:Name="Ports" Width="185" PlaceholderText="选择串口" AutomationProperties.Name="串口"
-                              DropDownOpened="RefreshPorts" SelectionChanged="PortSelected"/>
-                    <Button x:Name="Refresh" Click="RefreshPorts" Padding="9,6" ToolTipService.ToolTip="刷新串口" AutomationProperties.Name="刷新串口">
+                <Grid x:Name="SerialBar" Grid.Column="2" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto,Auto,Auto"
+                      ColumnSpacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <Grid x:Name="PortHost" HorizontalAlignment="Right" MinWidth="156" MaxWidth="460" Background="Transparent">
+                        <ComboBox x:Name="Ports" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                  PlaceholderText="选择串口" AutomationProperties.Name="串口"
+                                  DropDownOpened="RefreshPorts" SelectionChanged="PortSelected">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource DefaultComboBoxItemStyle}">
+                                    <Setter Property="MinWidth" Value="320"/>
+                                    <Setter Property="MaxWidth" Value="460"/>
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                        </ComboBox>
+                    </Grid>
+                    <Button Grid.Column="1" x:Name="Refresh" Click="RefreshPorts" Width="34" Height="32" Padding="0" ToolTipService.ToolTip="刷新串口" AutomationProperties.Name="刷新串口">
                         <FontIcon Glyph="&#xE72C;" FontSize="15"/>
                     </Button>
-                    <ComboBox x:Name="Baud" Width="111" IsEditable="True" AutomationProperties.Name="波特率" ToolTipService.ToolTip="波特率（支持自定义）"/>
-                    <Button x:Name="Parameters" Click="Configure" Padding="11,5" ToolTipService.ToolTip="数据位、校验、停止位、流控制"
+                    <ComboBox Grid.Column="2" x:Name="Baud" Width="111" IsEditable="True" AutomationProperties.Name="波特率" ToolTipService.ToolTip="波特率（支持自定义）"/>
+                    <Button Grid.Column="3" x:Name="Parameters" Click="Configure" Height="32" Padding="11,0" ToolTipService.ToolTip="数据位、校验、停止位、流控制"
                             AutomationProperties.Name="串口参数">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE9E9;" FontSize="15"/>
+                            <FontIcon x:Name="ParameterGlyph" Glyph="&#xE9E9;" FontSize="15"/>
                             <TextBlock x:Name="Summary" Text="8-N-1"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="ConnectButton" AutomationProperties.AutomationId="Connect" Click="ToggleConnection" MinWidth="92"
+                    <Button Grid.Column="4" x:Name="ConnectButton" AutomationProperties.AutomationId="Connect" Click="ToggleConnection" MinWidth="92"
                             Style="{StaticResource AccentButtonStyle}" IsEnabled="False">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="ButtonForeground" Color="{ThemeResource SystemFillColorCritical}"/>
+                            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource SystemFillColorCritical}"/>
+                            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource SystemFillColorCritical}"/>
+                        </Button.Resources>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon x:Name="ConnectGlyph" Glyph="&#xE71B;" FontSize="16"/>
                             <TextBlock x:Name="ConnectLabel" Text="连接"/>
                         </StackPanel>
                     </Button>
-                </StackPanel>
+                </Grid>
             </Grid>
             <InfoBar Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
             <Grid x:Name="TerminalLayout" Grid.Row="2" ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
@@ -382,7 +403,7 @@
                                   AutomationProperties.Name="定时发送" ToolTipService.ToolTip="定时发送 (ms)"/>
                         <NumberBox x:Name="RepeatInterval" Value="1000" Minimum="10" Maximum="3600000" Width="98"
                                    SmallChange="100" SpinButtonPlacementMode="Compact" AutomationProperties.Name="间隔毫秒"/>
-                        <TextBlock Text="ms" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="ms" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
                     </StackPanel>
                     <TextBlock x:Name="ShortcutLabel" Grid.Column="3" Style="{StaticResource Caption}" Text="Ctrl + Enter" Margin="6,0,3,0"/>
                 </Grid>
@@ -577,11 +598,11 @@
                                         <Grid Grid.RowSpan="{Binding Span}" VerticalAlignment="Center">
                                             <CheckBox MinWidth="0" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                                       IsChecked="{x:Bind Enabled}" Click="SelectPlanCommand" AutomationProperties.Name="{Binding Command.Name}"/>
-                                            <TextBlock Text="{x:Bind Number}" IsHitTestVisible="False" Margin="24,0,0,0" TextAlignment="Center"
+                                            <TextBlock Text="{x:Bind Number}" IsHitTestVisible="False" Margin="24,0,0,2" TextAlignment="Center"
                                                        VerticalAlignment="Center" FontSize="12" FontFamily="Consolas"/>
                                         </Grid>
                                         <Grid Grid.Column="1" ColumnDefinitions="4*,5*" ColumnSpacing="6" VerticalAlignment="Center">
-                                            <TextBlock Grid.ColumnSpan="{Binding Span}" Text="{x:Bind Command.Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.ColumnSpan="{Binding Span}" Text="{x:Bind Command.Name}" Margin="0,-1,0,1" FontSize="13" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Grid.Column="1" Visibility="{x:Bind BatchVisibility}" Text="{x:Bind Details}" FontFamily="Cascadia Mono, Consolas"
                                                        FontSize="12" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         </Grid>

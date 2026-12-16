@@ -68,6 +68,9 @@ public sealed partial class MainWindow
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
         Heading.Visibility = !config && Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
+        SerialBar.Margin = new Thickness(Heading.Visibility == Visibility.Visible ? 12 : 0, 0, 0, 0);
+        SerialBar.ColumnSpacing = Root.ActualWidth < 800 ? 4 : 8;
+        ParameterGlyph.Visibility = Root.ActualWidth < 710 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OpenSettings(object sender, RoutedEventArgs args)

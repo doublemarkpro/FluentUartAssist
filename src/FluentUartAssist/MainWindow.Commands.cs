@@ -52,7 +52,6 @@ public sealed partial class MainWindow
         Dock.HorizontalAlignment = _compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
         bool narrow = Root.ActualWidth < 710;
         Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 8);
-        Ports.Width = narrow ? 125 : Root.ActualWidth < 870 ? 144 : 185;
         LineTools.Spacing = narrow ? 4 : 8;
         PlotSource.Width = narrow ? 105 : 128;
         PlotRange.Width = narrow ? 122 : 134;
