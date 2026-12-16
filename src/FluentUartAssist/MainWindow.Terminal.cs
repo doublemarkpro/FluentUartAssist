@@ -53,20 +53,20 @@ public sealed partial class MainWindow
         double width = DraftRow.ActualWidth;
         if (width <= 0) return;
         bool compact = width < 826;
-        SendBasics.Spacing = compact ? 3 : 5;
-        SendOptions.Spacing = compact ? 4 : 8;
+        SendBasics.Spacing = compact ? 4 : 5;
+        SendOptions.Spacing = width < 685 ? 5 : 8;
         DraftClear.MinWidth = SaveCommand.MinWidth = compact ? 28 : 34;
         SendFormat.Width = compact ? 73 : 85;
         SendCharset.Width = compact ? 80 : 91;
         Ending.Width = compact ? 84 : 98;
         CheckMode.Width = compact ? 95 : 158;
         CrcChoice.Content = compact ? "CRC16" : "CRC-16 / MODBUS";
-        Repeat.Content = compact ? "定时" : "定时发送";
+        Repeat.Content = width < 685 ? "定时" : "定时发送";
         RepeatInterval.Width = compact ? 80 : 100;
         RepeatInterval.SpinButtonPlacementMode = compact ? NumberBoxSpinButtonPlacementMode.Hidden : NumberBoxSpinButtonPlacementMode.Compact;
         Preview.MaxWidth = compact ? 108 : 210;
 
-        double gap = compact ? 6 : 14;
+        double gap = width < 685 ? 8 : 14;
         double needed = SendBasics.ActualWidth + SendOptions.ActualWidth + gap;
         bool wrap = needed > width;
         Grid.SetRow(SendOptions, wrap ? 1 : 0);

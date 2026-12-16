@@ -6,6 +6,7 @@ using Microsoft.UI;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -464,7 +465,8 @@ public sealed partial class MainWindow : Window
     {
         _vm.Paused = !_vm.Paused;
         if (_vm.Paused && !HoldingSelection) ExpandLogHistory();
-        PauseLabel.Text = _vm.Paused ? "继续" : "暂停";
+        AutomationProperties.SetName(Pause, _vm.Paused ? "继续显示" : "暂停显示");
+        ToolTipService.SetToolTip(Pause, _vm.Paused ? "继续显示" : "暂停显示，继续接收和计数");
         PauseGlyph.Glyph = _vm.Paused ? "\uE768" : "\uE769";
         Tick();
         RenderStatus();
@@ -569,8 +571,11 @@ public sealed partial class MainWindow : Window
         var prefix = _packet.Suffix.Length == 0 ? "" : $"附加 {_packet.Suffix}   ·   ";
         var flags = (Escapes.IsChecked == true && _draftMode == 0 ? "转义 · " : "") +
             (CheckMode.SelectedIndex > 0 ? ((ComboBoxItem)CheckMode.SelectedItem).Content + " · " : "");
-        Preview.Text = _job != null ? _progress : _packet.Error ?? $"{flags}{prefix}{_packet.Bytes.Length:N0} B";
-        ToolTipService.SetToolTip(Preview, Preview.Text);
+        string size = $"{_packet.Bytes.Length:N0} B";
+        Preview.Text = _job != null ? _progress : _packet.Error ?? size;
+        string details = _job != null || _packet.Error != null ? Preview.Text : $"{flags}{prefix}{size}";
+        ToolTipService.SetToolTip(Preview, details);
+        AutomationProperties.SetHelpText(Preview, details);
         if (_packet.Error != null) Preview.Foreground = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Colors.Salmon : Colors.Firebrick);
         else Preview.ClearValue(TextBlock.ForegroundProperty);
         UpdateSend();

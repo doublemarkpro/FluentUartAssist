@@ -40,16 +40,6 @@ public sealed partial class MainWindow
         ArrangeSendBar();
         SendBasics.SizeChanged += (_, _) => ArrangeSendBar();
         SendOptions.SizeChanged += (_, _) => ArrangeSendBar();
-        TerminalPanel.SizeChanged += (_, _) => ArrangeLogTools();
-        ArrangeLogTools();
-    }
-
-    private void ArrangeLogTools()
-    {
-        double width = TerminalPanel.ActualWidth;
-        FileSendLabel.Visibility = width >= 720 ? Visibility.Visible : Visibility.Collapsed;
-        PauseLabel.Visibility = width >= 604 ? Visibility.Visible : Visibility.Collapsed;
-        LogTools.Spacing = width < 604 ? 2 : 5;
     }
 
     private void ResizeDock()

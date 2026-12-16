@@ -36,6 +36,12 @@
                     <Setter Property="MinHeight" Value="32"/>
                     <Setter Property="Padding" Value="8,4"/>
                 </Style>
+                <Style x:Key="LogTool" TargetType="Button" BasedOn="{StaticResource Tool}">
+                    <Setter Property="MinWidth" Value="32"/>
+                    <Setter Property="Width" Value="32"/>
+                    <Setter Property="Height" Value="32"/>
+                    <Setter Property="Padding" Value="0"/>
+                </Style>
                 <DataTemplate x:Key="CommandGrip">
                     <Border Width="24" Background="Transparent" VerticalAlignment="Stretch" ManipulationMode="None">
                         <PathIcon Width="9" Height="15" Opacity="0.58" Data="M0,0 h3 v3 h-3 Z M6,0 h3 v3 h-3 Z M0,6 h3 v3 h-3 Z M6,6 h3 v3 h-3 Z M0,12 h3 v3 h-3 Z M6,12 h3 v3 h-3 Z"/>
@@ -219,38 +225,34 @@
                               SelectionChanged="EncodingChanged" ToolTipService.ToolTip="接收编码" AutomationProperties.Name="接收编码">
                         <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
                     </ComboBox>
-                    <StackPanel x:Name="LogTools" Grid.Column="4" Orientation="Horizontal" Spacing="5">
+                    <StackPanel x:Name="LogTools" Grid.Column="4" Orientation="Horizontal" Spacing="3">
                         <ToggleButton x:Name="FocusLog" Width="32" Height="32" Padding="0" Click="FocusLogClicked"
                                       ToolTipService.ToolTip="显示或隐藏连接栏 (F11)" AutomationProperties.Name="专注模式">
-                            <FontIcon x:Name="FocusIcon" Glyph="&#xE740;" FontSize="15"/>
+                            <FontIcon x:Name="FocusIcon" Glyph="&#xE740;" FontSize="16"/>
                         </ToggleButton>
-                        <Button Style="{StaticResource Tool}" Click="OpenSearch" ToolTipService.ToolTip="查找 (Ctrl+F)" AutomationProperties.Name="查找日志">
-                            <FontIcon Glyph="&#xE721;" FontSize="15"/>
+                        <Button Style="{StaticResource LogTool}" Click="OpenSearch" ToolTipService.ToolTip="查找 (Ctrl+F)" AutomationProperties.Name="查找日志">
+                            <FontIcon Glyph="&#xE721;" FontSize="16"/>
                         </Button>
-                        <Button x:Name="Pause" Style="{StaticResource Tool}" Click="TogglePause" AutomationProperties.Name="暂停或继续显示" ToolTipService.ToolTip="只暂停显示，继续接收和计数">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon x:Name="PauseGlyph" Glyph="&#xE769;" FontSize="15"/>
-                                <TextBlock x:Name="PauseLabel" Text="暂停" FontSize="13"/>
-                            </StackPanel>
+                        <Button x:Name="Pause" Style="{StaticResource LogTool}" Click="TogglePause" AutomationProperties.Name="暂停显示"
+                                ToolTipService.ToolTip="暂停显示，继续接收和计数">
+                            <FontIcon x:Name="PauseGlyph" Glyph="&#xE769;" FontSize="16"/>
                         </Button>
                         <Border Style="{StaticResource Divider}"/>
-                        <Button x:Name="FileSend" Style="{StaticResource Tool}" Click="StartFile" AutomationProperties.Name="发送文件"
+                        <Button x:Name="FileSend" Style="{StaticResource LogTool}" Click="StartFile" AutomationProperties.Name="发送文件"
                                 ToolTipService.ToolTip="发送文件 · 按原始字节分包发送">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon Glyph="&#xE898;" FontSize="16"/>
-                                <TextBlock x:Name="FileSendLabel" Text="发送文件" FontSize="13"/>
-                            </StackPanel>
+                            <PathIcon Width="16" Height="16" Data="M2,0 H8.2 L13,4.8 V7 H12 V5.5 H7.5 V1 H2 Q1,1 1,2 V14 Q1,15 2,15 H11 Q12,15 12,14 V13.5 H13 V14 Q13,16 11,16 H2 Q0,16 0,14 V2 Q0,0 2,0 Z
+                                M8.5,1.7 V4.5 H11.3 Z M5,9.5 H14.1 L11.8,7.2 L12.5,6.5 L16,10 L12.5,13.5 L11.8,12.8 L14.1,10.5 H5 Z"/>
                         </Button>
-                        <Button x:Name="Capture" Style="{StaticResource Tool}" Click="CaptureClicked" AutomationProperties.Name="连续记录" ToolTipService.ToolTip="连续写入文件">
+                        <Button x:Name="Capture" Style="{StaticResource LogTool}" Click="CaptureClicked" AutomationProperties.Name="连续记录" ToolTipService.ToolTip="连续写入文件">
                             <FontIcon x:Name="CaptureIcon" Glyph="&#xE7C8;" FontSize="16"/>
                         </Button>
-                        <Button x:Name="Copy" Style="{StaticResource Tool}" Click="CopyLog" AutomationProperties.Name="复制日志" ToolTipService.ToolTip="复制选中的文本，未选择时复制当前显示的全部文本">
+                        <Button x:Name="Copy" Style="{StaticResource LogTool}" Click="CopyLog" AutomationProperties.Name="复制日志" ToolTipService.ToolTip="复制选中的文本，未选择时复制当前显示的全部文本">
                             <FontIcon Glyph="&#xE8C8;" FontSize="16"/>
                         </Button>
-                        <Button x:Name="Clear" Style="{StaticResource Tool}" Click="ClearLog" AutomationProperties.Name="清空日志" ToolTipService.ToolTip="清空日志，保留计数">
+                        <Button x:Name="Clear" Style="{StaticResource LogTool}" Click="ClearLog" AutomationProperties.Name="清空日志" ToolTipService.ToolTip="清空日志，保留计数">
                             <FontIcon Glyph="&#xE75C;" FontSize="16"/>
                         </Button>
-                        <Button x:Name="Save" Style="{StaticResource Tool}" AutomationProperties.Name="保存日志" ToolTipService.ToolTip="保存显示文本或缓冲区数据">
+                        <Button x:Name="Save" Style="{StaticResource LogTool}" AutomationProperties.Name="保存日志" ToolTipService.ToolTip="保存显示文本或缓冲区数据">
                             <FontIcon Glyph="&#xE74E;" FontSize="16"/>
                             <Button.Flyout>
                                 <MenuFlyout>
@@ -337,8 +339,9 @@
                             Padding="4" Click="ExpandInput" ToolTipService.ToolTip="展开编辑区或恢复自动高度" AutomationProperties.Name="多行输入">
                         <FontIcon x:Name="ExpandIcon" Glyph="&#xE70E;" FontSize="14"/>
                     </ToggleButton>
-                    <TextBlock Grid.Column="2" x:Name="Preview" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
-                               MaxWidth="160" VerticalAlignment="Bottom" Margin="2,0,2,10"/>
+                    <Grid Grid.Column="2" Height="36" Margin="3,0" VerticalAlignment="Bottom">
+                        <TextBlock x:Name="Preview" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" MaxWidth="160"/>
+                    </Grid>
                     <Button Grid.Column="3" x:Name="StopReply" Visibility="Collapsed" Content="停止应答" Click="StopReplyClicked"
                             Height="38" VerticalAlignment="Bottom" ToolTipService.ToolTip="停止自动应答并取消等待中的回复"/>
                     <Button Grid.Column="4" x:Name="Send" AutomationProperties.AutomationId="Send" Style="{StaticResource AccentButtonStyle}"
@@ -369,13 +372,13 @@
                         </Button>
                     </StackPanel>
                     <StackPanel x:Name="SendOptions" Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                        <CheckBox x:Name="Escapes" Content="转义" MinWidth="0" Padding="5,0,0,0" FontSize="13" Click="OptionChanged"
+                        <CheckBox x:Name="Escapes" Content="转义" MinWidth="0" FontSize="13" Click="OptionChanged"
                                   ToolTipService.ToolTip="支持 \r \n \t \0 \\ \xFF"/>
                         <ComboBox x:Name="CheckMode" SelectedIndex="0" Width="144" SelectionChanged="EndingChanged" AutomationProperties.Name="附加校验">
                             <ComboBoxItem Content="无校验"/><ComboBoxItem x:Name="CrcChoice" Content="CRC-16 / MODBUS" ToolTipService.ToolTip="CRC-16 / MODBUS"/>
                             <ComboBoxItem Content="SUM-8"/><ComboBoxItem Content="XOR-8"/>
                         </ComboBox>
-                        <CheckBox x:Name="Repeat" Content="定时发送" Padding="5,0,0,0" MinWidth="0" FontSize="13" Click="OptionChanged"
+                        <CheckBox x:Name="Repeat" Content="定时发送" MinWidth="0" FontSize="13" Click="OptionChanged"
                                   AutomationProperties.Name="定时发送" ToolTipService.ToolTip="定时发送 (ms)"/>
                         <NumberBox x:Name="RepeatInterval" Value="1000" Minimum="10" Maximum="3600000" Width="98"
                                    SmallChange="100" SpinButtonPlacementMode="Compact" AutomationProperties.Name="间隔毫秒"/>
