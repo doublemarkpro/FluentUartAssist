@@ -2,6 +2,7 @@ using System.Text;
 using FluentUartAssist.Core;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Storage.Pickers;
@@ -13,7 +14,9 @@ public sealed partial class MainWindow
 {
     private LogConsumer? _record, _answer;
     private volatile string _progress = "";
-    private bool _exiting, _draining, _captureStopping;
+    private bool _exiting, _draining, _captureStarting, _captureStopping;
+    private static readonly string[] CaptureLabels = ["双向文本 (.txt)", "双向 HEX (.txt)", "仅接收原始字节 (.bin)"];
+    private string _captureFolder = "", _captureName = "";
     private Task _captureDrain = Task.CompletedTask;
 
     private void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
@@ -111,26 +114,101 @@ public sealed partial class MainWindow
         catch (Exception ex) { Notify("导出失败。" + ex.Message); }
     }
 
+    private async void ChooseCaptureFolder(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var picker = new FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder == null || _closed || _exiting) return;
+            if (!Path.IsPathFullyQualified(folder.Path)) { Notify("请选择有文件系统路径的目录。"); return; }
+            SetCaptureFolder(folder.Path);
+        }
+        catch (Exception ex) { Notify("无法选择记录目录。" + ex.Message); }
+    }
+
+    private void ClearCaptureFolder(object sender, RoutedEventArgs args) => SetCaptureFolder("");
+
+    private void SetCaptureFolder(string folder)
+    {
+        _captureFolder = folder;
+        UpdateCaptureSettings();
+        SavePreferences();
+    }
+
+    private void CaptureModeChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_ready || CaptureMode.SelectedIndex < 0) return;
+        UpdateCaptureSettings();
+        SavePreferences();
+    }
+
+    private void UpdateCaptureSettings()
+    {
+        bool preset = _captureFolder.Length > 0;
+        CaptureLocation.Text = preset ? _captureFolder : "每次手动选择文件";
+        ClearCaptureLocation.IsEnabled = preset;
+        if (_record != null || _captureStopping) return;
+        AutomationProperties.SetName(Capture, "开始连续记录");
+        ToolTipService.SetToolTip(Capture, preset
+            ? $"开始连续记录 · {CaptureMode.SelectedItem}\n{_captureFolder}"
+            : "开始连续记录 · 可在「设置 → 串口连续记录」预设保存目录");
+    }
+
+    private void UpdateCaptureEnabled() =>
+        Capture.IsEnabled = _session != null && !_busy && !_captureStarting && !_captureStopping;
+
     private async void CaptureClicked(object sender, RoutedEventArgs args)
     {
         if (_record != null) { await StopCapture(); return; }
-        if (_session is not { } session || _captureStopping) return;
-        var type = OptionsBox("记录内容", ["原始 RX 字节 (.bin)", "双向 HEX 日志 (.txt)"], 0);
-        var dialog = Dialog("连续记录", type, "选择文件");
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        bool binary = type.SelectedIndex == 0;
+        if (_session is not { } session || _captureStarting || _captureStopping || _busy || _exiting) return;
+        _captureStarting = true;
+        UpdateCaptureEnabled();
         try
         {
-            var path = await PickSave(LogFileName("live"), binary ? ".bin" : ".txt", "串口记录");
-            if (path == null || _session != session || _busy) return;
-            var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 65536, true);
-            _record = LogConsumer.Record(_vm.Log, stream, binary);
+            var format = (CaptureFormat)CaptureMode.SelectedIndex;
+            string folder = _captureFolder;
+            Task<FileStream> opening;
+            if (folder.Length == 0)
+            {
+                var type = OptionsBox("记录内容", CaptureLabels, (int)format);
+                var form = new StackPanel { Spacing = 12, Children =
+                {
+                    type, new TextBlock { Text = "可在「设置 → 串口连续记录」预设保存目录。", TextWrapping = TextWrapping.Wrap }
+                }};
+                if (await Dialog("连续记录", form, "选择文件").ShowAsync() != ContentDialogResult.Primary ||
+                    _closed || _exiting || _session != session || _busy) return;
+                format = (CaptureFormat)type.SelectedIndex;
+                var path = await PickSave(LogFileName("live"), CaptureFile.Extension(format), "串口记录");
+                if (path == null || _closed || _exiting || _session != session || _busy) return;
+                opening = Task.Run(() => new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 65536, true));
+            }
+            else
+            {
+                var start = DateTime.Now;
+                opening = Task.Run(() => CaptureFile.Create(folder, _slot, session.Options.PortName, start, format));
+            }
+            _captureName = "";
+            var record = _record = LogConsumer.Record(_vm.Log, opening, format, RxEncoding, TxEncoding);
+            FileStream stream;
+            try { stream = await opening; }
+            catch { await StopCapture(); return; }
+            if (_record != record || _closed || _exiting) return;
+            _captureName = Path.GetFileName(stream.Name);
             CaptureIcon.Glyph = "\uE71A";
             CaptureIcon.Foreground = new SolidColorBrush(Microsoft.UI.Colors.OrangeRed);
-            ToolTipService.SetToolTip(Capture, "停止记录 · " + Path.GetFileName(path));
-            Notify("正在记录到 " + Path.GetFileName(path) + "。再次点击红色停止按钮结束。", InfoBarSeverity.Informational);
+            AutomationProperties.SetName(Capture, "停止连续记录");
+            ToolTipService.SetToolTip(Capture, $"停止记录 · {CaptureLabels[(int)format]}\n{stream.Name}");
+            Notify($"正在记录 · {_captureName}", InfoBarSeverity.Informational);
         }
-        catch (Exception ex) { Notify("无法启动记录。" + ex.Message); }
+        catch (Exception ex) { Notify("无法启动记录，请检查保存目录和写入权限。" + ex.Message); }
+        finally
+        {
+            _captureStarting = false;
+            if (!_closed) UpdateCaptureEnabled();
+        }
     }
 
     private async Task StopCapture()
@@ -145,10 +223,11 @@ public sealed partial class MainWindow
         if (_closed) return;
         CaptureIcon.Glyph = "\uE7C8";
         CaptureIcon.ClearValue(FontIcon.ForegroundProperty);
-        ToolTipService.SetToolTip(Capture, "连续写入文件");
-        Capture.IsEnabled = _session != null && !_busy;
-        if (record.Failure != null) Notify("记录中断，文件可能不完整。" + record.Failure.Message);
-        else Notify($"记录已保存，共 {record.ReceivedBytes:N0} B 原始数据。", InfoBarSeverity.Success);
+        UpdateCaptureSettings();
+        UpdateCaptureEnabled();
+        if (record.Failure != null)
+            Notify((_captureName.Length == 0 ? "无法启动记录，请检查保存目录和写入权限。" : "记录中断，文件可能不完整。") + record.Failure.Message);
+        else Notify($"已保存 {(_captureName.Length == 0 ? "本次记录" : _captureName)}，共 {record.ReceivedBytes:N0} B 原始数据。", InfoBarSeverity.Success);
     }
 
     private async void StopReplyClicked(object sender, RoutedEventArgs args) => await StopAnswer();

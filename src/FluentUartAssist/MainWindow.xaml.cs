@@ -63,6 +63,10 @@ public sealed partial class MainWindow : Window
         LoadLayout(saved);
         _style = saved.Terminal;
         DateStyle.SelectedIndex = _style.FullDate ? 0 : 1;
+        _captureFolder = saved.CaptureFolder;
+        CaptureMode.ItemsSource = CaptureLabels;
+        CaptureMode.SelectedIndex = (int)saved.CaptureMode;
+        UpdateCaptureSettings();
         _appearance = source?._appearance ?? AppearanceOptions.Load(AppearancePath);
         InstallAccent();
         ApplyFont();
@@ -176,6 +180,7 @@ public sealed partial class MainWindow : Window
         var prefs = new Preferences
         {
             SessionName = _sessionName,
+            CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,
             ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),
             HiddenTools = string.Join(",", _hidden),
             Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },

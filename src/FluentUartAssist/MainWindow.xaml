@@ -265,7 +265,7 @@
                             <PathIcon Width="16" Height="16" Data="M2,0 H8.2 L13,4.8 V7 H12 V5.5 H7.5 V1 H2 Q1,1 1,2 V14 Q1,15 2,15 H11 Q12,15 12,14 V13.5 H13 V14 Q13,16 11,16 H2 Q0,16 0,14 V2 Q0,0 2,0 Z
                                 M8.5,1.7 V4.5 H11.3 Z M5,9.5 H14.1 L11.8,7.2 L12.5,6.5 L16,10 L12.5,13.5 L11.8,12.8 L14.1,10.5 H5 Z"/>
                         </Button>
-                        <Button x:Name="Capture" Style="{StaticResource LogTool}" Click="CaptureClicked" AutomationProperties.Name="连续记录" ToolTipService.ToolTip="连续写入文件">
+                        <Button x:Name="Capture" Style="{StaticResource LogTool}" Click="CaptureClicked" AutomationProperties.Name="开始连续记录">
                             <FontIcon x:Name="CaptureIcon" Glyph="&#xE7C8;" FontSize="16"/>
                         </Button>
                         <Button x:Name="Copy" Style="{StaticResource LogTool}" Click="CopyLog" AutomationProperties.Name="复制日志" ToolTipService.ToolTip="复制选中的文本，未选择时复制当前显示的全部文本">
@@ -1123,6 +1123,26 @@
                                 <ComboBoxItem Content="HH:mm:ss.fff"/>
                             </ComboBox>
                         </Grid>
+                    </Grid>
+                    <TextBlock Text="串口连续记录" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    <Grid Style="{StaticResource Panel}" Padding="16" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <StackPanel Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="保存目录"/>
+                                <TextBlock x:Name="CaptureLocation" Style="{StaticResource Caption}"
+                                           TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="选择文件夹…" Click="ChooseCaptureFolder" VerticalAlignment="Center"/>
+                            <Button Grid.Column="2" x:Name="ClearCaptureLocation" Content="清除" Click="ClearCaptureFolder"
+                                    VerticalAlignment="Center" ToolTipService.ToolTip="恢复每次手动选择文件，保留已有记录"/>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+                            <TextBlock Text="记录格式" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="CaptureMode" Grid.Column="1" Width="230" AutomationProperties.Name="记录格式"
+                                      SelectionChanged="CaptureModeChanged"/>
+                        </Grid>
+                        <TextBlock Grid.Row="2" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                   Text="按会话保存设置。连接后点串口终端上方的圆点开始，点红色方块停止。选好目录后，每次开始都会新建文件。"/>
                     </Grid>
                     <TextBlock Text="终端工具" Style="{StaticResource SubtitleTextBlockStyle}"/>
                     <TextBlock Text="勾选左侧显示的工具，使用箭头调整顺序。隐藏的工具仍可从右侧面板的标题菜单打开。" TextWrapping="Wrap" Style="{StaticResource Caption}"/>

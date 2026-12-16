@@ -113,17 +113,30 @@ public sealed class LogConsumer : IAsyncDisposable
         }));
     }
 
-    public static LogConsumer Record(TrafficLog source, Stream output, bool binary)
+    public static LogConsumer Record(TrafficLog source, Stream output, bool binary) =>
+        Record(source, Task.FromResult(output), binary ? CaptureFormat.RawRx : CaptureFormat.Hex);
+
+    // Subscribe synchronously so a slow file open cannot lose the first exchange.
+    public static LogConsumer Record<TStream>(TrafficLog source, Task<TStream> opening, CaptureFormat format,
+        Charset receive = Charset.Utf8, Charset send = Charset.Utf8) where TStream : Stream
     {
+        bool binary = format == CaptureFormat.RawRx;
         return new(source, binary, true, async (reader, token) =>
         {
-            await using (output)
+            await using (var output = await opening.ConfigureAwait(false))
             {
+                var wire = format == CaptureFormat.Hex ? WireFormat.Hex : WireFormat.Text;
+                var rx = new TrafficFormatter(wire, receive);
+                var tx = new TrafficFormatter(wire, send);
                 await reader.Consume(token, async entry =>
                 {
+                    var formatter = entry.Direction == Direction.RX ? rx : tx;
                     byte[] bytes = binary ? entry.Bytes : Encoding.UTF8.GetBytes(
-                        $"{entry.Time:yyyy-MM-dd HH:mm:ss.fff}\t{entry.Direction}\t{Packet.FormatHex(entry.Bytes)}\r\n");
+                        $"{entry.Time:yyyy-MM-dd HH:mm:ss.fff}\t{entry.Direction}\t{formatter.Format(entry)}\r\n");
                     await output.WriteAsync(bytes, token).ConfigureAwait(false);
+                    // Make short exchanges visible to other readers without flushing each item in a burst.
+                    if (!reader._queue.Reader.TryPeek(out _))
+                        await output.FlushAsync(token).ConfigureAwait(false);
                 }).ConfigureAwait(false);
                 await output.FlushAsync(token).ConfigureAwait(false);
             }

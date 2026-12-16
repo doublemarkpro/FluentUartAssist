@@ -1,8 +1,8 @@
 # FluentUartAssist
 
-面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.4.10**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
+面向 Windows 的原生串口调试助手，使用 C#、WinUI 3 和 .NET 10。当前版本为 **1.4.11**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
 
-[1.4.10 发布说明](docs/发布说明-1.4.10.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[1.4.11 发布说明](docs/发布说明-1.4.11.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
@@ -25,19 +25,20 @@
 17. 打开「网络调试」，在两次独立会话中分别选择 TCP 服务端和客户端，使用同一本机端口联调。MQTT 支持 3.1.1、QoS 0 和可选 TLS。
 18. 拖出左侧网络图标或「网络调试」页标题，也可点「独立窗口」。点「与串口并排」可让终端在左、网络在右。关闭独立窗口或点「收回主窗口」保留连接和收发记录。要停止网络通信，请点「断开」。
 
-## 1.4.10 的使用边界
+## 1.4.11 的使用边界
 
 - 收发编码可分别选择 UTF-8 或 GBK。支持 HEX、自定义波特率、数据位、奇偶校验、停止位和流控制。单次发送上限为 64 KiB，包含追加的行尾和校验。写入超时后请核对设备端实际接收量，程序不会自动重发。
 - 文本按 CR、LF、CRLF 换行，连续的接收片段可在同一行显示。单条 RX 记录不代表一帧协议报文。TX 表示系统写入调用成功，设备响应需看 RX。二进制建议使用 HEX 视图。
 - 实时跟随优先排版最新内容，滚到当前片段边缘可继续查看相邻记录。暂停只暂停显示。查找、全选和复制全部仍覆盖完整的日志视图。视图最多保留 1,500 个读写块或 524,288 个 UTF-16 单元，内存保留最近 200,000 条或 32 MiB 原始数据，达到任一限制后覆盖最早记录并提示。复制优先使用选中的文字。可保存保留换行的当前显示文本，或保存整个缓冲区的带方向记录或原始接收数据。清屏、退出前请先保存。
-- 可导出带时间戳和方向的 UTF-8 文本，或仅包含原始接收字节的 BIN 文件。保存按钮导出一次快照。连接后点工具栏的圆点可连续记录新的 RX 原始字节或双向 HEX 文本。切换连接时保留现有日志，建议不同设备分开保存。
+- 「设置 → 串口连续记录」可按会话预设保存目录和格式。连接后点接收区上方的圆点开始，点红色方块停止。每次开始新建文件，只记录启动后新增的数据。清除目录设置可恢复每次手动选文件。工具栏的保存按钮仍导出一次快照。
+- 记录收发双方请选择双向文本或双向 HEX，文件包含完整时间戳和 RX/TX。文本按开始时的接收和发送编码分别解码，保存为 UTF-8。二进制协议建议使用 HEX。BIN 仅保存原始接收字节。暂停显示、过滤或清空窗口不影响记录。断开串口或退出时自动收尾，重连后需重新开始。
 - 数据曲线以采样序号为横轴，仅解析 RX。可按名称或列号映射两个数值字段，保留最近 20,000 行用于 CSV 导出。切换数据源或字段会从现有缓冲区重建曲线。
 - 每个窗口独立连接一个端口，各自维护收发队列、计数、记录、曲线和发送历史。新建时使用最小空闲编号，恢复该编号上次保存的参数，连接需手动开启。选择同一进程内已使用的端口时可切换至对应窗口。本地回环可同时打开多路。
 - 设置保存在 `%LOCALAPPDATA%\FluentUartAssist`，1 号会话沿用 `settings.json`，其他编号使用 `sessions\2.json` 等。通过「＋」新建的会话共用并同步 `commands.json` 和 `appearance.json`。另行运行 EXE 的进程相互独立，建议避免跨进程编辑同一份配置。历史仅在当前窗口保留。
 - Modbus 工作区支持串口 RTU、ASCII 和独立 TCP 连接。报文生成器仍通过终端串口发送。批量发送和自动应答收起后继续运行，可从发送区停止。
 - TCP 从站默认仅限本机，必须手动启动监听。串口从站与串口主站请分别使用不同会话和相互连接的串口。每个会话单独保存从站配置，停止时保留写入数据。
 - 通用协议解析按解转义后整帧的字节偏移取值，最多 4096 字节。网络调试台的 TCP 日志按接收块显示，可把最近一个 RX 块送入协议解析框。
-- 1.4.10 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
+- 1.4.11 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -46,7 +47,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.4.10-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-1.4.11-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

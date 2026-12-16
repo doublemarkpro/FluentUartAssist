@@ -456,7 +456,7 @@ public sealed partial class MainWindow
         Send.IsEnabled = _job != null || CanSend && _packet.Bytes.Length > 0;
         FileSend.IsEnabled = CanSend && _answer == null;
         StopReply.Visibility = _answer == null ? Visibility.Collapsed : Visibility.Visible;
-        Capture.IsEnabled = _record != null || _session != null && !_busy;
+        UpdateCaptureEnabled();
         Repeat.IsChecked = _answer != null ? false : Repeat.IsChecked;
         SaveCommand.IsEnabled = _packet.Bytes.Length > 0;
         string sendText = Repeat.IsChecked == true ? "开始定时" : "发送";
