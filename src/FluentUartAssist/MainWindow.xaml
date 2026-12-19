@@ -671,10 +671,21 @@
                         <Button Grid.Column="3" x:Name="WireToggle" Content="监听串口 RX" Style="{StaticResource AccentButtonStyle}" Click="ToggleWire"/>
                         <Button Grid.Column="4" Content="清空" Click="ClearWire"/>
                     </Grid>
-                    <Grid x:Name="WireManual" Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <Grid x:Name="WireManual" Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                         <TextBox x:Name="WireInput" FontFamily="Consolas" PlaceholderText="输入 HEX，可分段或多帧连续输入" MaxLength="196608"/>
                         <Button Grid.Column="1" Content="解析 HEX" Click="TestWire"/>
-                        <Button Grid.Column="2" Content="载入示例…" Click="DemoWire"/>
+                        <Button Grid.Column="2" Content="导入协议…" Click="ImportProtocol" ToolTipService.ToolTip="从本地文件导入帧规则、分支和字段"/>
+                        <Button Grid.Column="3" Width="34" Padding="0" AutomationProperties.Name="更多协议操作" ToolTipService.ToolTip="导出、恢复和示例">
+                            <FontIcon Glyph="&#xE712;" FontSize="16"/>
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem Text="导出协议…" Click="ExportProtocol"/>
+                                    <MenuFlyoutItem Text="恢复导入前的协议…" Click="RestoreProtocol"/>
+                                    <MenuFlyoutSeparator/>
+                                    <MenuFlyoutItem Text="载入示例…" Click="DemoWire"/>
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="2*,3*" ColumnSpacing="10">
@@ -690,12 +701,23 @@
                         <TextBox Grid.Row="2" x:Name="WireBytes" FontFamily="Consolas" FontSize="13" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="66" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="解转义后的帧"/>
                     </Grid>
                     <Grid Grid.Column="1" Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*" RowSpacing="6">
-                        <StackPanel x:Name="WireTools" Orientation="Horizontal" Spacing="5">
-                            <Button Content="新建" Click="AddWireField"/>
-                            <Button Content="编辑" Click="EditWireField"/>
-                            <Button Content="删除" Click="DeleteWireField"/>
-                            <Button Content="复用…" Click="ImportWireFields" ToolTipService.ToolTip="复用主站读取组的字段"/>
-                        </StackPanel>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                            <StackPanel x:Name="WireTools" Orientation="Horizontal" Spacing="4">
+                                <Button Content="新建" Height="32" Padding="8,4" Click="AddWireField"/>
+                                <Button Content="编辑" Height="32" Padding="8,4" Click="EditWireField"/>
+                                <Button Width="32" Height="32" Padding="0" AutomationProperties.Name="更多字段操作" ToolTipService.ToolTip="删除或复用字段">
+                                    <FontIcon Glyph="&#xE712;" FontSize="16"/>
+                                    <Button.Flyout>
+                                        <MenuFlyout>
+                                            <MenuFlyoutItem Text="删除字段…" Click="DeleteWireField"/>
+                                            <MenuFlyoutItem Text="复用主站字段…" Click="ImportWireFields"/>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </StackPanel>
+                            <ComboBox x:Name="WireView" Grid.Column="1" Width="110" AutomationProperties.Name="数值显示方式"
+                                      ToolTipService.ToolTip="按字段字节序查看原始数值。浮点仅适用于 4 或 8 字节。切换不影响曲线和 CSV。"/>
+                        </Grid>
                         <ListView Grid.Row="1" x:Name="WireValues" AutomationProperties.Name="解析字段与结果">
                             <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
                             <ListView.ItemContainerStyle>

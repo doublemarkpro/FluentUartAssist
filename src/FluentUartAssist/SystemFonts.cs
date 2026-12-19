@@ -27,7 +27,7 @@ internal static class SystemFonts
     private static string[] Enumerate(params byte[] charsets)
     {
         var names = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase) { "Microsoft YaHei UI" };
-        if (charsets.Contains((byte)1)) names.UnionWith(["Consolas", "Segoe UI"]);
+        if (charsets.Contains((byte)1)) names.UnionWith(new[] { "Consolas", "Segoe UI" });
         var dc = GetDC(0);
         if (dc == 0) return [.. names];
         try

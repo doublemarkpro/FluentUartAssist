@@ -144,7 +144,7 @@ public sealed class PollCsv : IAsyncDisposable
         _write = Task.Run(async () =>
         {
             await using var file = new StreamWriter(stream, new UTF8Encoding(true));
-            await file.WriteLineAsync(protocol ? "时间,帧HEX,状态,字段,原始HEX,数值,单位,字段状态" : "时间,数据源,读取组,站号,功能码,起始地址,字段,字节偏移,类型,字节序,原始HEX,数值,单位,状态");
+            await file.WriteLineAsync(protocol ? "时间,帧HEX,状态,字段,原始HEX,数值,单位,字段状态,分支" : "时间,数据源,读取组,站号,功能码,起始地址,字段,字节偏移,类型,字节序,原始HEX,数值,单位,状态");
             await foreach (string batch in _lines.Reader.ReadAllAsync())
             {
                 await file.WriteAsync(batch);
@@ -166,10 +166,11 @@ public sealed class PollCsv : IAsyncDisposable
         if (_write.IsCompleted) { _write.GetAwaiter().GetResult(); throw new IOException("CSV 记录已停止。"); }
         var rows = new StringBuilder();
         string head = $"{frame.Time:yyyy-MM-dd HH:mm:ss.fff},{Packet.FormatHex(frame.Bytes)},{frame.Status},";
-        if (frame.Values.Length == 0) rows.AppendLine(head + ",,,,");
+        string layout = Cell(frame.Layout?.Name ?? "");
+        if (frame.Values.Length == 0) rows.AppendLine(head + ",,,,," + layout);
         foreach (var v in frame.Values)
         {
-            rows.AppendLine($"{head}{Cell(v.Name)},{v.Raw},{Cell(v.Text)},{Cell(v.Unit)},{Cell(v.Status)}");
+            rows.AppendLine($"{head}{Cell(v.Name)},{v.Raw},{Cell(v.Text)},{Cell(v.Unit)},{Cell(v.Status)},{layout}");
             head = $"{frame.Time:yyyy-MM-dd HH:mm:ss.fff},,{frame.Status},";
         }
         if (!_lines.Writer.TryWrite(rows.ToString())) throw new IOException("CSV 写入速度不足，已停止记录。");

@@ -5,6 +5,10 @@ namespace FluentUartAssist.Core;
 
 public sealed record FrameSpec
 {
+    public string Name { get; init; } = "";
+    public int MinimumLength { get; init; }
+    public WordChecksum? WordCheck { get; init; }
+    public FrameLayout[] Layouts { get; init; } = [];
     public byte[] Header { get; init; } = [0xAA, 0x55];
     public int FixedLength { get; init; }
     public int LengthOffset { get; init; } = 4;
@@ -32,14 +36,41 @@ public sealed record FrameSpec
         if (FixedLength is < 0 or > MaxSize || Skip is < 0 or >= MaxSize ||
             LengthSize is not (1 or 2) || LengthOffset is < 0 or >= MaxSize || Adjustment is < -MaxSize or > MaxSize ||
             (FixedLength == 0 && LengthOffset < Header.Length)) throw new ArgumentException("请检查长度字段及校验起点。");
-        int capacity = FixedLength > 0 ? FixedLength : Math.Min(MaxSize, (LengthSize == 1 ? 255 : 65535) + Adjustment);
-        capacity -= (Algorithm?.Width ?? 0) / 8;
+        int maximum = FixedLength > 0 ? FixedLength : Math.Min(MaxSize, (LengthSize == 1 ? 255 : 65535) + Adjustment);
+        int capacity = maximum - (Algorithm?.Width ?? 0) / 8;
+        if (Name == null || Name.Length > 80 || Name.Any(char.IsControl) ||
+            MinimumLength < 0 || MinimumLength > maximum)
+            throw new ArgumentException("请检查协议名称及最小帧长。");
+        if (WordCheck is { } word && (Check != "" || word.Offset < Header.Length ||
+            word.Offset > capacity - 2 || !Enum.IsDefined(word.Carry)))
+            throw new ArgumentException("帧内校验位置无效，或与帧尾校验冲突。");
         if (capacity < (FixedLength > 0 ? Header.Length : LengthOffset + LengthSize) || capacity <= Skip)
             throw new ArgumentException("总长不足以包含帧头、长度字段或校验。");
         if (Fields == null || Fields.Length > 128 || Fields.Any(f => f == null) ||
             Fields.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Fields.Length)
             throw new ArgumentException("字段名称不能重复，最多 128 项。");
         foreach (var f in Fields) f.Validate(capacity);
+        if (Layouts == null || Layouts.Length > 2048) throw new ArgumentException("最多支持 2048 个分支。");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int count = 0;
+        foreach (var layout in Layouts)
+        {
+            if (layout == null || string.IsNullOrWhiteSpace(layout.Name) || layout.Name.Length > 100 ||
+                layout.Name.Any(char.IsControl) || !names.Add(layout.Name))
+                throw new ArgumentException("分支名不能为空、重复或超过 100 字。");
+            if (layout.When == null || layout.When.Length is < 1 or > 32 ||
+                layout.When.Any(m => m == null || m.Offset < 0 || m.Offset >= capacity ||
+                    m.Mask == 0 || (m.Value & m.Mask) != m.Value))
+                throw new ArgumentException($"「{layout.Name}」匹配条件无效。");
+            if (layout.Fields == null || layout.Fields.Length > 512 || (count += layout.Fields.Length) > 32768)
+                throw new ArgumentException("单个分支最多 512 个字段，分支字段总数最多 32768 个。");
+            var fields = new HashSet<string>(Fields.Select(f => f.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (var field in layout.Fields)
+            {
+                if (field == null || !fields.Add(field.Name)) throw new ArgumentException($"「{layout.Name}」字段为空或重名。");
+                field.Validate(capacity);
+            }
+        }
     }
 
     public static byte[] Sample()
@@ -51,6 +82,7 @@ public sealed record FrameSpec
 
 public sealed record WireFrame(DateTime Time, byte[] Bytes, string Status, DecodedValue[] Values)
 {
+    public FrameLayout? Layout { get; init; }
     public bool Valid => Status == "正常";
 }
 
@@ -108,7 +140,8 @@ public sealed class WireParser
                     length = s.LittleEndian ? length + second * 256 : length * 256 + second;
                 }
                 total = length + s.Adjustment;
-                if (total > FrameSpec.MaxSize || total - trailer < prefix || total - trailer <= s.Skip)
+                if (total > FrameSpec.MaxSize || total < s.MinimumLength || total - trailer < prefix ||
+                    total - trailer <= s.Skip || s.WordCheck is { } w && total < w.Offset + 2)
                 { total = -1; break; }
             }
             if (count < total) break;
@@ -116,6 +149,11 @@ public sealed class WireParser
             int end = count - trailer;
             string status = "正常";
             if (total < 0) status = "长度无效";
+            else if (s.WordCheck is { } word)
+            {
+                int a = data[word.Offset], b = data[word.Offset + 1];
+                if (word.Calculate(data, s.Skip) != (s.HighFirst ? a * 256 + b : a + b * 256)) status = "校验失败";
+            }
             else if (_check != null && !_check.ToBytes(_check.Calculate(data.AsSpan(s.Skip, end - s.Skip)), s.HighFirst)
                 .AsSpan().SequenceEqual(data.AsSpan(end))) status = "校验失败";
             if (status != "正常")
@@ -124,9 +162,11 @@ public sealed class WireParser
                 pos++; // A truncated packet may already contain part of the next header.
                 continue;
             }
-            var values = s.Fields.Select(f => f.ByteOffset + f.Size <= end ? f.Decode(data) :
+            var layout = s.Layouts.Length == 0 ? null : s.Layouts.FirstOrDefault(l => l.Matches(data.AsSpan(0, end)));
+            var fields = layout == null ? s.Fields : s.Fields.Concat(layout.Fields);
+            var values = fields.Select(f => f.ByteOffset + f.Size <= end ? f.Decode(data) :
                 new DecodedValue(f.Name, f.Format, "—", "—", f.Unit, "长度不足", null)).ToArray();
-            emit(new(time, data, status, values));
+            emit(new(time, data, status, values) { Layout = layout });
             pos = next;
         }
         if (pos > 0) _pending.RemoveRange(0, pos);

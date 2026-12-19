@@ -17,6 +17,8 @@ public sealed record PayloadField
 {
     public string Name { get; init; } = "新字段";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public WireDisplay Display { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Watched { get; init; }
     public ValueTypeCode Type { get; init; }
     public int ByteOffset { get; init; }
@@ -57,7 +59,8 @@ public sealed record PayloadField
     public void Validate(int capacity)
     {
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > 48 || Name.Any(char.IsControl) ||
-            Unit == null || Unit.Length > 24 || Order == null || Labels == null || Labels.Length > 512 || !Enum.IsDefined(Type))
+            Unit == null || Unit.Length > 24 || Order == null || Labels == null || Labels.Length > 512 ||
+            !Enum.IsDefined(Type) || !Enum.IsDefined(Display))
             throw new ArgumentException("字段名、单位、位名称或类型无效。");
         _ = Transform;
         if (Size < 1 || Size > (Textual ? 250 : 8) || ByteOffset < 0 || ByteOffset > capacity - Size)

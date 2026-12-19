@@ -14,6 +14,9 @@ public sealed partial class MainWindow
     private readonly Queue<WireFrame> _recent = new();
     private WireFrame[] _displayFrames = [];
     private PollMonitor _wireTrend = new();
+    private readonly Dictionary<string, PollMonitor> _branchTrends = [];
+    private FrameLayout? _shownLayout;
+    private PayloadField[] _shownFields = [];
     private LogConsumer? _wireRun;
     private PollCsv? _wireFile;
     private Task _wireDrain = Task.CompletedTask;
@@ -29,7 +32,9 @@ public sealed partial class MainWindow
         SyncRail();
         if (_offline == null)
         {
-            WireInput.Text = Packet.FormatHex(FrameSpec.Sample());
+            WireView.ItemsSource = WireDisplays;
+            WireView.SelectedIndex = 0;
+            WireView.SelectionChanged += (_, _) => ShowWireValues();
             WireField.SelectionChanged += (_, _) => DrawWire();
             WireCanvas.SizeChanged += (_, _) => DrawWire();
             WireHold.Unchecked += (_, _) => RefreshWire();
@@ -41,6 +46,7 @@ public sealed partial class MainWindow
                     spec.Validate();
                     _wireSpec = spec;
                 }
+                else WireInput.Text = Packet.FormatHex(FrameSpec.Sample());
             }
             catch (Exception ex) { Notify("协议配置无效，已加载示例。" + ex.Message); }
             ApplyWire(_wireSpec, false);
@@ -55,12 +61,9 @@ public sealed partial class MainWindow
         _wireSpec = spec;
         ClearWire(this, new());
         string length = spec.FixedLength > 0 ? $"定长 {spec.FixedLength}" : $"长度 @{spec.LengthOffset} {spec.Adjustment:+0;-0;+0}";
-        WireSummary.Text = $"{Packet.FormatHex(spec.Header)} · {length} · {(spec.Check == "" ? "无校验" : spec.Check)}";
-        ToolTipService.SetToolTip(WireSummary, WireSummary.Text);
-        var choices = spec.Fields.Where(f => !f.Textual).Select(f => f.Name).ToArray();
-        WireField.ItemsSource = choices;
-        WireField.SelectedIndex = choices.Length - 1;
-        DrawWire();
+        string summary = $"{Packet.FormatHex(spec.Header)} · {length} · {CheckLabel(spec)}";
+        WireSummary.Text = spec.Name == "" ? summary : $"{spec.Name} · {spec.Layouts.Length} 分支";
+        ToolTipService.SetToolTip(WireSummary, spec.Name == "" ? summary : $"{WireSummary.Text}\n{summary}");
     }
 
     private void ClearWire(object sender, RoutedEventArgs args)
@@ -70,6 +73,7 @@ public sealed partial class MainWindow
             _wireCount = _wireErrors = 0;
             _recent.Clear();
             _wireTrend = new();
+            _branchTrends.Clear();
         }
         _offline = new(_wireSpec);
         WireHold.IsChecked = false;
@@ -83,6 +87,13 @@ public sealed partial class MainWindow
         {
             _wireCount++;
             if (!frame.Valid) _wireErrors++;
+            else if (frame.Layout is { Fields.Length: > 0 } branch)
+            {
+                _wireTrend.Append(frame.Time, frame.Values.Take(_wireSpec.Fields.Length));
+                if (!_branchTrends.TryGetValue(branch.Name, out var monitor))
+                    _branchTrends.Add(branch.Name, monitor = new());
+                monitor.Append(frame.Time, frame.Values.Skip(_wireSpec.Fields.Length));
+            }
             else _wireTrend.Append(frame.Time, frame.Values);
             if (_recent.Count >= 100) _recent.Dequeue();
             _recent.Enqueue(frame);
@@ -105,7 +116,7 @@ public sealed partial class MainWindow
         if (await Dialog("载入温度帧示例", "替换当前帧规则和解析字段，并解析一条 25.5 °C 的示例帧。", "载入").ShowAsync() != ContentDialogResult.Primary || _closed) return;
         try
         {
-            ApplyWire(new());
+            ReplaceProtocol(new());
             WireInput.Text = Packet.FormatHex(FrameSpec.Sample());
             TestWire(sender, args);
         }
@@ -114,6 +125,7 @@ public sealed partial class MainWindow
 
     private async void ToggleWire(object sender, RoutedEventArgs args)
     {
+        if (_wireChoosing) return;
         if (_wireRun != null) { await StopWire(); return; }
         WireToggle.IsEnabled = false;
         try
@@ -189,7 +201,9 @@ public sealed partial class MainWindow
         }
         WireTotals.Text = $"{_lastDrawn} 帧  ·  {bad} 异常" + (_offline is { Pending: > 0 } ? $"  ·  缓存 {_offline.Pending} B" : "");
         _wireRendering = true;
-        WireRows.ItemsSource = _displayFrames.Select(f => $"{f.Time:HH:mm:ss.fff}  {f.Bytes.Length} B  {f.Status}").ToArray();
+        WireRows.ItemsSource = _displayFrames.Select(f =>
+            $"{f.Time:HH:mm:ss.fff}  {f.Bytes.Length} B  {f.Status}" +
+            (!f.Valid || _wireSpec.Layouts.Length == 0 ? "" : "  ·  " + (f.Layout?.Name ?? "未匹配分支"))).ToArray();
         WireRows.SelectedIndex = _displayFrames.Length > 0 ? 0 : -1;
         _wireRendering = false;
         ShowWireValues();
@@ -208,18 +222,33 @@ public sealed partial class MainWindow
         var row = _displayFrames.ElementAtOrDefault(WireRows.SelectedIndex);
         WireBytes.Text = row == null ? "" : Packet.FormatHex(row.Bytes);
         int index = WireValues.SelectedIndex;
-        WireValues.ItemsSource = _wireSpec.Fields.Select((field, i) =>
-            row?.Values.ElementAtOrDefault(i) ?? new DecodedValue(field.Name, field.Format, "", "—", field.Unit, "", null)).ToArray();
-        if (index >= 0 && index < _wireSpec.Fields.Length) WireValues.SelectedIndex = index;
+        if (row?.Layout != _shownLayout || _shownLayout == null && _shownFields != _wireSpec.Fields)
+        {
+            _shownLayout = row?.Layout;
+            _shownFields = _shownLayout == null ? _wireSpec.Fields : [.. _wireSpec.Fields, .. _shownLayout.Fields];
+            string? previous = WireField.SelectedItem as string;
+            var choices = _shownFields.Where(f => !f.Textual).Select(f => f.Name).ToArray();
+            WireField.ItemsSource = choices;
+            WireField.SelectedIndex = previous != null && choices.Contains(previous)
+                ? Array.IndexOf(choices, previous) : choices.Length - 1;
+            if (index >= _wireSpec.Fields.Length) index = -1;
+        }
+        var mode = (WireDisplay)Math.Max(0, WireView.SelectedIndex);
+        WireValues.ItemsSource = _shownFields.Select((field, i) =>
+            row != null && i < row.Values.Length ? field.Show(row.Values[i], row.Bytes, mode)
+                : new DecodedValue(field.Name, field.Format, "", "—", field.Unit, "", null)).ToArray();
+        if (index >= 0 && index < _shownFields.Length) WireValues.SelectedIndex = index;
     }
 
     private void DrawWire()
     {
         WireCanvas.Children.Clear();
         WireValue.Text = WireRange.Text = "";
-        if (WireField.SelectedItem is not string name || _wireSpec.Fields.FirstOrDefault(f => f.Name == name) is not { } field) return;
+        if (WireField.SelectedItem is not string name || _shownFields.FirstOrDefault(f => f.Name == name) is not { } field) return;
         TrendPoint[] values;
-        lock (_wireLock) values = _wireTrend.Trend(name);
+        lock (_wireLock)
+            values = _shownLayout != null && _shownLayout.Fields.Contains(field)
+                ? _branchTrends.GetValueOrDefault(_shownLayout.Name)?.Trend(name) ?? [] : _wireTrend.Trend(name);
         DrawSeries(values, field.Unit, WireCanvas, WireRange, WireValue);
     }
 }
