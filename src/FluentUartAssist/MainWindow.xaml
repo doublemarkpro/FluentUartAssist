@@ -835,7 +835,7 @@
                                         <Grid ColumnDefinitions="80,76,*" ToolTipService.ToolTip="{Binding Hint}">
                                             <TextBlock FontFamily="Consolas" FontSize="12" Text="{Binding Time}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Color}" Text="{Binding Source}" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="2" FontFamily="Consolas" FontSize="13" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
@@ -846,6 +846,12 @@
                             <Grid ColumnDefinitions="*,Auto" Padding="9,4">
                                 <TextBlock x:Name="LogicDetailTitle" Text="报文详情" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
                                 <ComboBox Grid.Column="1" x:Name="LogicView" Width="108" FontSize="12" AutomationProperties.Name="字段显示格式"/>
+                                <Button Grid.Column="1" x:Name="LogicCodec" Visibility="Collapsed" Padding="8,4" Click="ChooseLogicEncoding" AutomationProperties.Name="当前 UART 通道文本编码">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock x:Name="LogicCodecText" FontSize="12"/>
+                                        <FontIcon Glyph="&#xE70D;" FontSize="10"/>
+                                    </StackPanel>
+                                </Button>
                             </Grid>
                             <ComboBox Grid.Row="1" Margin="9,0,9,5" x:Name="LogicFieldChoice" HorizontalAlignment="Stretch" FontSize="12"
                                       Visibility="Collapsed" SelectionChanged="SelectLogicField" AutomationProperties.Name="定位字段" ToolTipService.ToolTip="按字段定位对应的原始波形"/>

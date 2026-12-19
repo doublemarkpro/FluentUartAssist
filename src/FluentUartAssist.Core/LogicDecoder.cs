@@ -8,7 +8,7 @@ public enum LogicKind { Uart, Spi, I2c, Modbus }
 public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int Select = -1,
     int Baud = 115200, int Mode = 0, bool Invert = false, bool Reverse = false,
     int Bits = 8, int Parity = 0, int Stops = 1, bool RejectGlitches = true,
-    LogicRadix Format = LogicRadix.Auto, bool UseProtocol = true)
+    LogicRadix Format = LogicRadix.Auto, bool UseProtocol = true, LogicEncoding TextEncoding = LogicEncoding.Auto)
 {
     public int[] Pins => new[] { A, B, C, Select }.Where(x => x >= 0).ToArray();
     public string Label => Kind switch
@@ -29,12 +29,24 @@ public sealed record LogicFrame(string Bus, int Channel, LogicSymbol[] Symbols, 
     public long End => Symbols[^1].End;
     public LogicRadix Format { get; init; }
     public string Category { get; init; } = "";
+    public UartText? Uart
+    {
+        get => field ?? (Bus == "UART" && Protocol == null && Category != "协议"
+            ? UartText.Decode(Symbols, LogicEncoding.Auto) : null);
+        init;
+    }
     public byte[] Bytes => Symbols.Select(c => c.Value).ToArray();
     public double? ResponseMs { get; internal set; }
     public bool TimedOut { get; internal set; }
     public string Status => TimedOut ? "应答超时" : Error ?? "正常";
     public string Source => $"D{Channel} {Bus}";
-    public string Text => Encoding.UTF8.GetString(Bytes).Replace('\0', '·').Replace("\r", "␍").Replace("\n", "␊");
+    public string Text => Uart?.Text ?? Encoding.UTF8.GetString(Bytes).Replace('\0', '·').Replace("\r", "␍").Replace("\n", "␊");
+
+    internal LogicFrame DecodeText(LogicEncoding mode, bool mixed)
+    {
+        var uart = UartText.Decode(Symbols, mode);
+        return this with { Uart = uart, Category = mixed ? uart.Category : "" };
+    }
 }
 
 public sealed record LogicPlan(LogicBus[] Buses, FrameSpec? Protocol = null,
@@ -71,11 +83,8 @@ public static class LogicDecoder
             void Raw(string name, int pin, List<LogicSymbol> data, string meaning, string? issue)
             {
                 var part = data.ToArray();
-                Append(new(name, pin, part, meaning, issue ?? FirstError(part))
-                {
-                    Format = bus.Format,
-                    Category = mixed ? LogicText.Classify(part) : ""
-                });
+                var frame = new LogicFrame(name, pin, part, meaning, issue ?? FirstError(part)) { Format = bus.Format };
+                Append(name == "UART" ? frame.DecodeText(bus.TextEncoding, mixed) : frame);
             }
             void Stream(string name, int pin, List<LogicSymbol> data, string meaning, string? issue)
             {

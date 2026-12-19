@@ -86,6 +86,87 @@ public class LogicTests
 
     private static LogicBus Uart(int pin) => new(LogicKind.Uart, pin, Baud: 1000);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PerFrameTextFlowsThroughMixedDecodingSearchAndCsv(bool mixed)
+    {
+        var plan = new LogicPlan([Uart(1)], mixed ? new FrameSpec() : null, Mixed: mixed);
+        byte[] legacy = Charset.Gbk.EncodingFor(true).GetBytes("状态 正常\r\n");
+        byte[] data = [.. legacy, .. "温度 21℃\r\n"u8, .. "AT\n"u8, 0x00, 0x81, 0xFF, 10];
+        var cap = new LogicCapture(10000, 6000, [Serial(1, 0, data)], plan.Buses);
+        var rows = LogicDecoder.Decode(cap, plan);
+        var report = new LogicReport(cap, plan, rows);
+        Assert.Equal(new[] { "GBK", "UTF-8", "ASCII", "HEX" }, rows.Select(r => r.Uart!.Label));
+        if (mixed) Assert.Equal(new[] { "GBK", "UTF-8", "AT", "HEX" }, rows.Select(r => r.Category));
+        Assert.Equal("状态 正常␍␊", LogicText.Render(rows[0], 50));
+        Assert.Equal("温度 21℃␍␊", LogicText.Render(rows[1], 50));
+        Assert.Equal("00 81 FF 0A", LogicText.Render(rows[3], 50));
+        Assert.Equal(data, rows.SelectMany(r => r.Bytes).ToArray());
+        Assert.Same(rows[0], Assert.Single(report.Filter(0, cap.Count, -1, false, "ch:D1 状态 type:GBK")));
+        Assert.Same(rows[1], Assert.Single(report.Filter(0, cap.Count, -1, false, "type:UTF-8 温度")));
+        var output = new StringWriter();
+        report.WriteCsv(output, rows, WireDisplay.Default, default);
+        Assert.Contains("状态 正常", output.ToString());
+        Assert.Contains("温度 21℃", output.ToString());
+        Assert.Contains(Packet.FormatHex(legacy), output.ToString());
+        Assert.DoesNotContain("�", output.ToString());
+    }
+
+    [Fact]
+    public void RawUartFramesDefaultToTextDetectionWithoutADecoderPlan()
+    {
+        LogicSymbol[] raw = [new(0, 1, 0xD6), new(1, 2, 0xD0)];
+        Assert.Equal("GBK", LogicText.Classify(raw));
+        Assert.Equal("中", LogicText.Render(new LogicFrame("UART", 0, raw, ""), 2));
+        Assert.Equal("D6 D0", LogicText.Render(new LogicFrame("MISO", 0, raw, ""), 2));
+        Assert.Equal("D6 D0", LogicText.Render(new LogicFrame("UART", 0, raw, "") { Format = LogicRadix.Hex }, 2));
+    }
+
+    [Fact]
+    public void ForceOneChannelWithoutMovingOrReinterpretingPackets()
+    {
+        // C2 A1 is valid in both encodings, with different meanings.
+        byte[] ambiguous = [0xC2, 0xA1, 10];
+        var sample = FrameSpec.Sample();
+        var plan = new LogicPlan([Uart(1), Uart(2)], new FrameSpec(), Mixed: true);
+        var cap = new LogicCapture(10000, 6000,
+            [Serial(1, 0, [.. ambiguous, .. sample]), Serial(2, 10, ambiguous)], plan.Buses);
+        var original = new LogicReport(cap, plan, LogicDecoder.Decode(cap, plan));
+        var report = original.WithEncoding(1, LogicEncoding.Gbk);
+        Assert.Equal("¡␊", original.Frames[0].Text);
+        Assert.Equal("隆␊", report.Frames[0].Text);
+        Assert.Equal(LogicEncoding.Gbk, report.Plan.Buses[0].TextEncoding);
+        Assert.Equal(LogicEncoding.Auto, report.Plan.Buses[1].TextEncoding);
+        Assert.Same(original.Frames[0].Symbols, report.Frames[0].Symbols);
+        Assert.Same(original.Frames[1], report.Frames[1]);
+        Assert.Same(original.Frames[2], report.Frames[2]);
+        Assert.Null(report.Frames[2].Uart);
+        Assert.True(report.Frames[2].Protocol!.Valid);
+        Assert.Equal("¡␊", report.WithEncoding(1, LogicEncoding.Auto).Frames[0].Text);
+        Assert.Throws<OperationCanceledException>(() => original.WithEncoding(1, LogicEncoding.Gbk, new(true)));
+    }
+
+    [Fact]
+    public void PreviewAndWaveLabelsKeepWholeCharactersAndBytePositions()
+    {
+        static UartText Decode(byte[] bytes, LogicEncoding mode = LogicEncoding.Auto) =>
+            UartText.Decode(bytes.Select(b => new LogicSymbol(0, 1, b)).ToArray(), mode);
+        var text = Decode([0xEF, 0xBB, 0xBF, .. "测🌡\n"u8]);
+        Assert.Equal("测🌡␊", text.Text);
+        Assert.Equal(new[] { (3, 3), (6, 4), (10, 1) }, text.Characters().Select(c => (c.Offset, c.Length)));
+        Assert.Equal("", text.Preview(5));
+        Assert.Equal("测", text.Preview(9));
+        Assert.Equal("测🌡", text.Preview(10));
+        var gbk = Charset.Gbk.EncodingFor(true).GetBytes("A调试");
+        Assert.Equal("A调", Decode(gbk).Preview(4));
+        Assert.Equal(new[] { (0, 1), (1, 2), (3, 2) }, Decode(gbk).Characters().Select(c => (c.Offset, c.Length)));
+        Assert.False(Decode(gbk, LogicEncoding.Utf8).Readable);
+        Assert.False(Decode([0x81]).Readable);
+        Assert.False(Decode([65, 0, 66]).Readable);
+        Assert.False(UartText.Decode([new(0, 10, 65, "error")], LogicEncoding.Auto).Readable);
+    }
+
     [Fact]
     public void WheelZoomKeepsPointerAndCursorsSnapOnlyToVisibleEdges()
     {

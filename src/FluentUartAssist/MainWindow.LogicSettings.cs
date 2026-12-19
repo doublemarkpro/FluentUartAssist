@@ -52,9 +52,11 @@ public sealed partial class MainWindow
             var mode = OptionsBox("总线", busTypes, 0);
             var format = OptionsBox("显示格式", ["自动", "ASCII", "HEX", "DEC", "BIN", "OCT"], 0);
             var use = new CheckBox { Content = "此解码器使用下方协议", MinWidth = 0 };
-            var mixed = new CheckBox { Content = "UART 混合解析 · AT / ASCII / 协议 / HEX",
+            var mixed = new CheckBox { Content = "UART 混合解析 · AT / 文本 / 协议 / HEX",
                 IsChecked = _profileIndex is not (1 or 2) || plan.Mixed, MinWidth = 0 };
             ComboBox a = Line("信号"), b = Line("信号"), c = Line("MISO"), cs = Line("CS");
+            var encoding = OptionsBox("文本编码", LogicEncodings, 0);
+            ToolTipService.SetToolTip(encoding, "自动逐帧尝试 UTF-8、GB2312 / GBK。无法解码时保留 HEX。");
             var baud = InputBox("波特率", 115200);
             var parity = OptionsBox("校验", ["无", "偶", "奇"], 0);
             var bits = OptionsBox("数据位", ["7", "8"], 1);
@@ -87,6 +89,8 @@ public sealed partial class MainWindow
             var keep = new CheckBox { Content = "继续使用已打开的本地协议包", IsChecked = _importedLogic != null };
             var kindRow = FormLine(mode, format);
             var manual = FormLine(a, b);
+            Grid.SetColumn(encoding, 1);
+            manual.Children.Add(encoding);
             var extra = FormLine(c, cs);
             var serial = FormLine(baud, bits, parity, stops);
             serial.ColumnDefinitions[0].Width = new GridLength(1.6, GridUnitType.Star);
@@ -113,7 +117,8 @@ public sealed partial class MainWindow
                 bool hasUart = Any(LogicKind.Uart), hasSerial = hasUart || Any(LogicKind.Modbus);
                 bool protocol = profile.SelectedIndex is 1 or 2;
                 Show(extra, kind == LogicKind.Spi); Show(b, !uart);
-                manual.ColumnDefinitions[1].Width = uart ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+                Show(encoding, kind == LogicKind.Uart);
+                manual.ColumnDefinitions[1].Width = kind == LogicKind.Modbus ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
                 Show(spi, kind == LogicKind.Spi); Show(serial, uart); Show(options, kind != LogicKind.I2c);
                 Show(reject, uart); Show(lineBreak, hasUart);
                 Show(keep, profile.SelectedIndex == 2 && _importedLogic != null);
@@ -144,7 +149,8 @@ public sealed partial class MainWindow
                         Bits: bits.SelectedIndex + 7, Parity: parity.SelectedIndex, Stops: stops.SelectedIndex + 1,
                         RejectGlitches: reject.IsChecked == true)
                 };
-                drafts[current] = value with { Format = (LogicRadix)format.SelectedIndex, UseProtocol = use.IsChecked == true };
+                drafts[current] = value with { Format = (LogicRadix)format.SelectedIndex, UseProtocol = use.IsChecked == true,
+                    TextEncoding = kind == LogicKind.Uart ? (LogicEncoding)encoding.SelectedIndex : LogicEncoding.Auto };
             }
             void Select(int index)
             {
@@ -157,6 +163,7 @@ public sealed partial class MainWindow
                 add.IsEnabled = drafts.Count < 64;
                 mode.SelectedIndex = (int)bus.Kind;
                 format.SelectedIndex = (int)bus.Format;
+                encoding.SelectedIndex = (int)bus.TextEncoding;
                 use.IsChecked = bus.UseProtocol;
                 a.SelectedIndex = Index(bus.A);
                 b.SelectedIndex = Index(bus.B);

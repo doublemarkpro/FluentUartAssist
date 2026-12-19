@@ -442,9 +442,21 @@ public sealed partial class MainWindow
             double minimum = format switch { LogicRadix.Binary => 60, LogicRadix.Octal or LogicRadix.Decimal => 24, _ => 18 };
             if ((end - start) / f.Symbols.Length < minimum)
             {
-                string title = f.Status != "正常" ? f.Status : f.Category is "ASCII" or "AT" ? LogicText.Render(f, 48) :
+                string title = f.Status != "正常" ? f.Status : format == LogicRadix.Auto || f.Category is "ASCII" or "AT" ? LogicText.Render(f, 48) :
                     f.Meaning != "" ? f.Meaning : f.Category;
                 Tag(start, end, title == "" ? $"{f.Symbols.Length} B" : title, f.Status != "正常");
+            }
+            else if (format == LogicRadix.Auto && f.Uart is { } text)
+            {
+                foreach (var (offset, length, rune) in text.Characters())
+                {
+                    var first = f.Symbols[offset];
+                    if (first.Start >= _right) break;
+                    var last = f.Symbols[offset + length - 1];
+                    if (last.End <= _left) continue;
+                    string label = rune.IsAscii ? LogicText.Symbol((byte)rune.Value, format) : rune.ToString();
+                    Tag(LogicX(first.Start), LogicX(last.End), label, f.Status != "正常");
+                }
             }
             else foreach (var b in f.Symbols)
             {

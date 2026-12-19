@@ -16,6 +16,7 @@ public sealed record LogicSetup(string File, long Rate, long Count, LogicBus[] D
             !(0 <= A && A < B && B <= Count) || !(0 <= RangeStart && RangeStart < RangeEnd && RangeEnd <= Count) ||
             Decoders is not { Length: > 0 and <= 64 } || Visible is not { Length: > 0 and <= 64 } ||
             !Enum.IsDefined(Display) || Decoders.Any(d => d == null || !Enum.IsDefined(d.Kind) || !Enum.IsDefined(d.Format) ||
+                !Enum.IsDefined(d.TextEncoding) ||
                 d.A < 0 || d.Kind == LogicKind.I2c && d.B < 0 || d.Kind == LogicKind.Spi && d.B < 0 && d.C < 0))
             throw new InvalidDataException("工程的逻辑采集参数、通道或时间范围无效。");
         foreach (int pin in Visible) capture.Channel(pin);

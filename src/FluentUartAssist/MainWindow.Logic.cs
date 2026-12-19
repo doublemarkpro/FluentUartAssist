@@ -26,6 +26,7 @@ public sealed partial class MainWindow
     private FrameSpec? _importedLogic;
     private int _profileIndex;
     private bool _logicAuto;
+    private static readonly string[] LogicEncodings = ["自动", "UTF-8", "GB2312 / GBK"];
     private LogicFrame? SelectedLogic => (LogicList.SelectedItem as LogicRow)?.Frame;
     private WireDisplay LogicFormat => (WireDisplay)Math.Max(0, LogicView.SelectedIndex);
 
@@ -160,7 +161,7 @@ public sealed partial class MainWindow
         SetLogicReport(report);
     }
 
-    private void SetLogicReport(LogicReport report)
+    private void SetLogicReport(LogicReport report, LogicFrame? keep = null)
     {
         _logic = report;
         _byPin.Clear();
@@ -173,6 +174,11 @@ public sealed partial class MainWindow
         string profile = spec == null ? report.Field?.Format ?? "" : spec.Name == "" ? "自定义协议" : spec.Name;
         LogicSummary.Text = (report.Plan.Mixed ? "混合解析    ·    " : "") + source + (profile == "" ? "" : "    ·    " + profile);
         ToolTipService.SetToolTip(LogicSummary, string.Join("\n", report.Plan.Buses.Select(b => b.Label + " · " + b.Format).Append(profile)).Trim());
+        if (keep != null)
+        {
+            ListLogic(keep: keep);
+            return;
+        }
         _listing = true;
         LogicFilter.ItemsSource = _filterPins.Select(i => i == -1 ? "全部" : $"D{i}").ToArray();
         LogicFilter.SelectedIndex = 0;
@@ -183,7 +189,7 @@ public sealed partial class MainWindow
         ListLogic();
     }
 
-    private async void ListLogic(bool locate = false)
+    private async void ListLogic(bool locate = false, LogicFrame? keep = null)
     {
         if (_logic is not { } report || _capture is not { } cap || _listing) return;
         _logicSearch.Stop();
@@ -212,7 +218,9 @@ public sealed partial class MainWindow
         var brushes = cap.Channels.ToDictionary(c => c.Id, c => LogicBrush(c.Id));
         _listing = true;
         LogicList.ItemsSource = _listed.Select(f => new LogicRow(f, $"{cap.Ms(f.Start):0.000}", brushes[f.Channel])).ToArray();
-        LogicList.SelectedIndex = _listed.Length > 0 ? 0 : -1;
+        int selected = keep == null ? 0 : Array.FindIndex(_listed, f => ReferenceEquals(f.Symbols, keep.Symbols));
+        LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
+        if (keep != null && selected >= 0) LogicList.ScrollIntoView(LogicList.SelectedItem);
         _listing = false;
         LogicNoRows.Text = _listed.Length > 0 ? "" : _logic.Frames.Length == 0 ? "无匹配报文，请检查解码设置" : "范围或筛选条件内没有完整报文";
         LogicNoRows.Visibility = _listed.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -246,15 +254,51 @@ public sealed partial class MainWindow
         LogicList.ScrollIntoView(LogicList.SelectedItem);
     }
 
+    private void ChooseLogicEncoding(object sender, RoutedEventArgs args)
+    {
+        if (SelectedLogic is not { Uart: { } uart } frame || _logic is not { } report || AnalysisBusy) return;
+        var menu = new MenuFlyout();
+        foreach (var mode in Enum.GetValues<LogicEncoding>())
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = LogicEncodings[(int)mode], IsChecked = uart.Mode == mode
+            };
+            item.Click += async (_, _) =>
+            {
+                if (_closed || _logic != report || mode == uart.Mode) return;
+                await LogicWork("切换文本编码", async token =>
+                {
+                    var revised = await Task.Run(() => report.WithEncoding(frame.Channel, mode, token), token);
+                    token.ThrowIfCancellationRequested();
+                    SetLogicReport(revised, frame);
+                });
+            };
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(LogicCodec);
+    }
+
     private void ShowLogicDetail()
     {
         _highlightField = null;
         _logicFields = [];
         LogicFieldChoice.Visibility = Visibility.Collapsed;
+        LogicCodec.Visibility = Visibility.Collapsed;
+        LogicView.Visibility = Visibility.Visible;
         LogicDetailsScroll.ChangeView(null, 0, null, true);
         if (_capture is not { } cap || _logic == null || SelectedLogic is not { } f) { LogicDetail.Text = ""; return; }
+        if (f.Uart is { } uart && _logic.Field == null)
+        {
+            LogicView.Visibility = Visibility.Collapsed;
+            LogicCodec.Visibility = Visibility.Visible;
+            LogicCodecText.Text = uart.Mode == LogicEncoding.Auto ? $"自动 · {uart.Label}" : LogicEncodings[(int)uart.Mode];
+            ToolTipService.SetToolTip(LogicCodec, $"切换 D{f.Channel} 的文本编码。自动模式逐帧尝试 UTF-8，再试 GB2312 / GBK。");
+        }
         var detail = new StringBuilder();
-        detail.AppendLine($"{cap.Channel(f.Channel).Label}  ·  {f.Bus}  ·  {(f.Category == "" ? "" : f.Category + "  ·  ")}{f.Status}");
+        bool shownInHeader = LogicCodec.Visibility == Visibility.Visible && f.Category == f.Uart?.Label;
+        string category = f.Category == "" || shownInHeader ? "" : f.Category + "  ·  ";
+        detail.AppendLine($"{cap.Channel(f.Channel).Label}  ·  {f.Bus}  ·  {category}{f.Status}");
         detail.AppendLine($"{cap.Ms(f.Start):0.######} – {cap.Ms(f.End):0.######} ms");
         if (f.ResponseMs is double delay) detail.AppendLine($"首应答间隔  {delay:0.######} ms");
         if (f.Meaning != "") detail.AppendLine(f.Meaning);
@@ -269,7 +313,13 @@ public sealed partial class MainWindow
         }
         foreach (var v in fields.Select(x => x.Value))
             detail.AppendLine($"{v.Name}   {v.Text} {v.Unit}   {v.Raw}" + (v.Status == "正常" ? "" : " · " + v.Status));
-        if (LogicText.Resolve(f) != LogicRadix.Hex) detail.AppendLine(LogicText.Render(f, 4096));
+        var format = LogicText.Resolve(f);
+        if (f.Uart is { Readable: true } text)
+            detail.AppendLine(text.Preview(4096));
+        else if (f.Uart is { Mode: not LogicEncoding.Auto } failed)
+            detail.AppendLine($"无法按 {LogicEncodings[(int)failed.Mode]} 显示为文本，请检查编码或串口参数。");
+        if (format is not (LogicRadix.Hex or LogicRadix.Auto) && !(format == LogicRadix.Ascii && f.Uart?.Label == "ASCII"))
+            detail.AppendLine(LogicText.Render(f, 4096));
         if (f.Bus == "I²C") detail.AppendLine(string.Join("  ", f.Symbols.Take(4096).Select(b => b.Nack ? "NACK" : "ACK")));
         detail.AppendLine($"HEX · {f.Symbols.Length} B");
         detail.Append(Packet.FormatHex(f.Symbols.Take(4096).Select(b => b.Value).ToArray()));

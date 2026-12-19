@@ -7,22 +7,13 @@ public enum LogicRadix { Auto, Ascii, Hex, Decimal, Binary, Octal }
 
 public static class LogicText
 {
-    public static string Classify(LogicSymbol[] symbols)
-    {
-        if (symbols.Any(b => b.Error != null || b.Value is not (>= 32 and <= 126 or 9 or 10 or 13)))
-            return "HEX";
-        int i = 0;
-        while (i < symbols.Length && symbols[i].Value <= 32) i++;
-        return i + 1 < symbols.Length && symbols[i].Value is 65 or 97 && symbols[i + 1].Value is 84 or 116
-            ? "AT" : "ASCII";
-    }
+    public static string Classify(LogicSymbol[] symbols) => UartText.Decode(symbols, LogicEncoding.Auto).Category;
 
     public static LogicRadix Resolve(LogicFrame frame)
     {
         if (frame.Format != LogicRadix.Auto) return frame.Format;
-        if (frame.Category is "AT" or "ASCII") return LogicRadix.Ascii;
-        if (frame.Bus != "UART" || frame.Category is "协议" or "HEX") return LogicRadix.Hex;
-        return frame.Text.Any(c => char.IsControl(c) || c == '�') ? LogicRadix.Hex : LogicRadix.Auto;
+        if (frame.Category == "HEX") return LogicRadix.Hex;
+        return frame.Uart is { Readable: true } ? LogicRadix.Auto : LogicRadix.Hex;
     }
 
     public static string Symbol(byte b, LogicRadix format) => format switch
@@ -43,9 +34,7 @@ public static class LogicText
     {
         var format = Resolve(frame);
         int count = Math.Min(limit, frame.Symbols.Length);
-        if (format == LogicRadix.Auto)
-            return Encoding.UTF8.GetString(frame.Symbols.Take(count).Select(x => x.Value).ToArray())
-                .Replace('\0', '·').Replace("\r", "␍").Replace("\n", "␊");
+        if (format == LogicRadix.Auto) return frame.Uart!.Preview(count);
         var result = new StringBuilder();
         for (int i = 0; i < count; i++)
         {

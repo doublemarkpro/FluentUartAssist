@@ -92,7 +92,8 @@ public class BenchTests
         string PathOf(string name) => Path.Combine(dir.FullName, name);
         try
         {
-            var logic = Setup with { File = PathOf("input.dsl"), ProtocolFile = PathOf("local.fuaprotocol"), Mixed = true };
+            var logic = Setup with { File = PathOf("input.dsl"), ProtocolFile = PathOf("local.fuaprotocol"), Mixed = true,
+                Decoders = [Setup.Decoders[0] with { TextEncoding = LogicEncoding.Gbk }] };
             var power = new PowerSetup(PathOf("meter.dlog"), 101, .01, "test", ["hide"], 0, 100, 10, 11, 1, false, 0, null);
             var project = new BenchProject(logic, power, new(1, .1), false, true);
             var path = PathOf("review.fbproj");
@@ -125,6 +126,10 @@ public class BenchTests
     {
         var capture = new LogicCapture(Setup.Rate, Setup.Count, [new(0, "", true, [])], Setup.Decoders);
         Assert.Empty(Setup.Decode(capture, null, default).Frames);
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<LogicBus>("""{"Kind":0,"A":0}""");
+        Assert.Equal(LogicEncoding.Auto, legacy!.TextEncoding);
+        Assert.Throws<InvalidDataException>(() =>
+            (Setup with { Decoders = [legacy with { TextEncoding = (LogicEncoding)42 }] }).Decode(capture, null, default));
         Assert.Throws<InvalidDataException>(() => Setup.Decode(capture with { Count = 500 }, null, default));
         Assert.Throws<InvalidDataException>(() => (Setup with { A = Setup.B }).Decode(capture, null, default));
         Assert.Throws<InvalidDataException>(() => (Setup with { SessionRule = true }).Decode(capture, null, default));

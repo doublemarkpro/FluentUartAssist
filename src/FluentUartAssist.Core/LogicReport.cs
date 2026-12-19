@@ -13,6 +13,23 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
     public LogicPlan Plan => plan;
     public PayloadField? Field => @field;
 
+    public LogicReport WithEncoding(int channel, LogicEncoding mode, CancellationToken token = default)
+    {
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        var buses = plan.Buses.ToArray();
+        int index = Array.FindIndex(buses, b => b.Kind == LogicKind.Uart && b.A == channel);
+        if (index < 0) throw new ArgumentException("未找到 UART 解码器。");
+        buses[index] = buses[index] with { TextEncoding = mode };
+        var revised = new LogicFrame[frames.Length];
+        for (int i = 0; i < frames.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var f = frames[i];
+            revised[i] = f.Channel == channel && f.Uart != null ? f.DecodeText(mode, plan.Mixed) : f;
+        }
+        return new(capture, plan with { Buses = buses }, revised, @field);
+    }
+
     public IEnumerable<DecodedValue> Fields(LogicFrame frame, WireDisplay display)
     {
         if (frame.Protocol is { Valid: true } wire && plan.Protocol != null)
@@ -100,7 +117,8 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
                 const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
                 if (term.StartsWith("ch:", comparison)) return term[3..].Equals($"D{f.Channel}", comparison);
                 if (term.StartsWith("type:", comparison))
-                    return term[5..].Equals(f.Category, comparison) || term[5..].Equals(f.Bus, comparison);
+                    return term[5..].Equals(f.Category, comparison) || term[5..].Equals(f.Bus, comparison) ||
+                        f.Uart != null && term[5..].Equals(f.Uart.Label, comparison);
                 bool Match(string s) => s.Contains(term, comparison);
                 if (Match(f.Meaning) || Match(f.Status) || Match(f.Source) || Match(f.Category) || Match(text ??= f.Text)) return true;
                 if (patterns.TryGetValue(term, out var pattern) && (bytes ??= f.Bytes).AsSpan().IndexOf(pattern) >= 0)
@@ -120,7 +138,7 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
             return "\"" + text.Replace("\"", "\"\"") + "\"";
         }
         static string Number(double? ms) => ms?.ToString("0.######", CultureInfo.InvariantCulture) ?? "";
-        output.WriteLine("起始(ms),结束(ms),通道,协议,状态,首应答(ms),原始HEX,文本,含义,字段,类型,显示内容");
+        output.WriteLine("起始(ms),结束(ms),通道,协议,状态,首应答(ms),原始HEX,文本,含义,字段,类型,显示内容,文本编码");
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
@@ -128,7 +146,7 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
             output.WriteLine(string.Join(",", Number(capture.Ms(row.Start)), Number(capture.Ms(row.End)),
                 Cell(capture.Channel(row.Channel).Label), row.Bus, row.Status, Number(row.ResponseMs),
                 Cell(Packet.FormatHex(row.Bytes)), Cell(row.Text), Cell(row.Meaning), Cell(fields),
-                Cell(row.Category), Cell(LogicText.Render(row, row.Symbols.Length))));
+                Cell(row.Category), Cell(LogicText.Render(row, row.Symbols.Length)), Cell(row.Uart?.Label ?? "")));
         }
     }
 }
