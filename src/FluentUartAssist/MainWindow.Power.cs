@@ -56,6 +56,13 @@ public sealed partial class MainWindow
             {
                 if (_changingPower || _power == null || PowerTarget.SelectedIndex < 0) return;
                 _measuring = _power.Traces[PowerTarget.SelectedIndex];
+                if (Linked && _jointPower == _power)
+                {
+                    _jointUpdating = true;
+                    JointTrace.SelectedIndex = PowerTarget.SelectedIndex;
+                    _jointUpdating = false;
+                    DrawJoint();
+                }
                 if (_powerHidden.Remove(_measuring.Key)) BuildPowerLegend();
                 UpdateLinkedTrace();
                 QueuePowerDraw();
@@ -177,6 +184,7 @@ public sealed partial class MainWindow
         if (_power == null) return;
         _changingPower = true;
         _measuring = trace;
+        if (!_projectBusy) JointSources();
         _powerHidden.Remove(trace.Key);
         PowerTarget.ItemsSource = _power.Traces.Select(t => t.Label + $" ({t.Unit})").ToArray();
         PowerTarget.SelectedIndex = Array.IndexOf(_power.Traces, trace);

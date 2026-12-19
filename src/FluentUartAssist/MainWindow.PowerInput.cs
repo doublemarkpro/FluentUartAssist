@@ -70,6 +70,7 @@ public sealed partial class MainWindow
         if (a < 0 || b < 0) { Notify($"M1、M2 请输入 0 至 {log.Duration:G10} 秒之间的时间。"); return; }
         Notice.IsOpen = false;
         _m1 = a; _m2 = b;
+        FollowPowerCursor(a);
         MarkersFromPower();
         PowerM1.Text = (a * log.Interval).ToString("G13");
         PowerM2.Text = (b * log.Interval).ToString("G13");
@@ -172,6 +173,7 @@ public sealed partial class MainWindow
                 if (_powerDrag == PowerDrag.Marker2) _m2 = next;
                 if (_powerDrag == PowerDrag.Box) { _m1 = _pressPowerIndex; _m2 = next; }
                 MarkersFromPower();
+                FollowPowerCursor(next);
                 QueuePowerDraw(false);
             }
         }
@@ -189,6 +191,7 @@ public sealed partial class MainWindow
             }
             else if (!_powerRight) _m1 = _m2 = null;
             MarkersFromPower();
+            if (PowerMode.SelectedIndex == 0) FollowPowerCursor(_pressPowerIndex);
             QueuePowerDraw(false);
         }
         _powerDrag = PowerDrag.None;

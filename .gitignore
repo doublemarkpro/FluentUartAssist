@@ -19,6 +19,7 @@ TestResults/
 *.dlog
 *.dlog.xz
 *.fbproj
+*.fblog
 *.hex
 *.ihex
 *.bin

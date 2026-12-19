@@ -156,7 +156,7 @@
                 </Style>
             </ResourceDictionary>
         </Grid.Resources>
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto,148" ColumnSpacing="2">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,148" ColumnSpacing="2">
             <Grid x:Name="TitleDrag" Background="Transparent">
                 <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0">
                     <Image Source="ms-appx:///Assets/Logo.png" Width="24" Height="24"/>
@@ -204,6 +204,9 @@
                     <KeyboardAccelerator Key="N" Modifiers="Control"/>
                 </Button.KeyboardAccelerators>
                 <FontIcon Glyph="&#xE710;" FontSize="15"/>
+            </Button>
+            <Button Grid.Column="4" Style="{StaticResource Tool}" Click="WorkspaceMenu" AutomationProperties.Name="工作台工程" ToolTipService.ToolTip="工作台工程 · 保存当前会话和窗口布局">
+                <FontIcon Glyph="&#xE8B7;" FontSize="15"/>
             </Button>
             <Button x:Name="ThemeButton" Grid.Column="3" Style="{StaticResource Tool}" Click="ToggleTheme" FocusVisualMargin="0"
                     AutomationProperties.Name="切换深浅色" ToolTipService.ToolTip="切换深浅色">
@@ -263,6 +266,12 @@
                     M12.5,2 L17,6.5 L12.5,11 L11.7,10.2 L15.4,6.5 L11.7,2.8 Z M9.6,0 H10.7 L7.4,13 H6.3 Z"/>
             </ToggleButton>
             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
+            <Grid>
+                <ToggleButton x:Name="NavJoint" Click="OpenJoint" Width="40" Height="40" Padding="0" AutomationProperties.Name="联合调试">
+                    <PathIcon Width="18" Height="16" Data="M8,0 H10 V16 H8 Z M0,2 H6 V4 H0 Z M12,2 H18 V4 H12 Z M3,7 H7 V9 H3 Z M11,7 H16 V9 H11 Z M0,12 H5 V14 H0 Z M11,12 H18 V14 H11 Z"/>
+                </ToggleButton>
+                <Ellipse x:Name="JointDot" Width="9" Height="9" Fill="#EB5040" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+            </Grid>
             <ToggleButton x:Name="NavLogic" Width="40" Height="40" Padding="0" Click="OpenLogic" AutomationProperties.Name="逻辑分析仪" ToolTipService.ToolTip="逻辑分析仪">
                 <PathIcon Width="18" Height="11" Data="M0,9.7 H4 V0 H10 V9.7 H14 V0 H18 V1.3 H15.3 V11 H8.7 V1.3 H5.3 V11 H0 Z"/>
             </ToggleButton>
@@ -363,6 +372,94 @@
                 <TextBlock Text="从左侧打开其他工具，或收回终端继续操作。" Style="{StaticResource Caption}"/>
                 <Button HorizontalAlignment="Center" Content="收回串口终端" Click="BringTerminalBack"/>
             </StackPanel>
+            <Grid x:Name="JointLayout" Grid.Row="2" RowDefinitions="52,11*,Auto,10*" Visibility="Collapsed" SizeChanged="ResizeJoint">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <TextBlock x:Name="JointTitle" Text="联合调试" Style="{StaticResource PageHeading}"/>
+                    <TextBlock Grid.Column="1" x:Name="JointName" Text="本机会话" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                        <Button Content="工程" Click="WorkspaceMenu" ToolTipService.ToolTip="打开或保存工作台工程"/>
+                        <Button Content="载入" Click="ReplayMenu" ToolTipService.ToolTip="当前收发、日志、逻辑或电源记录"/>
+                        <Button x:Name="SaveReplayButton" Content="保存日志" Click="ExportReplay"/>
+                        <Button Content="对时" Click="AlignJoint" ToolTipService.ToolTip="为四路数据设置同一事件的参考时间"/>
+                        <Button x:Name="RecordJoint" Content="开始记录" Click="RecordBench" Style="{StaticResource AccentButtonStyle}"
+                                ToolTipService.ToolTip="从现在起记录当前会话的串口和网络。停止后可保存为本地日志。"/>
+                    </StackPanel>
+                </Grid>
+                <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Padding="8,5,8,4">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                        <ComboBox x:Name="JointChannel" Width="145" AutomationProperties.Name="逻辑通道"/>
+                        <ComboBox Grid.Column="1" x:Name="JointTrace" Width="126" AutomationProperties.Name="电源曲线"/>
+                        <TextBlock Grid.Column="2" x:Name="JointHint" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                        <ToggleButton Grid.Column="3" x:Name="JointLink" Content="联动" Click="ToggleJointLink" ToolTipService.ToolTip="同步仪器页面的视野和游标。首次联动请先对时。"/>
+                        <Button Grid.Column="4" Style="{StaticResource LogTool}" Click="JointZoomOut" AutomationProperties.Name="缩小">
+                            <FontIcon Glyph="&#xE71F;" FontSize="15"/>
+                        </Button>
+                        <Button Grid.Column="5" Style="{StaticResource LogTool}" Click="JointZoomIn" AutomationProperties.Name="放大">
+                            <FontIcon Glyph="&#xE8A3;" FontSize="15"/>
+                        </Button>
+                        <Button Grid.Column="6" Content="全览" Click="JointOverview" Style="{StaticResource Tool}"/>
+                    </Grid>
+                    <Grid Grid.Row="1" x:Name="JointGraph" Background="Transparent" SizeChanged="ResizeJointGraph"
+                          PointerPressed="JointDown" PointerMoved="JointMove" PointerReleased="JointUp"
+                          PointerCaptureLost="JointLost" DoubleTapped="JointReset" ManipulationMode="None">
+                        <Canvas x:Name="JointLanes" IsHitTestVisible="False"/>
+                        <Canvas x:Name="JointLine" IsHitTestVisible="False"/>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="5" Margin="0,4">
+                    <Button Click="PreviousEntry" Style="{StaticResource LogTool}" ToolTipService.ToolTip="上一条记录">
+                        <FontIcon Glyph="&#xE892;" FontSize="14"/>
+                    </Button>
+                    <Button x:Name="JointPlay" Grid.Column="1" Width="76" Click="PlayJoint" Content="回放" ToolTipService.ToolTip="仅在本地回看，不向设备发送数据"/>
+                    <Button Grid.Column="2" Click="NextEntry" Style="{StaticResource LogTool}" ToolTipService.ToolTip="下一条记录">
+                        <FontIcon Glyph="&#xE893;" FontSize="14"/>
+                    </Button>
+                    <ComboBox x:Name="JointSpeed" Grid.Column="3" Width="86" AutomationProperties.Name="回放速度"/>
+                    <Slider Grid.Column="4" Margin="8,0" x:Name="JointSeek" VerticalAlignment="Center" Maximum="100000" StepFrequency="1"
+                            IsThumbToolTipEnabled="False" AutomationProperties.Name="时间位置"/>
+                    <TextBlock Grid.Column="5" x:Name="JointTime" VerticalAlignment="Center" Width="138" TextAlignment="Right"
+                               FontFamily="Consolas" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+                <Grid Grid.Row="3" ColumnDefinitions="3*,2*" ColumnSpacing="8">
+                    <Grid Style="{StaticResource Panel}" Padding="6" RowDefinitions="Auto,*,Auto" RowSpacing="4">
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="4">
+                            <ComboBox x:Name="JointSource" Width="84" AutomationProperties.Name="日志来源"/>
+                            <ComboBox Grid.Column="1" x:Name="JointDirection" Width="80" AutomationProperties.Name="收发方向"/>
+                            <TextBox Grid.Column="2" x:Name="JointQuery" PlaceholderText="搜索文本、HEX、端点" AutomationProperties.Name="搜索日志"/>
+                            <ComboBox Grid.Column="3" x:Name="JointMode" Width="86" AutomationProperties.Name="显示编码"/>
+                        </Grid>
+                        <ListView x:Name="JointEvents" Grid.Row="1" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="JointRowClick"
+                                  SelectionChanged="JointSelection" HorizontalContentAlignment="Stretch">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                    <Setter Property="MinHeight" Value="29"/>
+                                    <Setter Property="Padding" Value="4,0"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="local:ReplayRow">
+                                    <Grid ColumnDefinitions="94,66,*" ColumnSpacing="7">
+                                        <TextBlock Margin="7,0,0,0" Text="{x:Bind Stamp}" FontFamily="Consolas" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Label}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind DataPreview}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock Grid.Row="1" x:Name="JointEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   TextAlignment="Center" Style="{StaticResource Caption}"/>
+                        <TextBlock Grid.Row="2" x:Name="JointStats" Style="{StaticResource Caption}" Margin="6,0" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                    <Grid Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Padding="11,8" RowSpacing="6">
+                        <TextBlock FontWeight="SemiBold" Text="游标详情"/>
+                        <ScrollViewer Grid.Row="1">
+                            <TextBlock x:Name="JointDetail" IsTextSelectionEnabled="True" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12"
+                                       TextWrapping="Wrap" Margin="0,0,10,0"/>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Grid>
             <Grid x:Name="FlashLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" RowSpacing="5" SizeChanged="ResizeFlash">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
                     <TextBlock x:Name="FlashTitle" Text="固件烧录" Style="{StaticResource PageHeading}"/>

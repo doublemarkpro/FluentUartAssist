@@ -228,6 +228,9 @@ public sealed partial class MainWindow
     {
         var layer = PowerCursors;
         layer.Children.Clear();
+        if (Linked && _power != null && _alignment.Position(_cursorMs, _power.Interval, _power.Count) is int joint &&
+            joint >= _powerFirst && joint <= _powerLast)
+            Band(layer, LogicBrush(6), MarkerX(joint), 18, 2, h - 45, .95);
         if (HasMarkers)
         {
             var (a, b) = PowerScope;

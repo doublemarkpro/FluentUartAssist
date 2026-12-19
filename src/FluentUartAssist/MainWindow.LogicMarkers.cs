@@ -57,6 +57,7 @@ public sealed partial class MainWindow
             return;
         }
         _timeMarks = _timeMarks.Add(sample);
+        FollowLogicCursor(sample);
         UpdateLogicMeasure();
     }
 
@@ -164,7 +165,7 @@ public sealed partial class MainWindow
         {
             var chips = new StackPanel { Children = { MarkChip(mark.Id) } };
             _markValues[mark.Id] = MeasureRow(MarkRows, chips, "定位标记",
-                () => { CloseLogicOverlay(); SetView(_timeMarks.Sample(mark.Id), _right - _left); },
+                () => { CloseLogicOverlay(); SetView(_timeMarks.Sample(mark.Id), _right - _left); FollowLogicCursor(_timeMarks.Sample(mark.Id)); },
                 () => { _timeMarks = _timeMarks.Remove(mark.Id); UpdateLogicMeasure(); });
         }
         RefreshMeasurements(0);

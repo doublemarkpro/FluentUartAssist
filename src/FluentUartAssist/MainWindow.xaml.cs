@@ -145,6 +145,11 @@ public sealed partial class MainWindow : Window
                 OpenPower(this, new());
                 _ = LoadPowerAsync(path);
             }
+            else if (path.EndsWith(".fblog", StringComparison.OrdinalIgnoreCase))
+            {
+                OpenJoint(this, new());
+                _ = ReadReplay(path);
+            }
             else if (path.EndsWith(".fbproj", StringComparison.OrdinalIgnoreCase))
             {
                 OpenLogic(this, new());
@@ -177,6 +182,8 @@ public sealed partial class MainWindow : Window
         SaveFlashProfiles();
         SavePreferences();
         _closed = true;
+        _benchSearch?.Cancel();
+        if (_benchRecording) _benchRecorder.Stop();
         _logicJob?.Cancel();
         _logicSearch.Stop();
         _logicFilterJob?.Cancel();
@@ -247,6 +254,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
+        DrawJoint();
         RefreshChannelInk();
         RefreshFlashInk();
         if (MeasurePane.Visibility == Visibility.Visible) BuildMeasureRows();
@@ -461,6 +469,7 @@ public sealed partial class MainWindow : Window
         SlaveTick();
         WireTick();
         NetworkTick();
+        JointTick();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         FlushTerminal();
         CheckLogPosition();

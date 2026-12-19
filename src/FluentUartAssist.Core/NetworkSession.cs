@@ -36,8 +36,10 @@ public sealed class NetworkSession
     public long Sent => Interlocked.Read(ref _tx);
     public long Skipped => Interlocked.Read(ref _skipped);
 
-    public NetworkSession(NetworkOptions options, CancellationToken token)
+    private readonly BenchRecorder? _recorder;
+    public NetworkSession(NetworkOptions options, CancellationToken token, BenchRecorder? recorder = null)
     {
+        _recorder = recorder;
         _token = token;
         _mode = options.Mode;
         _host = options.Host;
@@ -54,7 +56,9 @@ public sealed class NetworkSession
                 _queued -= _events.Dequeue().Bytes.Length;
                 Interlocked.Increment(ref _skipped);
             }
-            _events.Enqueue(new(DateTime.Now, endpoint, direction, bytes, status));
+            var entry = new NetworkEvent(DateTime.Now, endpoint, direction, bytes, status);
+            _recorder?.Network(entry);
+            _events.Enqueue(entry);
             _queued += bytes.Length;
             if (direction == Direction.RX) Interlocked.Add(ref _rx, bytes.Length);
             if (direction == Direction.TX) Interlocked.Add(ref _tx, bytes.Length);

@@ -67,6 +67,12 @@ public sealed partial class MainWindow
         NavWire.IsChecked = false;
         if (!_floating.ContainsKey(WireLayout)) WireLayout.Visibility = Visibility.Collapsed;
         NavLogic.IsChecked = false;
+        if (!_floating.ContainsKey(JointLayout))
+        {
+            JointLayout.Visibility = Visibility.Collapsed;
+            StopPlayback();
+        }
+        NavJoint.IsChecked = false;
         if (!_floating.ContainsKey(LogicLayout)) LogicLayout.Visibility = Visibility.Collapsed;
         NavFlash.IsChecked = false;
         if (!_floating.ContainsKey(FlashLayout)) FlashLayout.Visibility = Visibility.Collapsed;
@@ -249,7 +255,7 @@ public sealed partial class MainWindow
         finally { if (!_closed) SetBusy(null); }
     }
 
-    private bool NeedsInstallConfirmation => _windows.Count > 1 || _vm.HasRecords || Draft.Text.Length > 0 ||
+    private bool NeedsInstallConfirmation => _unsavedReplay || _benchRecording || _windows.Count > 1 || _vm.HasRecords || Draft.Text.Length > 0 ||
         _drafts.Any(d => d.Length > 0) || _session != null || _job != null || _sending || _record != null ||
         _slave != null || _busCancel != null || _tcp != null || _csv != null || _netCancel != null ||
         _floating.Count > 0 || _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null ||
@@ -260,7 +266,9 @@ public sealed partial class MainWindow
         if (_closed || _exiting) return false;
         foreach (var window in _windows.Members)
         {
-            string? reason = window._saving ? "正在保存日志" :
+            string? reason = window._benchRecording ? "正在联合记录，请先停止并保存日志" :
+                window._changingReplay ? "正在处理工程或联合日志" :
+                window._saving ? "正在保存日志" :
                 window._flashTask != null ? "正在处理烧录任务" :
                 window.AnalysisBusy ? "正在处理分析文件" :
                 window._busy || window._exiting || window._closed ? "正在切换连接或关闭" :

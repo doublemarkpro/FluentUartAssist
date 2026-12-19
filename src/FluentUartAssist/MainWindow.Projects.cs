@@ -19,7 +19,9 @@ public sealed partial class MainWindow
             item.Click += handler;
             menu.Items.Add(item);
         }
-        Item("打开分析工程…", OpenProject);
+        Item("打开工程…", OpenProject);
+        Item("保存工作台工程…", SaveWorkspace);
+        Item("联合调试与回放", OpenJoint);
         bool power = PowerLayout.Visibility == Visibility.Visible && PowerLayout.XamlRoot == ActiveRoot.XamlRoot;
         Item(_timeline == null ? "保存当前分析为工程…" : "保存联合分析工程…", SaveProject,
             power ? _power != null : _capture != null);
@@ -35,12 +37,12 @@ public sealed partial class MainWindow
         menu.ShowAt((FrameworkElement)sender);
     }
 
-    private BenchProject CurrentProject()
+    private BenchProject CurrentProject(bool all = false)
     {
         bool power = PowerLayout.Visibility == Visibility.Visible && PowerLayout.XamlRoot == ActiveRoot.XamlRoot;
         LogicSetup? logic = null;
         PowerSetup? meter = null;
-        if ((!power || _timeline != null) && _capture is { } cap && _logic is { } r)
+        if ((all || !power || _timeline != null) && _capture is { } cap && _logic is { } r)
         {
             var plan = r.Plan;
             if (_profileIndex == 2 && _protocolPath == null) throw new InvalidOperationException("请重新打开本地协议包。");
@@ -50,7 +52,7 @@ public sealed partial class MainWindow
                 plan.Tx, plan.Rx, plan.TimeoutMs, plan.GapChars, plan.SplitLines, r.Field, _logicOrder,
                 new(_channelStyles.Values.ToArray(), _waveSplit, _timeMarks));
         }
-        if ((power || _timeline != null) && _power is { } log && _measuring is { } trace)
+        if ((all || power || _timeline != null) && _power is { } log && _measuring is { } trace)
             meter = new(_powerPath, log.Count, log.Interval, trace.Key, _powerHidden.ToArray(),
                 _powerFirst, _powerLast, _m1, _m2, _powerY, PowerPeaks.IsChecked == true,
                 PowerMode.SelectedIndex, log.Traces.FirstOrDefault(t => t.FixedVoltage != null)?.FixedVoltage);
@@ -84,7 +86,7 @@ public sealed partial class MainWindow
 
     private async Task LoadProjectAsync(string path)
     {
-        if (_closed || AnalysisBusy) return;
+        if (_closed || AnalysisBusy || _benchRecording || _changingReplay) return;
         using var job = _projectJob = new();
         var token = job.Token;
         LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
@@ -96,6 +98,11 @@ public sealed partial class MainWindow
         try
         {
             var project = BenchProject.Read(path);
+            if (project.Workspace != null)
+            {
+                CheckWorkspaceIdle();
+                if (!await ReplaceReplay()) return;
+            }
             var s = project.Logic;
             var p = project.Power;
             var session = s?.SessionRule == true ? SessionProtocol() : null;
@@ -111,9 +118,16 @@ public sealed partial class MainWindow
                     ? new BenchTimeline(cap!.Rate, cap.Count, log!.Interval, log.Count, reference) : null;
                 if (link != null && link.PowerRange(0, link.Samples) == null)
                     throw new InvalidDataException("同步区间内没有电源采样点。");
-                return (cap, report, log, trace, link);
+                var replay = project.Workspace?.LogFile is string journal ? BenchReplay.Read(journal) : new BenchReplay([]);
+                if (project.Workspace is { } workspace) ValidateSources(workspace, cap, log, replay);
+                return (cap, report, log, trace, link, replay);
             }, token);
             token.ThrowIfCancellationRequested();
+            if (project.Workspace != null)
+            {
+                CheckWorkspaceIdle();
+                PrepareWorkspace(s != null, p != null);
+            }
             SetTimeline(null);
             if (s != null)
             {
@@ -145,11 +159,14 @@ public sealed partial class MainWindow
             LinkedExpand.IsChecked = project.ExpandWaves && data.link != null;
             SetTimeline(data.link);
             if (p != null) (_powerFirst, _powerLast, _m1, _m2) = (p.First, p.Last, p.M1, p.M2);
-            if (s == null || p != null && project.PowerPage) OpenPower(this, new());
+            if (project.Workspace is { } state) RestoreWorkspace(path, state, data.replay);
+            else if (s == null || p != null && project.PowerPage) OpenPower(this, new());
             else OpenLogic(this, new());
+            if (project.Workspace == null) JointSources();
+            RememberProject(path);
         }
         catch (OperationCanceledException) when (job.IsCancellationRequested) { }
-        catch (Exception ex) { Notify("无法恢复工程，请检查原始文件和协议包。" + ex.Message); }
+        catch (Exception ex) { Notify("无法恢复工程。" + ex.Message); }
         finally
         {
             _projectJob = null;

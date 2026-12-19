@@ -129,7 +129,7 @@ public sealed partial class MainWindow
     {
         using var cancel = new CancellationTokenSource();
         _netCancel = cancel;
-        var session = _network = new NetworkSession(options, cancel.Token);
+        var session = _network = new NetworkSession(options, cancel.Token, _benchRecorder);
         ClearNetwork(this, new());
         NetPeer.ItemsSource = null;
         _netStream = options.Mode is NetworkMode.Client or NetworkMode.Server;

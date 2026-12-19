@@ -54,11 +54,13 @@ public sealed record PowerSetup(string File, int Count, double Interval, string 
 }
 
 public sealed record BenchProject(LogicSetup? Logic, PowerSetup? Power, TimeReference? Reference,
-    bool PowerPage, bool ExpandWaves, int Version = 1)
+    bool PowerPage, bool ExpandWaves, int Version = 1, BenchWorkspace? Workspace = null)
 {
     private BenchProject Paths(string path, bool writing)
     {
-        if (Version != 1 || Logic == null && Power == null || Reference != null && (Logic == null || Power == null))
+        Workspace?.Validate();
+        if (Version != (Workspace == null ? 1 : 2) || Workspace == null && Logic == null && Power == null ||
+            Reference != null && (Logic == null || Power == null))
             throw new InvalidDataException("工程版本或文件关联无效。");
         string directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string Source(string file, params string[] extensions)
@@ -75,6 +77,7 @@ public sealed record BenchProject(LogicSetup? Logic, PowerSetup? Power, TimeRefe
         }
         return this with
         {
+            Workspace = Workspace?.LogFile is string log ? Workspace with { LogFile = Source(log, ".fblog") } : Workspace,
             Logic = Logic == null ? null : Logic with
             {
                 File = Source(Logic.File, ".dsl"),

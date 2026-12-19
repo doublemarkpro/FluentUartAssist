@@ -78,7 +78,7 @@ public sealed partial class MainWindow
             || InMain(SettingsLayout) || InMain(UpdateLayout);
         bool compactBus = bus && config && TcpBar.Visibility == Visibility.Collapsed &&
             (Root.ActualHeight < 730 || LayoutWidth < 760);
-        WorkspaceHeader.Visibility = focused || compactBus || logic || power || InMain(FlashLayout) ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceHeader.Visibility = focused || compactBus || logic || power || InMain(FlashLayout) || InMain(JointLayout) ? Visibility.Collapsed : Visibility.Visible;
         BusLayout.Margin = new Thickness(0, compactBus ? 6 : 0, 0, 0);
         SerialBar.Visibility = ShowFlash(_floating.ContainsKey(SerialWorkspace) ? !fullLog : !config);
         ConnectedState.Visibility = config || LayoutWidth < 910 ? Visibility.Collapsed : Visibility.Visible;

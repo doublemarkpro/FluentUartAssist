@@ -101,6 +101,16 @@ public sealed partial class MainWindow
     private void SetTimeline(BenchTimeline? axis)
     {
         _timeline = axis;
+        if (_jointReady && !_projectBusy)
+        {
+            JointLink.IsChecked = axis != null;
+            if (axis != null)
+            {
+                _alignment = _alignment with { LogicMs = axis.Reference.LogicMs, PowerSeconds = axis.Reference.PowerSeconds };
+                ResetJointRange();
+            }
+            DrawJoint();
+        }
         LogicLink.Content = axis == null ? "联动" : "对时";
         PowerLink.Content = axis == null ? "联动" : "已联动";
         LinkedPanel.Visibility = axis == null ? Visibility.Collapsed : Visibility.Visible;
@@ -170,6 +180,7 @@ public sealed partial class MainWindow
 
     private void ViewToPower()
     {
+        FollowLogicView();
         if (_timeline is not { } axis) return;
         if (axis.PowerRange(_left, _right) is { } range)
             (_powerFirst, _powerLast) = range;
@@ -198,6 +209,7 @@ public sealed partial class MainWindow
 
     private void ViewFromPower()
     {
+        FollowPowerView();
         if (_timeline?.LogicRange(_powerFirst, _powerLast) is not { } range) return;
         (_left, _right) = range;
         ScheduleLogicDraw();

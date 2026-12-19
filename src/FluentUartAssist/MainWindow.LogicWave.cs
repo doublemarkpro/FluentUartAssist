@@ -334,6 +334,7 @@ public sealed partial class MainWindow
         {
             if (_dragMark == 0) return;
             _timeMarks = _timeMarks.Move(_dragMark, CursorSample(LogicX(_anchor) + dx));
+            FollowLogicCursor(_timeMarks.Sample(_dragMark));
             UpdateLogicMeasure(_dragMark);
             return;
         }
@@ -502,6 +503,12 @@ public sealed partial class MainWindow
         if (_channelMove is { Active: true } drag) ArrangeChannelMove(drag);
         if (_waveRows.Count > row) _waveRows.RemoveRange(row, _waveRows.Count - row);
         DrawTimeMarks(ink);
+        if (_jointReady)
+        {
+            _logicHead = new Border { Width = 2, Height = plot.Height, Background = LogicBrush(6), IsHitTestVisible = false };
+            Shape(plot, _logicHead, 0, 0);
+            UpdateInstrumentCursor();
+        }
     }
 
     private readonly List<Image> _waveRows = [];

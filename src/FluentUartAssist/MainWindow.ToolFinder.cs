@@ -26,6 +26,7 @@ public sealed partial class MainWindow
         if (page == BusLayout) return "主站 从站 轮询 监视 寄存器 RTU TCP poll slave";
         if (page == WireLayout) return "自定义 protocol";
         if (page == NetLayout) return "TCP UDP MQTT network";
+        if (page == JointLayout) return "联动 工程 日志 记录 回放 时间轴 对时 fblog fbproj replay";
         if (page == LogicLayout) return "DSL DSLogic UART SPI I2C 采集 解码 logic";
         if (page == PowerLayout) return "Keysight N6705 dlog power";
         if (page == FlashLayout) return "MSP430 STM32 C2000 J-Link ST-Link DSP flash";

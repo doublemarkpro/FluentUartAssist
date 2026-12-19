@@ -168,6 +168,7 @@ public sealed partial class MainWindow
         LogicScroll.ChangeView(null, 0, null, true);
         ShowBounds();
         SetLogicReport(report);
+        if (!_projectBusy) JointSources();
     }
 
     private void SetLogicReport(LogicReport report, LogicFrame? keep = null)
@@ -373,6 +374,7 @@ public sealed partial class MainWindow
         var layout = LogicRows();
         LogicPlot.Height = Math.Max(layout.Total, Math.Floor(LogicScroll.ActualHeight));
         SetView((start + end) / 2.0, (end - start) * 1.45);
+        FollowLogicCursor(start);
         int index = Array.IndexOf(layout.Pins, f.Channel);
         LogicScroll.UpdateLayout();
         LogicScroll.ChangeView(null, Math.Max(0, layout.Top(index) - 5), null, true);

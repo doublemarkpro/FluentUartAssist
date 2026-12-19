@@ -21,11 +21,38 @@ public sealed partial class MainWindow
 
     private void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
     {
+        if (_benchRecording || _changingReplay || _projectBusy)
+        {
+            e.Cancel = true;
+            Notify(_benchRecording ? "请先在联合调试中停止记录并保存日志。" : "正在处理工程或日志，请稍候。");
+            return;
+        }
         if (_flashTask != null) { e.Cancel = true; Notify("请等待烧录任务结束后再关闭窗口。"); return; }
         if (_exiting) { e.Cancel = true; return; }
+        if (_unsavedReplay)
+        {
+            e.Cancel = true;
+            _changingReplay = true;
+            DispatcherQueue.TryEnqueue(ConfirmDiscardAndClose);
+            return;
+        }
         if (_sampleStop == null && _netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;
         BeginExit();
+    }
+
+    private async void ConfirmDiscardAndClose()
+    {
+        try
+        {
+            var dialog = Dialog("放弃未保存的联合日志？", "关闭后将丢失本次记录。要保留数据，请取消并在「联合调试」中保存日志或工作台工程。", "放弃并退出", Root);
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed) return;
+            if (_flashTask != null || _projectBusy) { Notify("请等待当前任务结束后再关闭窗口。"); return; }
+            _unsavedReplay = false;
+            BeginExit();
+        }
+        catch (Exception ex) { Notify("请先关闭对话框，再退出。" + ex.Message); }
+        finally { _changingReplay = false; }
     }
 
     private void BeginExit()
