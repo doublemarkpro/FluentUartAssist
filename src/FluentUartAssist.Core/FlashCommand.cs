@@ -1,0 +1,76 @@
+using System.Diagnostics;
+
+namespace FluentUartAssist.Core;
+
+public sealed record FlashReadCheck(int Address, int Length, byte[]? Expected, int Unit = 1)
+{
+    public void Check(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length != Length)
+            throw new IOException($"0x{Address:X} 读回长度不符，预期 {Length} B，实读 {bytes.Length} B。");
+        for (int i = 0; i < Length; i++)
+        {
+            byte value = Expected?[i] ?? 0xFF;
+            if (bytes[i] != value)
+                throw new IOException($"0x{Address + i / Unit:X} 期望 {value:X2}，实读 {bytes[i]:X2}。");
+        }
+    }
+}
+
+public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments, FlashReadCheck? Readback = null)
+{
+    public async Task RunAsync(string exe, Action<string> report)
+    {
+        var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(exe)!, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string arg in Arguments) info.ArgumentList.Add(arg);
+        string? output = null;
+        if (Readback != null)
+        {
+            output = Path.Combine(Directory.CreateTempSubdirectory("FluentBench-").FullName, "read.bin");
+            info.ArgumentList.Add(output);
+        }
+        try
+        {
+            using var child = Process.Start(info) ?? throw new IOException("无法启动烧录工具。");
+            async Task Drain(StreamReader input)
+            {
+                while (await input.ReadLineAsync().ConfigureAwait(false) is { } row)
+                    if (!string.IsNullOrWhiteSpace(row)) report(row);
+            }
+            await Task.WhenAll(Drain(child.StandardOutput), Drain(child.StandardError), child.WaitForExitAsync()).ConfigureAwait(false);
+            if (child.ExitCode != 0) throw new IOException($"{Label} · 厂商工具返回 {child.ExitCode}。请核对驱动、工程和授权，检查实际芯片状态。");
+            if (output != null) Readback!.Check(FirmwareFile.ReadLimited(output));
+        }
+        finally
+        {
+            if (output != null)
+            {
+                File.Delete(output);
+                Directory.Delete(Path.GetDirectoryName(output)!);
+            }
+        }
+    }
+}
+
+public sealed partial class FlashPlan
+{
+    // An in-flight vendor erase/program command must finish. Stop only at command boundaries.
+    public async Task RunStepsAsync(Func<FlashCommand, Task> execute, Action<MspProgress> update, CancellationToken token)
+    {
+        if (Commands.Count == 0) throw new InvalidOperationException("没有可执行的厂商命令。");
+        foreach (var group in Commands.GroupBy(c => c.Step))
+        {
+            token.ThrowIfCancellationRequested();
+            var clock = Stopwatch.StartNew();
+            int done = 0, count = group.Count();
+            if (group.Key != MspStep.None) update(new(group.Key, 0, clock.Elapsed));
+            foreach (var command in group)
+            {
+                token.ThrowIfCancellationRequested();
+                await execute(command);
+                if (group.Key != MspStep.None) update(new(group.Key, ++done * 100 / count, clock.Elapsed));
+            }
+        }
+    }
+}

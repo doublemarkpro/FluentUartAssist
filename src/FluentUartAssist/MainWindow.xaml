@@ -296,6 +296,14 @@
                             <TextBlock Grid.Column="1" x:Name="FlashSummary" Style="{StaticResource Caption}" VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
                         </Grid>
                         <Grid Grid.Row="1" x:Name="FlashFiles" ColumnDefinitions="*,*" ColumnSpacing="10" Height="178">
+                            <Grid x:Name="DspMap" Style="{StaticResource Panel}" RowDefinitions="Auto,*,Auto" Padding="12,9,12,12" Visibility="Collapsed">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="Flash 扇区" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" x:Name="DspChip" Click="FlashGoSettings" Content="F2806" ToolTipService.ToolTip="前往设置选择目标芯片"/>
+                                </Grid>
+                                <Grid Grid.Row="1" x:Name="SectorMap" VerticalAlignment="Center" ColumnSpacing="3"/>
+                                <TextBlock Grid.Row="2" x:Name="SectorInfo" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
                             <Grid x:Name="FlashBootCard" Grid.Column="0" Style="{StaticResource Panel}" RowDefinitions="Auto,*" RowSpacing="8" Padding="12,9,12,12" AllowDrop="True" DragOver="FlashDragOver" Drop="FlashDrop" Tag="boot">
                                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
                                     <CheckBox x:Name="UseBoot" MinWidth="22" Padding="0" Click="FlashOption" AutomationProperties.Name="包含 BOOT"/>
@@ -352,10 +360,7 @@
                                     <TextBlock Text="—" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
                                     <TextBox x:Name="FlashTo" Width="104" PlaceholderText="结束地址" FontFamily="Consolas" MaxLength="7" AutomationProperties.Name="结束地址（含）" TextChanged="CustomFlashRange"/>
                                 </StackPanel>
-                                <StackPanel x:Name="FlashVendor" Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                                    <CheckBox x:Name="FlashRun" Content="校验后运行" IsChecked="True"/>
-                                    <Button x:Name="FlashVerify" Content="仅校验" Tag="Verify" Click="FlashAction"/>
-                                </StackPanel>
+                                <TextBlock x:Name="FlashVendor" Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                 <Button Grid.Column="2" x:Name="FlashStart" Click="FlashAction" Tag="Program" MinWidth="106" Style="{StaticResource AccentButtonStyle}">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <FontIcon Glyph="&#xE768;" FontSize="14"/><TextBlock x:Name="FlashStartCaption" Text="开始"/>
@@ -1594,6 +1599,7 @@
                                         <TextBox x:Name="FlashTool" Header="厂商工具路径" PlaceholderText="选择本机已安装的厂商工具"/>
                                         <Button Grid.Column="1" Content="浏览" VerticalAlignment="Bottom" Click="PickFlash" Tag="tool"/>
                                     </Grid>
+                                    <ComboBox x:Name="FlashPageLayout" Header="内部 Flash 布局（从 0x08000000 连续编号）" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
                                     <Grid x:Name="FlashMsp" ColumnDefinitions="*,*,*" ColumnSpacing="6">
                                         <ComboBox x:Name="FlashInterface" Header="接口" SelectedIndex="0" HorizontalAlignment="Stretch">
                                             <ComboBoxItem Content="JTAG / SBW"/><ComboBoxItem Content="JTAG"/><ComboBoxItem Content="SBW"/>

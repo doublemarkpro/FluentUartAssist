@@ -25,12 +25,12 @@ public sealed partial class MainWindow
 
     private async void FlashMergeFiles(object sender, RoutedEventArgs args)
     {
-        if (_flashTask != null || !IsMsp) return;
+        if (_flashTask != null || IsDsp) return;
         try
         {
             var options = CurrentFlash();
-            using var plan = await Task.Run(() => FlashPlan.Prepare(options, FlashOperation.Program, true));
-            var hex = await Task.Run(() => MspImage.ToHex(plan.Blocks));
+            using var plan = await Task.Run(() => FlashPlan.Prepare(options, FlashOperation.Preview, true));
+            var hex = await Task.Run(() => MspImage.ToHex(plan.Blocks, options.Backend == FlashBackend.Msp430 ? MspImage.Limit : StmFlash.End));
             if (await PickSave("Firmware", ".hex", "Intel HEX") is not string path) return;
             await SaveFlashBytes(path, Encoding.ASCII.GetBytes(hex));
             FlashLine("已导出勾选的映像 · " + path, "成功");

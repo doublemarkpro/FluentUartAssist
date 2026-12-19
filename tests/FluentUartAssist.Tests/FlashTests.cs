@@ -136,22 +136,29 @@ public sealed class FlashTests : IDisposable
     {
         var o = Plan(FlashBackend.JFlash, Save("a b.bin", [0,1]), Save("test.jflash", "ChipName = \"ST STM32F103ZE\""u8.ToArray()));
         using var plan = FlashPlan.Prepare(o, FlashOperation.Program, true);
-        Assert.Equal(new[] { "-openprj" + o.Config, "-open" + o.File + ",0x08000000", "-erasesectors", "-programverify", "-startapp", "-exit" }, plan.Arguments);
+        Assert.Equal(MspWorkflow.Order, plan.Commands.Select(c => c.Step));
+        string[] verbs = ["-erasesectors", "-checkblank", "-program", "-verify", "-startapp"];
+        for (int i = 0; i < verbs.Length; i++)
+            Assert.Equal(new[] { "-openprj" + o.Config, "-open" + o.File + ",0x08000000", verbs[i], "-exit" }, plan.Commands[i].Arguments);
         using var verify = FlashPlan.Prepare(o, FlashOperation.Verify, true);
-        Assert.Equal("-verify", verify.Arguments[^2]);
-        Assert.DoesNotContain("-erasesectors", verify.Arguments);
+        Assert.Equal("-verify", Assert.Single(verify.Commands).Arguments[^2]);
+        Assert.DoesNotContain("-erasesectors", Assert.Single(verify.Commands).Arguments);
         Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Address = "0" }, FlashOperation.Program, true));
     }
 
     [Theory]
     [InlineData(FlashBackend.CubeStLink, "port=SWD")]
     [InlineData(FlashBackend.CubeJLink, "port=JLINK")]
-    public void CubeVerifyAlwaysFollowsDownload(FlashBackend backend, string port)
+    public void CubeVerifyReadsWithoutDownloading(FlashBackend backend, string port)
     {
         var o = Plan(backend, Save("a b.bin", [0,1]));
-        using var plan = FlashPlan.Prepare(o, FlashOperation.Program, true);
-        Assert.Equal(new[] { "-c", port, "-d", o.File, "0x08000000", "-v", "-rst" }, plan.Arguments);
-        Assert.Throws<InvalidOperationException>(() => FlashPlan.Prepare(o, FlashOperation.Verify, true));
+        using var plan = FlashPlan.Prepare(o with { Layout = StmLayout.Page1K }, FlashOperation.Program, true);
+        Assert.Equal(new[] { "-c", port, "--skipErase", "-d", o.File, "0x08000000" }, plan.Commands[2].Arguments);
+        using var verify = FlashPlan.Prepare(o, FlashOperation.Verify, true);
+        var command = Assert.Single(verify.Commands);
+        Assert.Equal(new[] { "-c", port, "-u", "0x08000000", "0x2" }, command.Arguments);
+        command.Readback!.Check([0,1]);
+        Assert.Throws<IOException>(() => command.Readback.Check([0,2]));
     }
 
     [Fact]
@@ -194,13 +201,18 @@ public sealed class FlashTests : IDisposable
         var config = Save("board.ccxml", Encoding.UTF8.GetBytes($"<config><instance href='devices/{model}.xml'/></config>"));
         var o = Plan(FlashBackend.C2000, Save("demo.out", Coff(start)), config) with { Model = model };
         using var plan = FlashPlan.Prepare(o, FlashOperation.Program, true);
-        Assert.Contains($"FlashSector{sector}=1", plan.Arguments);
-        Assert.Contains("FlashSectorA=0", plan.Arguments);
-        Assert.Contains("-f", plan.Arguments);
-        Assert.Contains("-v", plan.Arguments);
+        Assert.Equal(MspWorkflow.Order, plan.Commands.Select(c => c.Step));
+        Assert.Contains($"FlashSector{sector}=1", plan.Commands[0].Arguments);
+        Assert.Contains("FlashSectorA=0", plan.Commands[0].Arguments);
+        Assert.Contains("Erase", plan.Commands[0].Arguments);
+        Assert.Equal(start, plan.Commands[1].Readback!.Address);
+        Assert.Contains("-f", plan.Commands[2].Arguments);
+        Assert.Contains("FlashOperations=Program, Verify", plan.Commands[2].Arguments);
+        Assert.Contains("-v", plan.Commands[3].Arguments);
+        Assert.Contains("-u", plan.Commands[4].Arguments);
         using var check = FlashPlan.Prepare(o, FlashOperation.Verify, true);
-        Assert.DoesNotContain("-f", check.Arguments);
-        Assert.DoesNotContain("-u", check.Arguments);
+        Assert.DoesNotContain("-f", Assert.Single(check.Commands).Arguments);
+        Assert.DoesNotContain("-u", Assert.Single(check.Commands).Arguments);
     }
 
     [Fact]

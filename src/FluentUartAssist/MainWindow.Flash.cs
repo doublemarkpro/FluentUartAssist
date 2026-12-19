@@ -19,8 +19,10 @@ public sealed partial class MainWindow
     private static Visibility ShowFlash(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
     private string _bootPath = "", _appPath = "", _customFrom = "", _customTo = "";
     private int _previewStamp;
+    private bool _previewPending;
     private MspDevice? _lastFet;
     private bool IsMsp => _flashKind == FlashBackend.Msp430;
+    private bool IsDsp => _flashKind == FlashBackend.C2000;
     private int SelectedSlots => UseBoot.IsChecked == true ? UseApp.IsChecked == true ? 2 : 1 : UseApp.IsChecked == true ? 0 : -1;
     private MspScope SelectedArea => (MspScope)FlashScope.SelectedIndex;
 
@@ -49,6 +51,7 @@ public sealed partial class MainWindow
         {
             if (!_closed) FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true);
         });
+        FlashPageLayout.ItemsSource = StmFlash.LayoutNames;
         FlashSettingsKind.ItemsSource = FlashKind.Items.Cast<ComboBoxItem>().Select(c => (string)c.Content).ToArray();
         FlashKind.SelectedIndex = (int)_flashProfiles.Keys.FirstOrDefault();
     }
@@ -86,10 +89,11 @@ public sealed partial class MainWindow
 
     private FlashOptions CurrentFlash() => new(_flashKind!.Value, FlashTool.Text.Trim(), FlashConfig.Text.Trim(),
         FlashProbe.Text.Trim(), _flashKind == FlashBackend.C2000 ? (FlashDsp.SelectedIndex == 1 ? "F28035" : "F2806") : FlashExpected.Text.Trim(),
-        _appPath, FlashAddress.Text.Trim(), _bootPath, FlashBootAddress.Text.Trim(), IsMsp ? SelectedSlots : 0,
+        _appPath, FlashAddress.Text.Trim(), _bootPath, FlashBootAddress.Text.Trim(), IsDsp ? 0 : SelectedSlots,
         FlashInterface.SelectedIndex switch { 1 => 0, 2 => 1, _ => 3 },
-        FlashSupply.SelectedIndex == 1 ? 3300 : 0, FlashSpeed.SelectedIndex - 1, IsMsp ? SelectedSteps.HasFlag(MspStep.Reset) : FlashRun.IsChecked == true)
+        FlashSupply.SelectedIndex == 1 ? 3300 : 0, FlashSpeed.SelectedIndex - 1, SelectedSteps.HasFlag(MspStep.Reset))
     {
+        StepWorkflow = true, Layout = (StmLayout)Math.Max(0, FlashPageLayout.SelectedIndex),
         Steps = SelectedSteps, Scope = SelectedArea, RangeStart = _customFrom, RangeEnd = _customTo,
         SerialCheck = FlashSerial.IsChecked == true, Query = FlashQuery.Text, Match = FlashMatch.Text, Timeout = FlashTimeout.Text
     };
@@ -109,14 +113,14 @@ public sealed partial class MainWindow
         FlashTool.Text = p?.Tool ?? "";
         FlashConfig.Text = p?.Config ?? "";
         FlashConfig.PlaceholderText = j ? "本地 J-Flash 工程 (.jflash)" : "目标配置 (.ccxml)";
-        FlashMsp.Visibility = FlashExpected.Visibility = FlashModes.Visibility = FlashArea.Visibility =
-            FlashBootCard.Visibility = FlashSteps.Visibility = UseApp.Visibility =
-            FlashRead.Visibility = FlashMerge.Visibility = ShowFlash(msp);
+        FlashMsp.Visibility = FlashExpected.Visibility = FlashArea.Visibility = FlashRead.Visibility = ShowFlash(msp);
+        FlashModes.Visibility = FlashBootCard.Visibility = UseApp.Visibility = FlashMerge.Visibility = ShowFlash(!dsp);
+        DspMap.Visibility = ShowFlash(dsp);
+        FlashPageLayout.Visibility = ShowFlash(!msp && !dsp && !j);
+        FlashPageLayout.SelectedIndex = p != null && Enum.IsDefined(p.Layout) ? (int)p.Layout : 0;
         FlashVendor.Visibility = ShowFlash(!msp);
-        Grid.SetColumn(FlashAppCard, msp ? 1 : 0);
-        Grid.SetColumnSpan(FlashAppCard, msp ? 1 : 2);
-        FlashId.Visibility = ShowFlash(!dsp && !j);
-        FlashVerify.Visibility = ShowFlash(dsp || j);
+        FlashId.Visibility = ShowFlash(!dsp);
+        FlashId.Content = j ? "连接" : "识别";
         FlashFetTools.Visibility = ShowFlash(msp);
         FetStatus.Visibility = Visibility.Collapsed;
         FlashConfigRow.Visibility = ShowFlash(j || dsp);
@@ -135,29 +139,29 @@ public sealed partial class MainWindow
             FlashBackend.CubeJLink => "CubeProgrammer · SWD。请安装 J-Link 软件并仅连接一支探针。",
             _ => "CubeProgrammer · SWD。多探针时请指定 ST-LINK 序列号。"
         };
+        if (kind is FlashBackend.CubeStLink or FlashBackend.CubeJLink)
+            FlashHint.Text += " 请对照 CubeProgrammer 的扇区表选择布局。仅支持从 0 连续编号的内部 Flash，擦除前请复核扇区。";
         FlashInterface.SelectedIndex = p?.Interface switch { 0 => 1, 1 => 2, _ => 0 };
         FlashSpeed.SelectedIndex = Math.Clamp((p?.Speed ?? -1) + 1, 0, 3);
         FlashSupply.SelectedIndex = p?.Millivolts == 3300 ? 1 : 0;
         _appPath = p?.File ?? "";
         _bootPath = p?.Boot ?? "";
-        FlashAddress.Text = !string.IsNullOrWhiteSpace(p?.Address) ? p.Address : msp ? MspImage.AppBase : "";
-        FlashBootAddress.Text = !string.IsNullOrWhiteSpace(p?.BootAddress) ? p.BootAddress : MspImage.BootBase;
-        FlashRun.IsChecked = p?.Run ?? true;
+        FlashAddress.Text = !string.IsNullOrWhiteSpace(p?.Address) ? p.Address : msp ? MspImage.AppBase : dsp ? "" : "0x08004000";
+        FlashBootAddress.Text = !string.IsNullOrWhiteSpace(p?.BootAddress) ? p.BootAddress : msp ? MspImage.BootBase : "0x08000000";
         FlashSerial.IsChecked = p?.SerialCheck ?? false;
         FlashQuery.Text = p?.Query ?? "";
         FlashMatch.Text = p?.Match ?? "";
         FlashTimeout.Text = p?.Timeout ?? "10";
         ToggleFlashSerial(this, new());
-        if (msp)
-        {
-            UseBoot.IsChecked = p == null || p.Slots is 1 or 2;
-            UseApp.IsChecked = p == null || p.Slots is 0 or 2;
-            _customFrom = string.IsNullOrEmpty(p?.RangeStart) ? MspImage.BootBase : p.RangeStart;
-            _customTo = string.IsNullOrEmpty(p?.RangeEnd) ? "0x8BFFF" : p.RangeEnd;
-            SetSteps(p?.Steps ?? (p?.Run == false ? MspStep.All & ~MspStep.Reset : MspStep.All));
-            FlashScope.SelectedIndex = p != null && Enum.IsDefined(p.Scope) ? (int)p.Scope : 0;
-        }
-        FlashStartCaption.Text = msp ? "开始" : "烧录并校验";
+        // Older vendor profiles stored stale hidden MSP430 checkboxes. Migrate only the Run option.
+        bool restore = msp || p?.StepWorkflow == true;
+        UseBoot.IsChecked = !dsp && (p == null || restore && p.Slots is 1 or 2);
+        UseApp.IsChecked = dsp || p == null || !restore || p.Slots is 0 or 2;
+        _customFrom = string.IsNullOrEmpty(p?.RangeStart) ? MspImage.BootBase : p.RangeStart;
+        _customTo = string.IsNullOrEmpty(p?.RangeEnd) ? "0x8BFFF" : p.RangeEnd;
+        SetSteps(restore && p?.Steps != null ? p.Steps.Value : p?.Run == false ? MspStep.All & ~MspStep.Reset : MspStep.All);
+        FlashScope.SelectedIndex = msp && p != null && Enum.IsDefined(p.Scope) ? (int)p.Scope : 0;
+        ConfigureStepNames(kind);
         if (FlashTool.Text.Length == 0) FlashTool.Text = LocateFlashTool(kind).FirstOrDefault() ?? "";
         _flashUpdating = false;
         RefreshFlash();
@@ -230,7 +234,7 @@ public sealed partial class MainWindow
     {
         if (_flashTask != null || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
         args.AcceptedOperation = DataPackageOperation.Copy;
-        args.DragUIOverride.Caption = ReferenceEquals(sender, FlashBootCard) ? "载入 BOOT" : IsMsp ? "载入 APP" : "载入固件";
+        args.DragUIOverride.Caption = ReferenceEquals(sender, FlashBootCard) ? "载入 BOOT" : IsDsp ? "载入固件" : "载入 APP";
         args.Handled = true;
     }
 
@@ -253,7 +257,7 @@ public sealed partial class MainWindow
 
     private void ImportFlash(bool boot, string path)
     {
-        if (_flashTask != null || (boot && !IsMsp)) return;
+        if (_flashTask != null || (boot && IsDsp)) return;
         if (!FileTypes().Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) || !File.Exists(path))
         {
             FlashLine("请选择一个有效文件 · " + string.Join(" / ", FileTypes()), "错误");
@@ -261,7 +265,7 @@ public sealed partial class MainWindow
         }
         if (boot) { _bootPath = path; UseBoot.IsChecked = true; }
         else { _appPath = path; UseApp.IsChecked = true; }
-        FlashLine($"{(boot ? "BOOT" : IsMsp ? "APP" : "固件")}  ·  {path}");
+        FlashLine($"{(boot ? "BOOT" : IsDsp ? "固件" : "APP")}  ·  {path}");
         RefreshFlash();
     }
 
@@ -307,9 +311,9 @@ public sealed partial class MainWindow
         FlashTarget.Visibility = ShowFlash(width > 870);
         FlashKind.Width = small ? 196 : 216;
         FlashFiles.Height = Math.Clamp(FlashLayout.ActualHeight * .255, 135, 228);
-        FlashBody.Height = Math.Max(FlashLayout.ActualHeight - 96, (IsMsp ? 315 : 200) + FlashFiles.Height);
+        FlashBody.Height = Math.Max(FlashLayout.ActualHeight - 96, (IsDsp ? 270 : 315) + FlashFiles.Height);
         BootHeading.Text = small ? "BOOT" : "BOOT  引导程序";
-        AppHeading.Text = !IsMsp ? "固件映像" : small ? "APP" : "APP  应用程序";
+        AppHeading.Text = IsDsp ? "固件映像" : small ? "APP" : "APP  应用程序";
         BootBaseHint.Visibility = ShowFlash(!small);
         AppBaseHint.Visibility = ShowFlash(!small && _flashKind != FlashBackend.C2000);
         WorkflowTitle.Visibility = ShowFlash(!small);
@@ -350,7 +354,14 @@ public sealed partial class MainWindow
             SetFlashRange(device?.Start, device?.End - 1);
         }
         bool dsp = o.Backend == FlashBackend.C2000;
-        FlashAddress.Visibility = ShowFlash(!dsp);
+        if (!IsMsp)
+        {
+            string selection = o.Slots switch { 2 => "BOOT → APP", 1 => "仅 BOOT", 0 => "仅 APP", _ => "未选择" };
+            FlashVendor.Text = dsp ? "选中步骤顺序执行，单击卡片执行单项" : selection + "  ·  " + (o.Backend == FlashBackend.JFlash ?
+                "按 J-Flash 工程擦除" : o.Layout == StmLayout.Unset ? "请在设置中选择 Flash 布局" : StmFlash.LayoutNames[(int)o.Layout]);
+            ToolTipService.SetToolTip(FlashVendor, FlashVendor.Text);
+            if (dsp) RenderDspMap(o.Model, null);
+        }
         void FileCard(bool boot, string path, TextBox address, TextBlock caption, TextBlock name, TextBlock detail,
             Button remove, Button browse, FontIcon icon, bool included)
         {
@@ -371,13 +382,20 @@ public sealed partial class MainWindow
             ToolTipService.SetToolTip(address, hex ? "HEX 使用文件内地址，忽略 BIN 基址" : "十六进制 BIN 基址");
         }
         FileCard(true, o.Boot, FlashBootAddress, BootBaseHint, BootName, BootDetail, BootRemove, BootBrowse, BootIcon, o.Slots is 1 or 2);
-        FileCard(false, o.File, FlashAddress, AppBaseHint, AppName, AppDetail, AppRemove, AppBrowse, AppIcon, !IsMsp || o.Slots is 0 or 2);
+        FileCard(false, o.File, FlashAddress, AppBaseHint, AppName, AppDetail, AppRemove, AppBrowse, AppIcon, dsp || o.Slots is 0 or 2);
+        await PreviewFlashFiles(o);
+    }
+
+    private async Task PreviewFlashFiles(FlashOptions o)
+    {
+        bool dsp = o.Backend == FlashBackend.C2000;
+        _previewPending = true;
         int request = ++_previewStamp;
         await Task.Delay(175);
         if (_closed || request != _previewStamp || _flashTask != null) return;
         var list = new List<FlashBlock>();
         bool valid = true;
-        foreach (bool boot in IsMsp ? new[] { true, false } : new[] { false })
+        foreach (bool boot in dsp ? new[] { false } : new[] { true, false })
         {
             string path = boot ? o.Boot : o.File;
             bool use = boot ? o.Slots is 1 or 2 : o.Slots is 0 or 2;
@@ -385,15 +403,24 @@ public sealed partial class MainWindow
             var detail = boot ? BootDetail : AppDetail;
             try
             {
-                var data = await Task.Run(() => dsp ? null : FirmwareFile.Load(path, boot ? o.BootAddress : o.Address,
-                    o.Backend == FlashBackend.Msp430 ? MspImage.Limit : 0x09000000));
-                if (_closed || request != _previewStamp || _flashTask != null) return;
-                if (data == null) detail.Text = $"{o.Model}  ·  {Path.GetExtension(path).TrimStart('.').ToUpperInvariant()}";
+                if (dsp)
+                {
+                    var image = await Task.Run(() => C2000Image.Parse(FirmwareFile.ReadLimited(path), o.Model));
+                    if (_closed || request != _previewStamp || _flashTask != null) return;
+                    RenderDspMap(o.Model, image);
+                    detail.Text = $"{o.Model}  ·  {image.Format}  ·  {image.WordCount:N0} 字";
+                    FlashActivity.Text = $"映像  ·  扇区 {image.Sectors}";
+                }
                 else
                 {
+                    string address = boot ? o.BootAddress : o.Address;
+                    var data = await Task.Run(() => o.Backend == FlashBackend.Msp430 ?
+                        FirmwareFile.Load(path, address, MspImage.Limit) : StmFlash.Load(path, address));
+                    if (_closed || request != _previewStamp || _flashTask != null) return;
                     var blocks = data.Blocks;
-                    (boot ? BootHexBase : AppHexBase).Text = $"0x{blocks[0].Address:X}";
-                    detail.Text = $"0x{blocks[0].Address:X} – 0x{blocks[^1].End - 1:X}   ·   {blocks.Sum(b => b.Data.Length):N0} B";
+                    string Format(int n) => IsMsp ? $"0x{n:X}" : $"0x{n:X8}";
+                    (boot ? BootHexBase : AppHexBase).Text = Format(blocks[0].Address);
+                    detail.Text = $"{Format(blocks[0].Address)} – {Format(blocks[^1].End - 1)}   ·   {blocks.Sum(b => b.Data.Length):N0} B";
                     if (use) list.AddRange(blocks);
                 }
                 ToolTipService.SetToolTip(detail, detail.Text);
@@ -406,13 +433,16 @@ public sealed partial class MainWindow
                 if (use) { valid = false; FlashActivity.Text = ex.Message; }
             }
         }
-        if (valid && IsMsp && list.Count > 0)
+        _previewPending = false;
+        if (valid && list.Count > 0)
         {
             try
             {
-                var blocks = MspImage.Merge(list);
-                if (SelectedArea == MspScope.Image) SetFlashRange(blocks[0].Address, blocks[^1].End - 1);
+                var blocks = IsMsp ? MspImage.Merge(list) : FirmwareFile.Validate(list, StmFlash.End);
+                if (IsMsp && SelectedArea == MspScope.Image) SetFlashRange(blocks[0].Address, blocks[^1].End - 1);
                 FlashActivity.Text = $"映像  ·  {blocks.Sum(b => b.Data.Length):N0} B";
+                if (o.Backend is FlashBackend.CubeStLink or FlashBackend.CubeJLink && o.Layout != StmLayout.Unset)
+                    FlashActivity.Text += "  ·  扇区 " + StmFlash.Describe(StmFlash.Sectors(o.Layout, blocks));
             }
             catch (Exception ex) { FlashActivity.Text = ex.Message; }
         }

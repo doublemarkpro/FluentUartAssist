@@ -26,7 +26,7 @@ public static class MspImage
         return FirmwareFile.Validate(result, Limit);
     }
 
-    public static string ToHex(IEnumerable<FlashBlock> image)
+    public static string ToHex(IEnumerable<FlashBlock> image, int limit = Limit)
     {
         var text = new StringBuilder();
         void Row(int type, int address, ReadOnlySpan<byte> data)
@@ -36,11 +36,11 @@ public static class MspImage
             text.Append($":{data.Length:X2}{address:X4}{type:X2}{Convert.ToHexString(data)}{(-sum & 255):X2}\r\n");
         }
         int upper = -1;
-        foreach (var b in Merge(image))
+        foreach (var b in limit == Limit ? Merge(image) : FirmwareFile.Validate(image, limit))
             for (int a = b.Address; a < b.End;)
             {
                 int low = a & 65535;
-                if (upper != a >> 16) { upper = a >> 16; Row(4, 0, [0, (byte)upper]); }
+                if (upper != a >> 16) { upper = a >> 16; Row(4, 0, [(byte)(upper >> 8), (byte)upper]); }
                 int size = Math.Min(16, Math.Min(b.End - a, 65536 - low));
                 Row(0, low, b.Data.AsSpan(a - b.Address, size));
                 a += size;
