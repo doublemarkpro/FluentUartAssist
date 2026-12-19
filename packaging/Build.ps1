@@ -67,6 +67,7 @@ try {
         $licenses = [IO.Directory]::CreateDirectory("$app/ThirdParty").FullName
         $deps | Set-Content "$licenses/Dependencies.txt"
         Copy-Item -LiteralPath 'packaging/ExcelDataReader-LICENSE.txt' -Destination $licenses
+        Copy-Item -LiteralPath 'packaging/N6705-LICENSE.txt' -Destination $licenses
         foreach ($dep in $deps) {
             $path = Join-Path $nuget ($dep.ToLowerInvariant() -replace '^runtimepack\.','')
             if (!(Test-Path $path)) { continue }

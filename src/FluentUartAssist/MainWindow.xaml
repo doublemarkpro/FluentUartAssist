@@ -145,6 +145,9 @@
             <ToggleButton x:Name="NavLogic" Width="40" Height="40" Padding="0" Click="OpenLogic" AutomationProperties.Name="逻辑分析仪" ToolTipService.ToolTip="逻辑分析仪">
                 <PathIcon Width="18" Height="11" Data="M0,9.7 H4 V0 H10 V9.7 H14 V0 H18 V1.3 H15.3 V11 H8.7 V1.3 H5.3 V11 H0 Z"/>
             </ToggleButton>
+            <ToggleButton x:Name="NavPower" Width="40" Height="40" Padding="0" Click="OpenPower" AutomationProperties.Name="电源分析仪" ToolTipService.ToolTip="电源分析仪 · Keysight N6705">
+                <PathIcon Width="14" Height="18" Data="F0 M7,0 L0,10 H5.8 L3.5,18 L14,6.5 H9 L12,0 Z M7.6,1.2 H10.1 L7.1,7.7 H11.3 L6.2,13.3 L7.4,8.8 H2.3 Z"/>
+            </ToggleButton>
             <Grid>
                 <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试 · 拖动可独立显示">
                     <FontIcon Glyph="&#xE774;" FontSize="17"/>
@@ -664,6 +667,84 @@
                     <Button x:Name="PlanStart" Grid.Row="5" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" Click="RunPlan" Content="开始批量发送"/>
                 </Grid>
             </Grid>
+            </Grid>
+            <Grid x:Name="PowerLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="50,*,Auto" Background="Transparent"
+                  AllowDrop="True" DragOver="PowerDragOver" Drop="PowerDrop" SizeChanged="PowerResized">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock Text="电源分析仪" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <Button x:Name="PowerOpen" Grid.Column="1" Click="PickPower">
+                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开 DLOG"/></StackPanel>
+                    </Button>
+                    <TextBlock Grid.Column="2" x:Name="PowerFilename" Text="Keysight N6705" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="3" x:Name="PowerCopy" IsEnabled="False" Content="复制测量" Click="CopyPowerMeasurement"/>
+                    <DropDownButton Grid.Column="4" x:Name="PowerExport" IsEnabled="False" Content="导出">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="导出选区或可见范围 CSV…" Click="ExportPower"/>
+                                <MenuFlyoutItem x:Name="PowerCopyRegion" Text="复制选区截图" Click="PowerImage"/>
+                                <MenuFlyoutItem Text="复制全部截图" Click="PowerImage"/>
+                                <MenuFlyoutSeparator/>
+                                <ToggleMenuFlyoutItem x:Name="PowerAddTime" Text="复制测量时附本机时间"/>
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                </Grid>
+                <StackPanel x:Name="PowerEmpty" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="11">
+                    <PathIcon Width="27" Height="36" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Data="M12,0 L1,17 H9 L6,29 L22,10 H14 L18,0 Z"/>
+                    <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="19" Text="打开 N6705 电源记录"/>
+                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource Caption}" Text="打开或拖入 .dlog 文件，查看电流、电压和功率"/>
+                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource Caption}" Text="双光标测量   ·   采样峰值   ·   电量与能量   ·   导出 CSV"/>
+                </StackPanel>
+                <Grid Grid.Row="1" x:Name="PowerBody" ColumnDefinitions="*,Auto" Visibility="Collapsed" ColumnSpacing="8">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto" Style="{StaticResource Panel}" Background="{ThemeResource Paper}">
+                        <Grid x:Name="PowerBar" Padding="8,5" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+                            <ComboBox x:Name="PowerMode" Width="84" SelectedIndex="0" AutomationProperties.Name="测量方式">
+                                <ComboBoxItem Content="点选"/><ComboBoxItem Content="框选"/>
+                            </ComboBox>
+                            <CheckBox x:Name="PowerPeaks" Grid.Column="1" Content="包络" MinWidth="0" Margin="6,0,0,0" Click="TogglePowerPeaks" ToolTipService.ToolTip="同时显示每个间隔的 min/max 范围"/>
+                            <Button Grid.Column="3" Style="{StaticResource LogTool}" Click="PowerZoomOut" ToolTipService.ToolTip="缩小时间轴" AutomationProperties.Name="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="15"/></Button>
+                            <Button Grid.Column="4" Style="{StaticResource LogTool}" Click="PowerZoomIn" ToolTipService.ToolTip="放大时间轴" AutomationProperties.Name="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="15"/></Button>
+                            <Button Grid.Column="5" Style="{StaticResource Tool}" Click="PowerFit" Content="适幅" ToolTipService.ToolTip="适应可见范围的幅值 (F)"/>
+                            <Button Grid.Column="6" Style="{StaticResource Tool}" Click="PowerReset" Content="全览" ToolTipService.ToolTip="恢复全程视图 (R)"/>
+                        </Grid>
+                        <Grid Grid.Row="1" x:Name="PowerChartHost" SizeChanged="PowerChartResized">
+                            <Canvas x:Name="PowerChart" IsHitTestVisible="False"/>
+                            <Canvas x:Name="PowerCursors" Background="Transparent" ManipulationMode="None"/>
+                        </Grid>
+                        <Canvas Grid.Row="2" x:Name="PowerOverview" Height="54" Background="{ThemeResource LayerFillColorDefaultBrush}" Margin="9,0,9,3" ToolTipService.ToolTip="点击或拖动移动视窗"/>
+                        <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" Padding="8,4">
+                            <TextBlock x:Name="PowerRange" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <Button x:Name="PowerFocus" Grid.Column="1" Style="{StaticResource Tool}" Content="放大选区" Click="PowerSelection"/>
+                            <Button Grid.Column="2" Style="{StaticResource Tool}" Content="清除" Click="ClearPowerMarkers" ToolTipService.ToolTip="清除光标 (Esc)"/>
+                        </Grid>
+                    </Grid>
+                    <Grid Grid.Column="1" x:Name="PowerSide" Width="285" Style="{StaticResource Panel}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Padding="12,10,14,12" Spacing="7">
+                                <TextBlock Text="曲线" FontWeight="SemiBold"/>
+                                <StackPanel x:Name="PowerLegend" Spacing="1"/>
+                                <Grid x:Name="PowerSupplyRow" ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                                    <TextBox x:Name="PowerSupply" MaxLength="15" PlaceholderText="固定电压 (V)" FontSize="13" AutomationProperties.Name="固定电压 (V)" ToolTipService.ToolTip="仅补充缺少电压的电流通道，留空取消"/>
+                                    <Button Grid.Column="1" Content="应用" Click="SetSupply"/>
+                                </Grid>
+                                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                                <ComboBox x:Name="PowerTarget" HorizontalAlignment="Stretch" Header="测量对象" AutomationProperties.Name="测量对象"/>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <TextBox x:Name="PowerM1" Header="M1 (s)" FontSize="12" Padding="5,5" PlaceholderText="左键" MaxLength="28"/>
+                                    <TextBox x:Name="PowerM2" Grid.Column="1" Header="M2 (s)" FontSize="12" Padding="5,5" PlaceholderText="右键" MaxLength="28"/>
+                                </Grid>
+                                <Button Content="应用光标" HorizontalAlignment="Stretch" Click="SetPowerMarkers"/>
+                                <Grid x:Name="PowerNumbers" ColumnDefinitions="Auto,*" ColumnSpacing="6" RowSpacing="4"/>
+                                <TextBlock x:Name="PowerTips" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+                <Grid x:Name="PowerProgress" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Padding="8,3">
+                    <ProgressRing Width="22" Height="22" IsActive="True"/>
+                    <TextBlock Grid.Column="1" x:Name="PowerActivity" VerticalAlignment="Center"/>
+                    <Button Grid.Column="2" Content="取消" Click="CancelPower"/>
+                </Grid>
             </Grid>
             <Grid x:Name="LogicLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="48,*,Auto" RowSpacing="5">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="7">
@@ -1365,6 +1446,7 @@
                 <TextBlock Text="松开以独立显示网络调试" FontSize="13"/>
             </Border>
         </Canvas>
+        <TextBlock x:Name="PowerFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Keysight N6705  ·  离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="LogicFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">

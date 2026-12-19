@@ -61,14 +61,16 @@ public sealed partial class MainWindow
         NetworkGrip.Visibility = FloatNetwork.Visibility = NetCounts.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
         bool logic = LogicLayout.Visibility == Visibility.Visible;
         LogicFooter.Visibility = logic ? Visibility.Visible : Visibility.Collapsed;
-        SerialFooter.Visibility = bus || network || logic ? Visibility.Collapsed : Visibility.Visible;
+        bool power = PowerLayout.Visibility == Visibility.Visible;
+        PowerFooter.Visibility = power ? Visibility.Visible : Visibility.Collapsed;
+        SerialFooter.Visibility = bus || network || logic || power ? Visibility.Collapsed : Visibility.Visible;
         BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
         TcpBar.Visibility = bus && !SlaveSelected && !PointSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
         bool config = network || (bus && PointSelected) || (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
             || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
         bool compactBus = bus && config && TcpBar.Visibility == Visibility.Collapsed &&
             (Root.ActualHeight < 730 || Root.ActualWidth < 760);
-        WorkspaceHeader.Visibility = focused || compactBus || logic ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceHeader.Visibility = focused || compactBus || logic || power ? Visibility.Collapsed : Visibility.Visible;
         BusLayout.Margin = new Thickness(0, compactBus ? 6 : 0, 0, 0);
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;

@@ -133,6 +133,12 @@ public sealed partial class MainWindow : Window
         // The first tab stop is the session menu. Start in the composer without hiding keyboard focus cues.
         Draft.Focus(FocusState.Programmatic);
         InitializeUpdates();
+        if (_slot == 1 && _launchFrom == null && Environment.GetCommandLineArgs() is [_, var path] &&
+            path.EndsWith(".dlog", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+        {
+            OpenPower(this, new());
+            _ = LoadPowerAsync(path);
+        }
     }
 
     private void SetMinimumSize()
@@ -156,6 +162,7 @@ public sealed partial class MainWindow : Window
         SavePreferences();
         _closed = true;
         _logicJob?.Cancel();
+        _powerJob?.Cancel();
         CloseNetworkWindow();
         await StopSlave();
         EndReorder(false);
@@ -218,6 +225,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
         if (LogicLayout.Visibility == Visibility.Visible) ScheduleLogicDraw();
+        if (PowerLayout.Visibility == Visibility.Visible) RefreshPowerTheme();
         if (_offline != null && WireLayout.Visibility == Visibility.Visible) DrawWire();
         if (_busReady && TrendView.Visibility == Visibility.Visible) DrawTrace();
         if (_ready && SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;

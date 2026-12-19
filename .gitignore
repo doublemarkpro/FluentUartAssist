@@ -16,3 +16,5 @@ TestResults/
 *.log
 *.fuaprotocol
 *.dsl
+*.dlog
+*.dlog.xz
