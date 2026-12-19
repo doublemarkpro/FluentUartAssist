@@ -199,6 +199,12 @@ public sealed partial class MainWindow
             args.Handled = true;
             return;
         }
+        if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.K && ReferenceEquals(sender, Root))
+        {
+            args.Handled = true;
+            if (!args.KeyStatus.WasKeyDown) ToolFinder.ShowAt(_expanded ? FindToolButton : RailSwitch);
+            return;
+        }
         if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.Tab)
         {
             args.Handled = true;

@@ -24,33 +24,55 @@ public sealed partial class MainWindow
     private bool _onPlot, _frozen, _sampling;
     private bool IsDemo => PlotSource.SelectedIndex == 1;
 
-    private void OpenTerminal(object sender, RoutedEventArgs args)
+    private bool _serialPlot;
+
+    private void OpenSerial(object sender, RoutedEventArgs args) => ShowSerial(_serialPlot);
+    private void OpenTerminal(object sender, RoutedEventArgs args) => ShowSerial(false);
+    private void OpenPlot(object sender, RoutedEventArgs args) => ShowSerial(true);
+
+    private void ShowSerial(bool plot)
     {
-        if (FocusFloating(TerminalLayout)) { NavTerminal.IsChecked = false; return; }
-        HideWorkspaces();
-        NavTerminal.IsChecked = true;
-        NavPlot.IsChecked = false;
-        Heading.Text = "串口终端";
-        TerminalLayout.Visibility = Visibility.Visible;
-        SyncRail();
-        _scrolling = false;
-        FlushTerminal();
-        ScrollToLatest();
+        if (plot && FocusFloating(PlotLayout))
+        {
+            NavPlot.IsChecked = false;
+            return;
+        }
+        if (FocusFloating(SerialWorkspace)) NavTerminal.IsChecked = false;
+        else
+        {
+            // A returning serial workspace is already visible, even while another page still owns the header.
+            if (NavTerminal.IsChecked != true || !InMain(SerialWorkspace)) HideWorkspaces();
+            NavTerminal.IsChecked = true;
+            Heading.Text = "串口终端";
+            SerialWorkspace.Visibility = Visibility.Visible;
+        }
+        SetSerialView(plot);
     }
 
-    private void OpenPlot(object sender, RoutedEventArgs args)
+    private void SetSerialView(bool plot)
     {
-        if (FocusFloating(PlotLayout)) { NavPlot.IsChecked = false; return; }
-        HideWorkspaces();
-        NavTerminal.IsChecked = false;
-        NavPlot.IsChecked = true;
-        Heading.Text = "数据曲线";
-        PlotLayout.Visibility = Visibility.Visible;
+        bool wasReading = TerminalLayout.Visibility == Visibility.Visible;
+        _serialPlot = plot;
+        NavLog.IsChecked = !plot;
+        NavPlot.IsChecked = plot;
+        TerminalLayout.Visibility = ShowFlash(!plot && SerialWorkspace.Visibility == Visibility.Visible);
+        bool floating = _floating.ContainsKey(PlotLayout);
+        _onPlot = floating || (plot && SerialWorkspace.Visibility == Visibility.Visible);
+        PlotLayout.Visibility = ShowFlash(_onPlot);
         SyncRail();
-        _onPlot = true;
-        _plotTimer.Start();
-        if (_sampler == null) ResetPlot();
-        else RefreshPlot();
+        if (_onPlot)
+        {
+            _plotTimer.Start();
+            if (_sampler == null) ResetPlot();
+            else RefreshPlot();
+        }
+        else _plotTimer.Stop();
+        if (!wasReading && TerminalLayout.Visibility == Visibility.Visible)
+        {
+            _scrolling = false;
+            FlushTerminal();
+            if (Following) ScrollToLatest();
+        }
     }
 
     private void ResetPlot()

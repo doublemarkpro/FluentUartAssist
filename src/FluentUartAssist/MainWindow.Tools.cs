@@ -58,14 +58,21 @@ public sealed partial class MainWindow
     {
         if (NetworkDragHint.Visibility == Visibility.Visible) return;
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
-        foreach (var pane in Enum.GetValues<ToolPane>())
+        foreach (var pane in _order.Append(ToolPane.Modbus))
         {
             var entry = Tools[(int)pane];
             var item = new MenuFlyoutItem { Text = entry.Title, Icon = new FontIcon { Glyph = entry.Icon } };
             item.Click += (_, _) => ShowTool(pane);
             menu.Items.Add(item);
-            if (pane == ToolPane.Library) menu.Items.Add(new MenuFlyoutSeparator());
         }
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var settings = new MenuFlyoutItem { Text = "自定义工具栏", Icon = new FontIcon { Glyph = "\uE713" } };
+        settings.Click += (_, _) =>
+        {
+            OpenSettings(this, new());
+            DispatcherQueue.TryEnqueue(() => ToolSettings.StartBringIntoView());
+        };
+        menu.Items.Add(settings);
         menu.ShowAt((FrameworkElement)sender);
     }
 
@@ -79,6 +86,8 @@ public sealed partial class MainWindow
     {
         var current = DefinePane(pane);
         if (FocusFloating(current.Page)) return;
+        ShowSerial(false);
+        FocusLog.IsChecked = false;
         _tool = pane;
         (ToolTitle.Text, ToolIcon.Glyph) = Tools[(int)pane];
         Dock.Visibility = Visibility.Visible;

@@ -44,15 +44,18 @@ public sealed partial class MainWindow
     {
         CancelLogicClick();
         EndChannelMove(false);
-        if (!_floating.ContainsKey(PlotLayout))
-        {
-            _plotTimer.Stop();
-            _onPlot = false;
-        }
         WindowHome.Visibility = Visibility.Collapsed;
-        NavTerminal.IsChecked = NavPlot.IsChecked = false;
-        if (!_floating.ContainsKey(TerminalLayout)) TerminalLayout.Visibility = Visibility.Collapsed;
-        if (!_floating.ContainsKey(PlotLayout)) PlotLayout.Visibility = Visibility.Collapsed;
+        NavTerminal.IsChecked = false;
+        if (!_floating.ContainsKey(SerialWorkspace))
+        {
+            SerialWorkspace.Visibility = TerminalLayout.Visibility = Visibility.Collapsed;
+            if (!_floating.ContainsKey(PlotLayout))
+            {
+                PlotLayout.Visibility = Visibility.Collapsed;
+                _plotTimer.Stop();
+                _onPlot = false;
+            }
+        }
         if (!_floating.ContainsKey(UpdateLayout)) UpdateLayout.Visibility = Visibility.Collapsed;
         NavUpdate.IsChecked = false;
         if (!_floating.ContainsKey(SettingsLayout)) SettingsLayout.Visibility = Visibility.Collapsed;

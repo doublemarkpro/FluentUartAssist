@@ -14,7 +14,7 @@ public sealed partial class MainWindow
         [ToolPane.Library, ToolPane.Batch, ToolPane.Answer, ToolPane.Check, ToolPane.Ascii];
     private List<ToolPane> _order = [];
     private HashSet<ToolPane> _hidden = [];
-    private readonly Dictionary<ToolPane, (ToggleButton Button, Ellipse Dot)> _rail = [];
+    private readonly Dictionary<ToolPane, (ToggleButton Button, Ellipse Dot, TextBlock Label)> _rail = [];
     private int _toolWidth;
     private bool _draggingDock;
 
@@ -28,7 +28,6 @@ public sealed partial class MainWindow
             return i < 0 ? int.MaxValue : i;
         }).ToList();
         _hidden = DefaultTools.Where(p => (prefs.HiddenTools?.Split(',') ?? []).Contains(p.ToString())).ToHashSet();
-        if (_hidden.Count == _order.Count) _hidden.Clear();
         ThemeChoice.ItemsSource = new[] { "跟随系统", "浅色", "深色" };
         ThemeChoice.SelectionChanged += (_, _) =>
         {
@@ -51,10 +50,12 @@ public sealed partial class MainWindow
     {
         if (InMain(SettingsLayout)) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
         CheckedBadge.Visibility = NavUpdate.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        bool terminal = InMain(TerminalLayout);
+        bool terminal = InMain(SerialWorkspace) && !_serialPlot;
         bool focused = terminal && FocusLog.IsChecked == true;
         WorkspaceHeader.Height = 52;
-        TerminalLayout.Margin = new Thickness(0, focused ? 6 : 0, 0, 0);
+        bool fullLog = !_serialPlot && FocusLog.IsChecked == true;
+        SerialStrip.Visibility = ShowFlash(!fullLog);
+        SerialWorkspace.Margin = new Thickness(0, focused ? 6 : 0, 0, 0);
         FocusIcon.Glyph = focused ? "\uE73F" : "\uE740";
         bool bus = InMain(BusLayout);
         if (bus && SlaveSelected) SlaveLink.Content = LayoutWidth < 730 ? "联调…" : "主站联调…";
@@ -79,10 +80,10 @@ public sealed partial class MainWindow
             (Root.ActualHeight < 730 || LayoutWidth < 760);
         WorkspaceHeader.Visibility = focused || compactBus || logic || power || InMain(FlashLayout) ? Visibility.Collapsed : Visibility.Visible;
         BusLayout.Margin = new Thickness(0, compactBus ? 6 : 0, 0, 0);
-        SerialBar.Visibility = config && !_floating.ContainsKey(TerminalLayout) ? Visibility.Collapsed : Visibility.Visible;
+        SerialBar.Visibility = ShowFlash(_floating.ContainsKey(SerialWorkspace) ? !fullLog : !config);
         ConnectedState.Visibility = config || LayoutWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
-        Heading.Visibility = !_floating.ContainsKey(TerminalLayout) && !config && LayoutWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
-        SerialBar.Margin = new Thickness(!_floating.ContainsKey(TerminalLayout) && Heading.Visibility == Visibility.Visible ? 12 : 0, 0, 0, 0);
+        Heading.Visibility = !_floating.ContainsKey(SerialWorkspace) && !config && LayoutWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
+        SerialBar.Margin = new Thickness(!_floating.ContainsKey(SerialWorkspace) && Heading.Visibility == Visibility.Visible ? 12 : 0, 0, 0, 0);
         SerialBar.ColumnSpacing = LayoutWidth < 800 ? 4 : 8;
         ParameterGlyph.Visibility = LayoutWidth < 710 ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -149,43 +150,58 @@ public sealed partial class MainWindow
 
     private void BuildRail()
     {
-        foreach (var old in _rail.Values) _labels.Remove(old.Button);
         ToolRail.Children.Clear();
         _rail.Clear();
         foreach (var pane in _order.Where(p => !_hidden.Contains(p)))
         {
             var (title, icon) = Tools[(int)pane];
-            var button = new ToggleButton { Width = 40, Height = 40, Padding = new Thickness(0), Content = new FontIcon { Glyph = icon, FontSize = 17 } };
-            ToolTipService.SetToolTip(button, title);
+            var label = new TextBlock { Text = pane == ToolPane.Library ? "指令库" : title, FontSize = 13 };
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            line.Children.Add(new FontIcon { Glyph = icon, FontSize = 15 });
+            line.Children.Add(label);
+            var button = new ToggleButton { Height = 32, MinWidth = 34, Padding = new Thickness(8, 0, 8, 0), Content = line };
+            ToolTipService.SetToolTip(button, title + " · 拖出或右键独立显示");
             AutomationProperties.SetName(button, title);
             var target = DefinePane(pane);
-            LabelRail(button, target);
+            WatchHandle(button, target);
             button.Click += (sender, args) =>
             {
                 if (FocusFloating(target.Page)) { button.IsChecked = false; return; }
-                if (InMain(TerminalLayout) && _tool == pane && Dock.Visibility == Visibility.Visible)
+                if (!_serialPlot && _tool == pane && Dock.Visibility == Visibility.Visible)
                     CloseDock(sender, args);
-                else { OpenTerminal(sender, args); ShowTool(pane); }
+                else ShowTool(pane);
             };
             var dot = new Ellipse { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 25, 178, 96)),
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                Width = 9, Height = 9, IsHitTestVisible = false };
+                Width = 8, Height = 8, IsHitTestVisible = false };
             ToolRail.Children.Add(new Grid { Children = { button, dot } });
-            _rail[pane] = (button, dot);
+            _rail[pane] = (button, dot, label);
         }
-        SizeRail();
+        SizeSerialTools();
         SyncRail();
+    }
+
+    private void ArrangeSerialStrip(object sender, SizeChangedEventArgs args) => SizeSerialTools();
+
+    private void SizeSerialTools()
+    {
+        // Keep every pinned tool reachable without wrapping or consuming another log row.
+        bool captions = SerialToolLayout.ShowLabels(SerialStrip.ActualWidth, _rail.Count);
+        foreach (var (_, _, label) in _rail.Values)
+            label.Visibility = ShowFlash(captions);
     }
 
     private void SyncRail()
     {
         CenterEmptyArea();
         UpdateHeader();
-        foreach (var (pane, (button, dot)) in _rail)
+        bool batch = _job != null && _jobName == "批量";
+        SerialActivity.Visibility = ShowFlash(_answer != null || batch);
+        foreach (var (pane, (button, dot, _)) in _rail)
         {
-            button.IsChecked = InMain(TerminalLayout) && Dock.Visibility == Visibility.Visible && _tool == pane;
-            bool running = pane == ToolPane.Answer && _answer != null || pane == ToolPane.Batch && _job != null && _jobName == "批量";
-            dot.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+            button.IsChecked = !_serialPlot && Dock.Visibility == Visibility.Visible && _tool == pane;
+            bool running = pane == ToolPane.Answer && _answer != null || pane == ToolPane.Batch && batch;
+            dot.Visibility = ShowFlash(running);
         }
     }
 }

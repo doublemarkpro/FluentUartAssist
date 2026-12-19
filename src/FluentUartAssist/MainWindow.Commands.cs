@@ -8,7 +8,6 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private const int DockBreakpoint = 1110;
     private readonly string _commandsFile = LocalFiles.PathFor("commands.json");
     private readonly List<CommandSpec> _history = [];
     private readonly List<Button> _quickSend = [];
@@ -36,6 +35,7 @@ public sealed partial class MainWindow
         InitializeTools();
         ResizeDock();
         Root.SizeChanged += (_, _) => ResizeDock();
+        SerialWorkspace.SizeChanged += (_, _) => ResizeDock();
         Records.SizeChanged += (_, _) => PositionDock();
         DraftRow.SizeChanged += (_, _) => ArrangeSendBar();
         ArrangeSendBar();
@@ -43,10 +43,9 @@ public sealed partial class MainWindow
 
     private void ResizeDock()
     {
-        double available = _floating.ContainsKey(TerminalLayout) ? TerminalLayout.ActualWidth + 96 : LayoutWidth;
-        _compact = available < DockBreakpoint;
-        double limit = _compact ? available - 270 : available - 730;
-        Dock.Width = Math.Clamp(_toolWidth, 380, Math.Max(380, limit));
+        var layout = SerialToolLayout.Arrange(SerialWorkspace.ActualWidth, _toolWidth);
+        _compact = layout.Overlay;
+        Dock.Width = layout.PanelWidth;
         Grid.SetColumn(Dock, _compact ? 0 : 1);
         PositionDock();
         CenterEmptyArea();
@@ -64,7 +63,10 @@ public sealed partial class MainWindow
         // An overlay must leave both the log toolbar and the optional search row accessible.
         var rows = TerminalPanel.RowDefinitions;
         double top = _compact ? TerminalPanel.BorderThickness.Top + rows[0].ActualHeight + rows[1].ActualHeight : 0;
-        Dock.Margin = new Thickness(12, top, 0, 0);
+        double bottom = TerminalPanel.BorderThickness.Bottom + rows[3].ActualHeight;
+        bool overLog = _compact && TerminalPanel.ActualHeight - top - bottom >= 250;
+        Grid.SetRowSpan(Dock, overLog ? 1 : 2);
+        Dock.Margin = new Thickness(12, top, 0, overLog ? bottom : 0);
     }
 
     private void CenterEmptyArea()

@@ -33,13 +33,14 @@ public sealed partial class MainWindow
             _targets.Add(page, target);
             LabelRail(nav, target);
         }
-        Add(NavTerminal, "串口终端", TerminalLayout, OpenTerminal);
-        Add(NavPlot, "数据曲线", PlotLayout, OpenPlot);
+        Add(NavTerminal, "串口终端", SerialWorkspace, OpenSerial);
+        _targets.Add(PlotLayout, new("数据曲线", PlotLayout, () => OpenPlot(this, new())));
+        WatchHandle(NavPlot, _targets[PlotLayout]);
+        Add(NavNetwork, "网络调试", NetLayout, OpenNetwork);
         Add(NavBus, "Modbus", BusLayout, OpenBus);
         Add(NavWire, "协议解析", WireLayout, OpenWire);
         Add(NavLogic, "逻辑分析仪", LogicLayout, OpenLogic);
         Add(NavPower, "电源分析仪", PowerLayout, OpenPower);
-        Add(NavNetwork, "网络调试", NetLayout, OpenNetwork);
         Add(NavFlash, "固件烧录", FlashLayout, OpenFlash);
         Add(NavSettings, "设置", SettingsLayout, OpenSettings);
         Add(NavUpdate, "关于和更新", UpdateLayout, OpenUpdates);
@@ -81,6 +82,7 @@ public sealed partial class MainWindow
         _expanded = !_iconOnly && Root.ActualWidth >= 770;
         double width = _expanded ? 148 : 52;
         RailScroll.Width = width;
+        FindToolButton.Visibility = ShowFlash(_expanded);
         Workspace.Margin = new Thickness(width, 0, 10, 0);
         UpdateBadge.Margin = new Thickness(width - 18, 0, 0, 37);
         string hint = _expanded ? "收起导航文字" : "展开导航文字";
@@ -95,7 +97,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private ToolTarget? MainPage => _targets.Values.FirstOrDefault(t => t.Pane == null && InMain(t.Page));
+    private ToolTarget? MainPage => _targets.Values.FirstOrDefault(t => t.Pane == null && t.Page != PlotLayout && InMain(t.Page));
 
     private ToolTarget DefinePane(ToolPane pane)
     {
@@ -108,7 +110,7 @@ public sealed partial class MainWindow
             _ => Editor(pane).Page
         };
         if (_targets.TryGetValue(page, out var target)) return target;
-        return _targets[page] = new(Tools[(int)pane].Title, page, () => { OpenTerminal(this, new()); ShowTool(pane); }, pane);
+        return _targets[page] = new(Tools[(int)pane].Title, page, () => ShowTool(pane), pane);
     }
 
     private bool FocusFloating(FrameworkElement page)
@@ -122,7 +124,7 @@ public sealed partial class MainWindow
     }
 
     private void FloatDock(object sender, RoutedEventArgs args) => FloatTool(DefinePane(_tool), null);
-    private void BringTerminalBack(object sender, RoutedEventArgs args) => ReturnTool(TerminalLayout);
+    private void BringTerminalBack(object sender, RoutedEventArgs args) => ReturnTool(SerialWorkspace);
 
     private void FloatTool(ToolTarget target, PointInt32? drop)
     {
@@ -141,7 +143,7 @@ public sealed partial class MainWindow
         NetworkWindow? window = null;
         try
         {
-            if (target.Pane == null && !wasVisible) target.Show();
+            if (target.Pane == null && page != PlotLayout && !wasVisible) target.Show();
             var area = (drop is { } pt ? DisplayArea.GetFromPoint(pt, DisplayAreaFallback.Nearest) :
                 DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary)).WorkArea;
             double scale = Root.XamlRoot.RasterizationScale;
@@ -150,7 +152,7 @@ public sealed partial class MainWindow
             int x = Math.Clamp(drop?.X - 50 ?? area.X + (area.Width - w) / 2, area.X, area.X + area.Width - w);
             int y = Math.Clamp(drop?.Y - 20 ?? area.Y + (area.Height - h) / 2, area.Y, area.Y + area.Height - h);
             window = new NetworkWindow { Title = target.Title + "  ·  " + Title };
-            window.Configure(target.Title, target.Pane != null, page == TerminalLayout);
+            window.Configure(target.Title, target.Pane != null, page == SerialWorkspace);
             ApplyFloatingTheme(window);
             window.AppWindow.MoveAndResize(new(x, y, w, h));
             window.DockRequested += () => ReturnTool(page);
@@ -178,13 +180,13 @@ public sealed partial class MainWindow
                 WorkspaceHeader.Children.Remove(TcpBar);
                 window.Extra.Children.Add(TcpBar);
             }
-            if (page == TerminalLayout)
+            if (page == SerialWorkspace)
             {
                 WorkspaceHeader.Children.Remove(SerialBar);
                 window.Extra.Children.Add(SerialBar);
-                TerminalLayout.SizeChanged += FloatingTerminalSize;
             }
-            if (target.Pane is ToolPane pane)
+            if (page == PlotLayout) SetSerialView(false);
+            else if (target.Pane is ToolPane pane)
             {
                 if (pane == _tool) CloseDock(this, new());
                 if (pane is ToolPane.Batch or ToolPane.Answer) Editor(pane).BuildPlan();
@@ -204,11 +206,9 @@ public sealed partial class MainWindow
         }
     }
 
-    private void FloatingTerminalSize(object sender, SizeChangedEventArgs args) => ResizeDock();
-
     private void ShowFallback()
     {
-        if (!_floating.ContainsKey(TerminalLayout)) { OpenTerminal(this, new()); return; }
+        if (!_floating.ContainsKey(SerialWorkspace)) { OpenTerminal(this, new()); return; }
         HideWorkspaces();
         WindowHome.Visibility = Visibility.Visible;
         Heading.Text = "工作台";
@@ -252,7 +252,6 @@ public sealed partial class MainWindow
         var window = entry.Window;
         _floating.Remove(page);
         if (_activeTool == window) _activeTool = null;
-        if (page == TerminalLayout) TerminalLayout.SizeChanged -= FloatingTerminalSize;
         foreach (var bar in new UIElement[] { SerialBar, TcpBar })
         {
             if (bar is not FrameworkElement element || element.Parent != window.Extra) continue;

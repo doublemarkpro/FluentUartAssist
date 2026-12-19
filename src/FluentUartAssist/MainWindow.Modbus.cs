@@ -286,7 +286,7 @@ public sealed partial class MainWindow
         Item("载入传感器示例…", RestoreDemo, _busCancel == null && _tcp == null);
         menu.Items.Add(new MenuFlyoutSeparator());
         Item("复制 Payload", () => CopyValue(Packet.FormatHex(SelectedGroup.Bytes!)), SelectedGroup.Bytes != null);
-        Item("打开报文生成器", () => { OpenTerminal(sender, args); ShowTool(ToolPane.Modbus); });
+        Item("打开报文生成器", () => ShowTool(ToolPane.Modbus));
         menu.ShowAt((FrameworkElement)sender);
     }
 

@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         if (target == null || _networkDrag != null || _exiting || _closed || _floating.ContainsKey(target.Page) ||
             target.Page == NetLayout && _networkWindow != null) return;
         // The tool pane moves with the serial terminal when the latter is detached.
-        var terminal = ReferenceEquals(sender, ToolHeader) ? _floating.GetValueOrDefault(TerminalLayout)?.Window : null;
+        var terminal = ((UIElement)sender).XamlRoot != Root.XamlRoot ? _floating.GetValueOrDefault(SerialWorkspace)?.Window : null;
         var host = terminal?.Surface ?? Root;
         if (((UIElement)sender).XamlRoot != host.XamlRoot) return;
         var point = e.GetCurrentPoint(host);
@@ -166,7 +166,7 @@ public sealed partial class MainWindow
             return;
         }
         OpenTerminal(this, new());
-        if (left < DockBreakpoint * scale) CloseDock(this, new());
+        if (left < (SerialToolLayout.SplitWidth + 96 + (_expanded ? 96 : 0)) * scale) CloseDock(this, new());
         foreach (var target in new Window[] { this, window })
             if (target.AppWindow.Presenter is OverlappedPresenter presenter && presenter.State != OverlappedPresenterState.Restored)
                 presenter.Restore();
