@@ -63,21 +63,37 @@ public sealed record FileReply
 }
 
 // Registration is an explicit, local user decision. Never deserialize executable paths from a project or layout.
-public sealed record FileProvider(string Executable, string Sha256)
+public sealed record FileProvider(string Executable, string Sha256, bool AutoConnect = true)
 {
-    public static FileProvider Identify(string path)
+    public static FileProvider ReadRegistration(string path)
+    {
+        if (new FileInfo(path).Length > 65536) throw new InvalidDataException("扩展登记过大。");
+        var provider = JsonSerializer.Deserialize<FileProvider>(File.ReadAllText(path));
+        if (provider == null || string.IsNullOrWhiteSpace(provider.Executable) || provider.Sha256 is not { Length: 64 })
+            throw new InvalidDataException("扩展登记无效，请重新加载。");
+        ValidatePath(provider.Executable);
+        return provider;
+    }
+
+    private static void ValidatePath(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") ||
             !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("请选择本地 EXE 文件。");
+    }
+
+    public static FileProvider Identify(string path)
+    {
+        ValidatePath(path);
         using var file = File.OpenRead(path);
         return new(path, Convert.ToHexString(SHA256.HashData(file)));
     }
 
     public async Task<FileReply> InvokeAsync(FileJob request, CancellationToken token)
     {
+        ValidatePath(Executable);
         using var locked = File.OpenRead(Executable);
-        if (Identify(Executable) != this)
+        if (Convert.ToHexString(SHA256.HashData(locked)) != Sha256)
             throw new InvalidDataException("扩展文件已变化。请核对来源后重新加载。");
         using var process = new Process
         {
@@ -174,7 +190,7 @@ public sealed class DataFileEngine
         bool preview = job.Preview;
         bool generate = job.Action == "generate";
         if (generate ? job.Count < 1 || job.Count > uint.MaxValue || (uint)job.Variant >= fmt.Variants.Length :
-            job.Action != "export" || preview || job.Kind is not ("csv" or "txt"))
+            job.Action != "export" || preview || job.Kind != "csv")
             throw new ArgumentException("请检查输出类型、条数和生成方式。");
         string name = generate ? fmt.FileName : Path.GetFileNameWithoutExtension(job.Input) + "." + job.Kind;
         string dest = Path.Combine(folder, name);

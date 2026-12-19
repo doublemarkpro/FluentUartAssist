@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
@@ -43,6 +44,19 @@ public sealed partial class MainWindow
             };
         DataStart.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         SetDataEngine(new(RecordLayout.Demo));
+        try
+        {
+            if (File.Exists(DataProviderFile) && FileProvider.ReadRegistration(DataProviderFile) is { AutoConnect: true } saved)
+            {
+                _ = ConnectDataProvider(false, saved);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            DataStatus("无法读取扩展登记，请在「引擎」中重新加载或忘记扩展。" + ex.Message, true);
+            return;
+        }
         PreviewData(this, new());
     }
 
@@ -209,6 +223,7 @@ public sealed partial class MainWindow
 
     private Task LoadDataInput(string path) => DataTask("正在读取数据…", async token =>
     {
+        var timer = Stopwatch.StartNew();
         string name = Path.GetFileName(path);
         int match = Array.FindIndex(_dataFormats, f => f.FileName.Equals(name, StringComparison.OrdinalIgnoreCase));
         var fmt = match < 0 ? SelectedFormat : _dataFormats[match];
@@ -216,7 +231,7 @@ public sealed partial class MainWindow
         if (match >= 0 && match != DataFormatBox.SelectedIndex) DataFormatBox.SelectedIndex = match;
         _dataDestination = Path.GetDirectoryName(path);
         ShowDataPage(page, path, 0);
-        DataStatus((match < 0 ? "已按所选格式读取，请核对文件类型  ·  " : "已按当前设备及文件名读取  ·  ") + path);
+        DataStatus($"解析及填表 {timer.Elapsed.TotalMilliseconds:N0} ms  ·  " + (match < 0 ? "请核对所选格式  ·  " : "") + path);
     });
 
     private async Task<string?> DataFolderPath()
@@ -268,23 +283,20 @@ public sealed partial class MainWindow
         catch (Exception ex) { DataStatus(ex.Message, true); }
     }
 
-    private void ExportDataMenu(object sender, RoutedEventArgs args)
-    {
-        var menu = new MenuFlyout();
-        foreach (string kind in new[] { "csv", "txt" })
+    private async void ExportDataCsv(object sender, RoutedEventArgs args) =>
+        await DataTask("请选择 CSV 导出文件夹…", async token =>
         {
-            var item = new MenuFlyoutItem { Text = "导出全部为 " + kind.ToUpperInvariant() + "…" };
-            item.Click += async (_, _) => await DataTask("请选择导出文件夹…", async token =>
-            {
-                if (_dataInput == null || await DataFolderPath() is not string folder) { DataStatus("已取消。"); return; }
-                DataStatus("正在导出全部记录…");
-                var job = new FileJob("export", SelectedFormat.Id, _dataInput, Kind: kind);
-                var (path, _) = await Task.Run(() => _dataEngine!.WriteAsync(job, folder, token), token);
-                _dataDestination = folder;
-                DataStatus("已导出  ·  " + path);
-            });
-            menu.Items.Add(item);
-        }
-        menu.ShowAt((FrameworkElement)sender);
+            if (_dataInput == null || await DataFolderPath() is not string folder) { DataStatus("已取消。"); return; }
+            await WriteDataCsv(folder, token);
+        });
+
+    private async Task WriteDataCsv(string folder, CancellationToken token)
+    {
+        DataStatus("正在导出全部记录…");
+        var timer = Stopwatch.StartNew();
+        var job = new FileJob("export", SelectedFormat.Id, _dataInput!, Kind: "csv");
+        var (path, _) = await Task.Run(() => _dataEngine!.WriteAsync(job, folder, token), token);
+        _dataDestination = folder;
+        DataStatus($"CSV 已导出  ·  {timer.Elapsed.TotalMilliseconds:N0} ms  ·  {path}");
     }
 }

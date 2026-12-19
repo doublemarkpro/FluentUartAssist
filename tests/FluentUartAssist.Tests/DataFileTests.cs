@@ -9,6 +9,7 @@ public sealed class DataFileTests : IDisposable
     private readonly DirectoryInfo _work = Directory.CreateTempSubdirectory("record-");
     private readonly DataFileEngine _engine = new(RecordLayout.Demo);
     private static FileJob Example => new("generate", "layout", Count: 81, Seed: 52, Start: "2026-01-02 10:30:00.500", Interval: "0.125");
+    private string FileOf(string name) => Path.Combine(_work.FullName, name);
     public void Dispose() => _work.Delete(true);
 
     [Fact]
@@ -62,13 +63,12 @@ public sealed class DataFileTests : IDisposable
     public async Task ExportAllRowsAndRefuseToOverwrite()
     {
         var (file, _) = await _engine.WriteAsync(Example, _work.FullName, default);
-        foreach (string kind in new[] { "csv", "txt" })
-        {
-            var job = new FileJob("export", "layout", Input: file, Kind: kind);
-            var (output, _) = await _engine.WriteAsync(job, _work.FullName, default);
-            Assert.Equal(82, File.ReadAllLines(output).Length);
-            await Assert.ThrowsAsync<IOException>(() => _engine.WriteAsync(job, _work.FullName, default));
-        }
+        var job = new FileJob("export", "layout", Input: file, Kind: "csv");
+        var (output, _) = await _engine.WriteAsync(job, _work.FullName, default);
+        Assert.Equal(82, File.ReadAllLines(output).Length);
+        await Assert.ThrowsAsync<IOException>(() => _engine.WriteAsync(job, _work.FullName, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => _engine.WriteAsync(job with { Kind = "txt" }, _work.FullName, default));
+        Assert.Empty(_work.GetFiles("*.txt"));
         await Assert.ThrowsAsync<IOException>(() => _engine.WriteAsync(Example, _work.FullName, default));
     }
 
@@ -107,9 +107,73 @@ public sealed class DataFileTests : IDisposable
     }
 
     [Fact]
+    public async Task CsvMatchesDisplayForByteOrdersExactIntegersAndInvalidFloats()
+    {
+        var engine = new DataFileEngine(new("test", "demo.dat", 44, "",
+        [
+            new("a", ValueTypeCode.Int8, 0, Value: "-8"),
+            new("b", ValueTypeCode.Int16, 1, "BA", Value: "-200"),
+            new("c", ValueTypeCode.Int32, 3, "CADB", Value: "-9999"),
+            new("d", ValueTypeCode.Int64, 7, "HGFEDCBA", Value: "-9223372036854775808"),
+            new("e", ValueTypeCode.UInt64, 15, "BADCFEHG", Value: "18446744073709551615"),
+            new("f", ValueTypeCode.Float32, 23, "CDAB", Value: "-1.23456"),
+            new("g", ValueTypeCode.Float64, 27, "HGFEDCBA", Value: "1234.50"),
+            new("h", ValueTypeCode.HEX, 35, "BA", Length: 2, Value: "AA 0F"),
+            new("i", ValueTypeCode.Float32, 37),
+            new("j", ValueTypeCode.UTF8, 41, Length: 3, Value: "文")
+        ]));
+        var (file, _) = await engine.WriteAsync(Example with { Count = 1 }, _work.FullName, default);
+        using (var raw = File.OpenWrite(file))
+        {
+            raw.Position = 37;
+            raw.Write([0x7F, 0x80, 0, 0]);
+        }
+        var row = Assert.Single((await engine.ReadAsync("layout", file, 0, default)).Rows);
+        var (output, _) = await engine.WriteAsync(new("export", "layout", Input: file, Kind: "csv"), _work.FullName, default);
+        Assert.Equal("\"" + string.Join("\",\"", row) + "\"", File.ReadAllLines(output)[1]);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, File.ReadAllBytes(output)[..3]);
+    }
+
+    [Fact]
+    public async Task CsvEscapesQuotesAndProtectsTextCells()
+    {
+        var engine = new DataFileEngine(new("sample", "test.bin", 16, "",
+        [
+            new("x,y", ValueTypeCode.ASCII, 0, Length: 8, Value: "a,\"b\""),
+            new("f", ValueTypeCode.ASCII, 8, Length: 8, Value: "=1+1")
+        ]));
+        var (file, _) = await engine.WriteAsync(Example with { Count = 1 }, _work.FullName, default);
+        var (output, _) = await engine.WriteAsync(new("export", "layout", Input: file, Kind: "csv"), _work.FullName, default);
+        Assert.Equal(new[] { "\"x,y\",\"f\"", "\"a,\"\"b\"\"\",\"'=1+1\"" }, File.ReadAllLines(output));
+    }
+
+    [Fact]
+    public void LegacyRegistrationDefaultsToAutomaticAndOptOutPersists()
+    {
+        string file = FileOf("fixture.exe"), path = FileOf("engine.json");
+        File.WriteAllText(file, "test");
+        var expected = FileProvider.Identify(file);
+        LocalFiles.Save(path, new { expected.Executable, expected.Sha256 });
+        Assert.Equal(expected, FileProvider.ReadRegistration(path));
+        Assert.True(FileProvider.ReadRegistration(path).AutoConnect);
+        LocalFiles.Save(path, expected with { AutoConnect = false });
+        Assert.False(FileProvider.ReadRegistration(path).AutoConnect);
+    }
+
+    [Fact]
+    public void RegistrationRejectsRelativePathsAndMissingFingerprints()
+    {
+        var path = FileOf("engine.json");
+        LocalFiles.Save(path, new { Executable = "relative.exe", Sha256 = new string('0', 64) });
+        Assert.Throws<InvalidDataException>(() => FileProvider.ReadRegistration(path));
+        LocalFiles.Save(path, new { Executable = FileOf("fixture.exe") });
+        Assert.Throws<InvalidDataException>(() => FileProvider.ReadRegistration(path));
+    }
+
+    [Fact]
     public async Task ChangedExtensionIsRejectedBeforeLaunch()
     {
-        string path = Path.Combine(_work.FullName, "fixture.exe");
+        string path = FileOf("fixture.exe");
         File.WriteAllText(path, "test");
         var provider = FileProvider.Identify(path);
         File.AppendAllText(path, "changed");

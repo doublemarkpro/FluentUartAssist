@@ -415,9 +415,7 @@
                         <ComboBox x:Name="DataLocate" Width="168" Grid.Column="1" PlaceholderText="定位字段" ItemTemplate="{StaticResource ChoiceLabel}" AutomationProperties.Name="定位字段" SelectionChanged="LocateDataColumn"/>
                         <Button Grid.Column="2" x:Name="DataHeaderButton" Click="ShowDataHeader" Content="文件头" ToolTipService.ToolTip="查看文件头参数"/>
                         <Button Grid.Column="3" Click="CopyDataRow" x:Name="DataCopy" Style="{StaticResource Tool}" AutomationProperties.Name="复制整行" ToolTipService.ToolTip="复制整行 (Ctrl+C)"><FontIcon Glyph="&#xE8C8;" FontSize="15"/></Button>
-                        <Button Grid.Column="4" x:Name="DataExport" Click="ExportDataMenu" ToolTipService.ToolTip="导出全部记录">
-                            <StackPanel Orientation="Horizontal" Spacing="7"><TextBlock Text="导出"/><FontIcon FontSize="10" Glyph="&#xE70D;"/></StackPanel>
-                        </Button>
+                        <Button Grid.Column="4" x:Name="DataExport" Click="ExportDataCsv" Content="导出 CSV" ToolTipService.ToolTip="选择文件夹，导出全部记录为 CSV"/>
                     </Grid>
                     <Grid Grid.Row="1" x:Name="DataViewport">
                         <ScrollViewer x:Name="DataScroll" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"

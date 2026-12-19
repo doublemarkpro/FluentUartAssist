@@ -157,17 +157,24 @@ public sealed record RecordLayout(string Name, string FileName, int RecordBytes,
         }
         if (job.Action == "export")
         {
-            bool csv = job.Kind == "csv";
-            using var writer = new StreamWriter(new FileStream(job.Output, FileMode.CreateNew), new UTF8Encoding(true));
-            void Line(string[] cells) => writer.WriteLine(string.Join(csv ? "," : "\t", cells.Select(c =>
+            using var writer = new StreamWriter(new FileStream(job.Output, FileMode.CreateNew), new UTF8Encoding(true), 65536);
+            for (int j = 0; j < columns.Length; j++)
             {
-                string text = c.Replace('\0', ' ').Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
-                if (text.TrimStart() is [ '=' or '+' or '-' or '@', .. ] &&
-                    !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) text = "'" + text;
-                return csv ? "\"" + text.Replace("\"", "\"\"") + "\"" : text;
-            })));
-            Line(columns);
-            for (long i = 0; i < count; i++) Line(ReadRow());
+                if (j > 0) writer.Write(',');
+                WriteCsvText(writer, columns[j]);
+            }
+            writer.WriteLine();
+            for (long i = 0; i < count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                input.ReadExactly(record);
+                for (int j = 0; j < fields.Length; j++)
+                {
+                    if (j > 0) writer.Write(',');
+                    WriteCsvValue(writer, fields[j], record);
+                }
+                writer.WriteLine();
+            }
             return new();
         }
         var rows = new string[Math.Min(count - job.Offset, job.Limit)][];
@@ -177,5 +184,71 @@ public sealed record RecordLayout(string Name, string FileName, int RecordBytes,
             Columns = columns, Rows = rows, Header = HeaderHex, HeaderBytes = header.Length, Total = count,
             Trailing = (int)((input.Length - header.Length) % RecordBytes), RecordBytes = RecordBytes
         };
+    }
+
+    private static void WriteCsvText(StreamWriter writer, string value)
+    {
+        string text = value.Replace('\0', ' ').Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+        writer.Write('"');
+        if (text.TrimStart() is [ '=' or '+' or '-' or '@', .. ] &&
+            !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) writer.Write('\'');
+        writer.Write(text.Replace("\"", "\"\""));
+        writer.Write('"');
+    }
+
+    // Layout validation runs once. Plain record columns have no transformations or alarm labels.
+    // Stream the common numeric/hex cells without allocating a decoded model, byte array or string per cell.
+    private static void WriteCsvValue(StreamWriter writer, PayloadField field, byte[] record)
+    {
+        static void Number<T>(StreamWriter output, T value) where T : ISpanFormattable
+        {
+            Span<char> buffer = stackalloc char[40];
+            if (!value.TryFormat(buffer, out int written, default, CultureInfo.InvariantCulture))
+                throw new FormatException("数值过长。");
+            output.Write('"');
+            output.Write(buffer[..written]);
+            output.Write('"');
+        }
+
+        var bytes = record.AsSpan(field.ByteOffset, field.Size);
+        string order = field.Order;
+        if (field.Type == ValueTypeCode.HEX)
+        {
+            const string hex = "0123456789ABCDEF";
+            writer.Write('"');
+            for (int j = 0; j < bytes.Length; j++)
+            {
+                byte b = bytes[order.Length == 0 ? j : order[j] - 'A'];
+                if (j > 0) writer.Write(' ');
+                writer.Write(hex[b >> 4]);
+                writer.Write(hex[b & 15]);
+            }
+            writer.Write('"');
+            return;
+        }
+        if (!field.Textual)
+        {
+            ulong n = 0;
+            for (int j = 0; j < bytes.Length; j++)
+                n = (n << 8) | bytes[order.Length == 0 ? j : order[j] - 'A'];
+            switch (field.Type)
+            {
+                case ValueTypeCode.Int8: Number(writer, (sbyte)n); return;
+                case ValueTypeCode.Int16: Number(writer, (short)n); return;
+                case ValueTypeCode.Int32: Number(writer, (int)n); return;
+                case ValueTypeCode.Int64: Number(writer, (long)n); return;
+                case ValueTypeCode.Float32:
+                    float single = BitConverter.UInt32BitsToSingle((uint)n);
+                    if (float.IsFinite(single)) { Number(writer, single); return; }
+                    break;
+                case ValueTypeCode.Float64:
+                    double real = BitConverter.UInt64BitsToDouble(n);
+                    if (double.IsFinite(real)) { Number(writer, real); return; }
+                    break;
+                default: Number(writer, n); return;
+            }
+        }
+        var value = field.Decode(record);
+        WriteCsvText(writer, value.Status == "正常" ? value.Text : $"[{value.Status}] {value.Raw}");
     }
 }
