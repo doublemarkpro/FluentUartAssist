@@ -20,6 +20,13 @@ TestResults/
 *.dlog.xz
 *.fbproj
 *.fblog
+*.fbdata
+*.dat
+*.bak
+*.raw
+*.rec
+*.data
+file-provider.json
 *.hex
 *.ihex
 *.bin

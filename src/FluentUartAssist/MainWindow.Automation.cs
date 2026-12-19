@@ -21,6 +21,7 @@ public sealed partial class MainWindow
 
     private void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
     {
+        if (_dataWork != null) { e.Cancel = true; Notify("请等待数据文件任务完成，或点击取消。"); return; }
         if (_benchRecording || _changingReplay || _projectBusy)
         {
             e.Cancel = true;

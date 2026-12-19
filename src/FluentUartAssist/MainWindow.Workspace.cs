@@ -126,7 +126,7 @@ public sealed partial class MainWindow
 
     private void CheckWorkspaceIdle()
     {
-        if (_busy || _flashTask != null || _sampleStop != null || _networkDialog != null || _benchRecording ||
+        if (_busy || _dataWork != null || _flashTask != null || _sampleStop != null || _networkDialog != null || _benchRecording ||
             _floating.Values.Any(w => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(w.Window.Surface.XamlRoot).Count != 0))
             throw new InvalidOperationException("请等待当前任务结束，并关闭独立窗口中的弹出菜单或对话框。");
     }

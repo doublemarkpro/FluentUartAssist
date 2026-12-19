@@ -64,6 +64,8 @@ public sealed partial class MainWindow
         NavBus.IsChecked = false;
         NavNetwork.IsChecked = false;
         if (!_floating.ContainsKey(NetLayout)) NetLayout.Visibility = Visibility.Collapsed;
+        NavDataFiles.IsChecked = false;
+        if (!_floating.ContainsKey(DataLayout)) DataLayout.Visibility = Visibility.Collapsed;
         NavWire.IsChecked = false;
         if (!_floating.ContainsKey(WireLayout)) WireLayout.Visibility = Visibility.Collapsed;
         NavLogic.IsChecked = false;
@@ -266,7 +268,8 @@ public sealed partial class MainWindow
         if (_closed || _exiting) return false;
         foreach (var window in _windows.Members)
         {
-            string? reason = window._benchRecording ? "正在联合记录，请先停止并保存日志" :
+            string? reason = window._dataWork != null ? "正在处理数据文件" :
+                window._benchRecording ? "正在联合记录，请先停止并保存日志" :
                 window._changingReplay ? "正在处理工程或联合日志" :
                 window._saving ? "正在保存日志" :
                 window._flashTask != null ? "正在处理烧录任务" :

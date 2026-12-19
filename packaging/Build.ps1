@@ -85,8 +85,8 @@ try {
     foreach ($payload in $app,$light) {
         $private = Get-ChildItem -LiteralPath $payload -File -Recurse | Where-Object {
             $_.Extension -in '.hex','.ihex','.a43','.bin','.out','.elf','.srec','.jflash','.ccxml','.ufsettings',
-                '.fbflash','.fbproj','.fuaprotocol','.dsl','.dlog','.dpapi','.p8','.key' -or
-            $_.Name -like '*.dlog.xz' -or $_.Name -in 'MSP430.dll','MSP430-TI.dll','JFlash.exe','DSLite.exe','STM32_Programmer_CLI.exe'
+                '.fbflash','.fbproj','.fblog','.fbdata','.dat','.bak','.raw','.rec','.data','.fuaprotocol','.dsl','.dlog','.dpapi','.p8','.key' -or
+            $_.Name -like '*.dlog.xz' -or $_.Name -in 'file-provider.json','MSP430.dll','MSP430-TI.dll','JFlash.exe','DSLite.exe','STM32_Programmer_CLI.exe'
         }
         if ($private) { throw 'Unexpected private data, firmware, or vendor tool in release payload' }
     }

@@ -39,6 +39,8 @@ public sealed partial class MainWindow
         Add(NavNetwork, "网络调试", NetLayout, OpenNetwork);
         Add(NavBus, "Modbus", BusLayout, OpenBus);
         Add(NavWire, "协议解析", WireLayout, OpenWire);
+        Add(NavDataFiles, "数据文件", DataLayout, OpenDataFiles);
+        WatchHandle(DataHeading, _targets[DataLayout]);
         Add(NavJoint, "联合调试", JointLayout, OpenJoint);
         WatchHandle(JointTitle, _targets[JointLayout]);
         Add(NavLogic, "逻辑分析仪", LogicLayout, OpenLogic);
@@ -187,6 +189,7 @@ public sealed partial class MainWindow
                 WorkspaceHeader.Children.Remove(SerialBar);
                 window.Extra.Children.Add(SerialBar);
             }
+            if (page == DataLayout) SizeDataLayout();
             if (page == JointLayout) SizeJoint();
             if (page == PlotLayout) SetSerialView(false);
             else if (target.Pane is ToolPane pane)
