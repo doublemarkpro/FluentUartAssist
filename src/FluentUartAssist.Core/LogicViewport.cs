@@ -50,6 +50,32 @@ public readonly record struct LogicViewport(long Left, long Right)
         Fill(pixels, columns, cursor, columns, finalHigh ? 0 : height - stroke, stroke, color);
     }
 
+    // One full-height bar per active time bin, regardless of edge count or channel.
+    public static void DrawOverview(IEnumerable<LogicChannel> channels, long count, Span<uint> pixels,
+        int columns, int stroke, uint color)
+    {
+        if (count <= 0 || columns <= 0 || pixels.Length % columns != 0 || stroke <= 0 ||
+            pixels.Length / columns < stroke) throw new ArgumentException("全览图绘制区域无效。");
+        pixels.Clear();
+        int height = pixels.Length / columns;
+        Fill(pixels, columns, 0, columns, height - stroke, stroke, color);
+        int bins = Math.Max(1, columns / (2 * stroke));
+        foreach (var ch in channels)
+        {
+            int previous = 0;
+            for (int i = 0; i < bins; i++)
+            {
+                int next = ch.After((i + 1L) * count / bins);
+                if (next > previous)
+                {
+                    int x = i * columns / bins;
+                    Fill(pixels, columns, x, Math.Min(columns, x + stroke), 0, height, color);
+                }
+                previous = next;
+            }
+        }
+    }
+
     private static void Fill(Span<uint> pixels, int stride, int from, int to, int y, int rows, uint color)
     {
         if (to <= from) return;

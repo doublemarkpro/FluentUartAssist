@@ -146,10 +146,18 @@ public sealed partial class MainWindow
         bool linked = _timeline != null;
         bool expand = linked && LinkedExpand.IsChecked == true;
         LogicResults.Visibility = expand ? Visibility.Collapsed : Visibility.Visible;
-        LogicBody.RowDefinitions[0].Height = new GridLength(linked ? 5 : 3, GridUnitType.Star);
-        LogicBody.RowDefinitions[1].Height = expand ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+        LogicDivider.Visibility = expand ? Visibility.Collapsed : Visibility.Visible;
         LogicMap.Visibility = linked && !expand && h < 570 ? Visibility.Collapsed : Visibility.Visible;
         if (linked) LinkedPanel.Height = Math.Clamp(h * (expand ? .36 : .235), 106, expand ? 360 : 235);
+        double available = Math.Max(1, h - LogicDivider.Height);
+        double minimum = 190 + (linked ? LinkedPanel.Height : 0) + (_timeMarks.Items.Length > 0 ? 23 : 0)
+            - (LogicMap.Visibility == Visibility.Visible ? 0 : 25);
+        double split = _waveSplit ?? (linked ? 5d / 7 : .6);
+        double maxTop = Math.Max(1, available - 124);
+        double top = Math.Clamp(available * split, Math.Min(minimum, maxTop), maxTop);
+        LogicBody.RowDefinitions[0].Height = expand ? new GridLength(1, GridUnitType.Star) : new GridLength(top);
+        LogicBody.RowDefinitions[2].Height = expand ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        LogicColumns.Visibility = available - top < 160 ? Visibility.Collapsed : Visibility.Visible;
         ScheduleLogicDraw();
     }
 

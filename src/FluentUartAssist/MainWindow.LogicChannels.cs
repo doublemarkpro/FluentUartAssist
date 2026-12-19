@@ -27,22 +27,30 @@ public sealed partial class MainWindow
     private void AddChannelGrip(Canvas lane, string label)
     {
         var grip = (Border)((DataTemplate)Root.Resources["CommandGrip"]).LoadContent();
-        grip.Height = 24;
+        grip.Height = 20;
         AutomationProperties.SetName(grip, "调整通道顺序 " + label);
         ToolTipService.SetToolTip(grip, "上下拖动通道名称或手柄调整顺序，Esc 取消");
-        Shape(lane, grip, Axis - 27, 5);
+        Shape(lane, grip, Axis - 27, Math.Max(0, lane.Height / 2 - 23));
     }
 
     private void BeginChannelMove(int from, double y)
     {
-        _lastClick = 0;
         _dragLogic = LogicDrag.Channel;
-        _channelMove = new(new(_logicOrder, _visiblePins, from, LaneHeight), y, LogicScroll.VerticalOffset);
+        _channelMove = new(new(_logicOrder, _visiblePins, from, ChannelHeight), y, LogicScroll.VerticalOffset);
     }
 
     private void CancelChannelKey(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key != VirtualKey.Escape || _channelMove == null) return;
+        if (args.Key != VirtualKey.Escape) return;
+        if (_dragLogic == LogicDrag.Height)
+        {
+            ResizeLogicChannel(0);
+            _dragLogic = LogicDrag.None;
+            LogicPlot.ReleasePointerCaptures();
+            args.Handled = true;
+            return;
+        }
+        if (_channelMove == null) return;
         EndChannelMove(false);
         args.Handled = true;
     }
@@ -54,7 +62,8 @@ public sealed partial class MainWindow
         double delta = y + LogicScroll.VerticalOffset - drag.Start;
         if (!drag.Active)
         {
-            if (Math.Abs(delta) < 4) return;
+            if (Math.Abs(delta) < 4 || _visiblePins.Count < 2) return;
+            CancelLogicClick();
             drag.Active = true;
             drag.Timer.Tick += ChannelMoveTick;
             drag.Timer.Start();
@@ -94,17 +103,17 @@ public sealed partial class MainWindow
                 {
                     Canvas.SetZIndex(lane, 1);
                     lane.Background = ((Panel)VisualTreeHelper.GetParent(LogicScroll)).Background;
-                    var accent = LogicBrush(VisibleLogicPins.ElementAt(index));
-                    Band(lane, accent, 0, 0, lane.Width, LaneHeight, .08);
-                    Band(lane, accent, 0, 0, 3, LaneHeight, 1);
+                    var accent = ChannelBrush(VisibleLogicPins.ElementAt(index));
+                    Band(lane, accent, 0, 0, lane.Width, lane.Height, .08);
+                    Band(lane, accent, 0, 0, 3, lane.Height, 1);
                     Band(lane, accent, 0, 0, lane.Width, 1, .7);
-                    Band(lane, accent, 0, LaneHeight - 1, lane.Width, 1, .7);
+                    Band(lane, accent, 0, lane.Height - 1, lane.Width, 1, .7);
                 }
                 Canvas.SetTop(lane, target);
             }
             else
             {
-                double previous = drag.Positions.GetValueOrDefault(index, index * LaneHeight);
+                double previous = drag.Positions.GetValueOrDefault(index, Canvas.GetTop(lane));
                 double y = Math.Abs(previous - target) < .5 ? target : previous + (target - previous) * .36;
                 drag.Positions[index] = y;
                 Canvas.SetTop(lane, y);

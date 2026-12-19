@@ -32,13 +32,13 @@ public sealed partial class MainWindow
     private LogicFrame? SelectedLogic => (LogicList.SelectedItem as LogicRow)?.Frame;
     private WireDisplay LogicFormat => (WireDisplay)Math.Max(0, LogicView.SelectedIndex);
 
-    private sealed class LogicRow(LogicFrame frame, string time, Brush color)
+    private sealed class LogicRow(LogicFrame frame, string time, Brush color, string name)
     {
         public LogicFrame Frame => frame;
         public string Time => time;
-        public string Source => frame.Source;
+        public string Source => name.Length == 0 ? frame.Source : $"D{frame.Channel} {name}";
         public Brush Color => color;
-        public string Hint => $"{frame.Status} · {frame.Symbols.Length} B · {frame.Meaning}";
+        public string Hint => $"{Source} · {frame.Bus} · {frame.Status} · {frame.Symbols.Length} B · {frame.Meaning}";
         public string Preview
         {
             get
@@ -143,11 +143,13 @@ public sealed partial class MainWindow
         });
     }
 
-    private void InstallCapture(string path, LogicCapture cap, LogicReport report)
+    private void InstallCapture(string path, LogicCapture cap, LogicReport report, LogicPresentation? view = null)
     {
         EndChannelMove(false);
         _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();
         _capture = cap;
+        CancelLogicClick();
+        RestorePresentation(view);
         _logicPath = path;
         _logicAuto = report.Plan.Buses.SequenceEqual(cap.Buses);
         _profileIndex = 0;
@@ -219,9 +221,9 @@ public sealed partial class MainWindow
             finally { if (_logicFilterJob == job) _logicFilterJob = null; }
         }
         else _listed = report.Filter(start, end, pin, errors, "").ToArray();
-        var brushes = cap.Channels.ToDictionary(c => c.Id, c => LogicBrush(c.Id));
         _listing = true;
-        LogicList.ItemsSource = _listed.Select(f => new LogicRow(f, $"{cap.Ms(f.Start):0.000}", brushes[f.Channel])).ToArray();
+        LogicList.ItemsSource = _listed.Select(f => new LogicRow(f, $"{cap.Ms(f.Start):0.000}", _channelInk[f.Channel],
+            _channelStyles.GetValueOrDefault(f.Channel)?.Name ?? "")).ToArray();
         int selected = keep == null ? 0 : Array.FindIndex(_listed, f => ReferenceEquals(f.Symbols, keep.Symbols));
         LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
         if (keep != null && selected >= 0) LogicList.ScrollIntoView(LogicList.SelectedItem);
@@ -302,7 +304,7 @@ public sealed partial class MainWindow
         var detail = new StringBuilder();
         bool shownInHeader = LogicCodec.Visibility == Visibility.Visible && f.Category == f.Uart?.Label;
         string category = f.Category == "" || shownInHeader ? "" : f.Category + "  ·  ";
-        detail.AppendLine($"{cap.Channel(f.Channel).Label}  ·  {f.Bus}  ·  {category}{f.Status}");
+        detail.AppendLine($"{ChannelLabel(cap.Channel(f.Channel))}  ·  {f.Bus}  ·  {category}{f.Status}");
         detail.AppendLine($"{cap.Ms(f.Start):0.######} – {cap.Ms(f.End):0.######} ms");
         if (f.ResponseMs is double delay) detail.AppendLine($"首应答间隔  {delay:0.######} ms");
         if (f.Meaning != "") detail.AppendLine(f.Meaning);
@@ -364,10 +366,12 @@ public sealed partial class MainWindow
     private void FocusLogic(LogicFrame f, long start, long end)
     {
         _visiblePins.Add(f.Channel);
-        LogicPlot.Height = LaneHeight * _visiblePins.Count;
+        var layout = LogicRows();
+        LogicPlot.Height = layout.Total;
         SetView((start + end) / 2.0, (end - start) * 1.45);
-        int index = VisibleLogicPins.ToList().IndexOf(f.Channel);
-        LogicScroll.ChangeView(null, Math.Max(0, index * LaneHeight - 5), null, true);
+        int index = Array.IndexOf(layout.Pins, f.Channel);
+        LogicScroll.UpdateLayout();
+        LogicScroll.ChangeView(null, Math.Max(0, layout.Top(index) - 5), null, true);
     }
 
     private async void ExportLogic(object sender, RoutedEventArgs args)
@@ -397,7 +401,7 @@ public sealed partial class MainWindow
 
     private void SizeLogic(object sender, SizeChangedEventArgs args)
     {
-        LogicColumns.Visibility = args.NewSize.Height < 540 ? Visibility.Collapsed : Visibility.Visible;
+        LogicMeasureText.MaxWidth = args.NewSize.Width < 680 ? 115 : 245;
         LogicFilter.Width = args.NewSize.Width < 720 ? 80 : 100;
         LogicDetailTitle.Text = args.NewSize.Width < 620 ? "详情" : "报文详情";
         LogicQuery.PlaceholderText = args.NewSize.Width < 720 ? "搜索" : "文本 / HEX / 字段";

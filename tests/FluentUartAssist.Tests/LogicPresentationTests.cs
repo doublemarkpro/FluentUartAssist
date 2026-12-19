@@ -1,0 +1,114 @@
+using FluentUartAssist.Core;
+using Xunit;
+
+namespace FluentUartAssist.Tests;
+
+public class LogicPresentationTests
+{
+    [Fact]
+    public void VariableHeightsUseTheSameBoundariesForPickingAndSorting()
+    {
+        int[] order = [7, 0, 4, 6];
+        HashSet<int> pins = [7, 4, 6];
+        static double Size(int pin) => pin switch { 4 => 160, 6 => 60, _ => 40 };
+        var rows = new LogicLaneLayout(order.Where(pins.Contains), Size);
+        Assert.Equal(260, rows.Total);
+        Assert.Equal(-1, rows.IndexAt(-1));
+        Assert.Equal(0, rows.IndexAt(39.99));
+        Assert.Equal(1, rows.IndexAt(40));
+        Assert.Equal(2, rows.IndexAt(200));
+        Assert.Equal(2, rows.IndexAt(259.99));
+        Assert.Equal(-1, rows.IndexAt(260));
+        var move = new LogicChannelMove(order, pins, 1, Size);
+        move.Update(-24);
+        Assert.Equal(new[] { 4, 0, 7, 6 }, move.Result());
+        Assert.Equal(160, move.Position(0));
+        Assert.Equal(200, move.Position(2));
+        move.Update(29);
+        Assert.Equal(order, move.Result());
+        move.Update(31);
+        Assert.Equal(new[] { 7, 0, 6, 4 }, move.Result());
+        Assert.Equal(40, move.Position(2));
+        move.Update(9999);
+        Assert.Equal(100, move.Top);
+    }
+
+    [Fact]
+    public void AnyLaneCanBeInsertedAtAnyVisibleSlotWithUnequalHeights()
+    {
+        int[] order = [4, 1, 9, 0, 7, 3];
+        var pins = order.ToHashSet();
+        static double Size(int id) => 40 + id * 16;
+        var rows = new LogicLaneLayout(order, Size);
+        for (int i = 0; i < order.Length; i++)
+        for (int j = 0; j < order.Length; j++)
+        {
+            var expected = order.ToList();
+            expected.RemoveAt(i);
+            expected.Insert(j, order[i]);
+            var final = new LogicLaneLayout(expected, Size);
+            var move = new LogicChannelMove(order, pins, i, Size);
+            move.Update(final.Top(j) - rows.Top(i));
+            Assert.Equal(expected, move.Result());
+            for (int k = 0; k < order.Length; k++)
+                Assert.Equal(final.Top(expected.IndexOf(order[k])), move.Position(k));
+        }
+    }
+
+    [Fact]
+    public void MarkersMeasureSignedSampleDistancesAndKeepIdsAfterDeletingOrMoving()
+    {
+        var m = TimeMarkers.Empty.Add(10).Add(20).Add(90).Add(130).Add(250);
+        Assert.Equal(10, (m with { Start = 1, End = 2 }).Delta);
+        m = m with { Start = 3, End = 5 };
+        Assert.Equal(160, m.Delta);
+        Assert.Equal(-160, (m with { Start = 5, End = 3 }).Delta);
+        m = m.Remove(2).Move(5, 70);
+        Assert.Equal(-20, m.Delta);
+        Assert.Equal(new[] { 1, 3, 4, 5 }, m.Items.Select(t => t.Id));
+        Assert.Equal(6, m.Add(0).End);
+        m = m.Remove(5);
+        m.Validate(500);
+        Assert.Equal(4, m.End);
+        Assert.Equal(40, m.Delta);
+        m = m.Remove(3).Remove(4);
+        Assert.Equal(0, m.Delta);
+        Assert.Equal(TimeMarkers.Empty, m.Remove(1));
+    }
+
+    [Fact]
+    public void OverviewUsesEqualBarHeightForOneEdgeAndDenseActivity()
+    {
+        LogicChannel[] channels = [new(0, "", true, [12, 81, 82, 83, 84, 85, 86]), new(1, "", true, [54])];
+        foreach (int stroke in new[] { 1, 2, 3 })
+        {
+            int width = 20 * stroke, height = 18 * stroke;
+            var pixels = new uint[width * height];
+            LogicViewport.DrawOverview(channels, 100, pixels, width, stroke, 1);
+            for (int x = 0; x < width; x++)
+            {
+                bool active = x / stroke is 2 or 10 or 16;
+                for (int y = 0; y < height; y++)
+                    Assert.Equal(active || y >= height - stroke, pixels[y * width + x] == 1);
+            }
+        }
+    }
+
+    [Fact]
+    public void RejectMalformedDisplayStateBeforeOpeningProject()
+    {
+        var capture = new LogicCapture(10000, 1000, [new(1, "", true, [])], []);
+        var m = TimeMarkers.Empty.Add(0).Add(1000);
+        var view = new LogicPresentation([new(1)], .67, m);
+        view.Validate(capture);
+        foreach (var invalid in new LogicPresentation[] {
+            view with { Split = 1 }, view with { Split = double.NaN },
+            view with { Channels = [new(1), new(1)] }, view with { Channels = [new(8)] },
+            view with { Channels = [new(1, "a\nb")] }, view with { Channels = [new(1, Rgb: 0xff000000)] },
+            view with { Channels = [new(1, Height: 10)] }, view with { Markers = m.Move(1, -1) },
+            view with { Markers = m.Move(2, 1001) }, view with { Markers = m with { End = 4 } },
+            view with { Markers = m with { Items = [new(1, 10), new(1, 11)] } }
+        })
+            Assert.Throws<InvalidDataException>(() => invalid.Validate(capture));
+    }
+}

@@ -767,20 +767,32 @@
                     <TextBlock Text="本地离线分析  ·  UART、SPI、I²C、Modbus RTU" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
                     <TextBlock Text="可直接使用「协议解析」中的规则或导入本地协议包" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
                 </StackPanel>
-                <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,2*" RowSpacing="8" SizeChanged="SizeLogic">
+                <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,Auto,2*" SizeChanged="SizeLogic">
                     <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Background="{ThemeResource Paper}">
-                        <Grid Padding="8,3" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+                        <Grid Padding="8,3" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="3">
                             <Button x:Name="LogicChannels" Style="{StaticResource SubtleButtonStyle}" Content="通道" Click="ChooseLogicChannels" ToolTipService.ToolTip="显示、隐藏或恢复编号顺序。上下拖动左侧通道名称可以排序。"/>
-                            <TextBlock Grid.Column="1" x:Name="LogicSummary" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
-                            <Button Grid.Column="2" Style="{StaticResource LogTool}" Click="LogicPanLeft" AutomationProperties.Name="向左平移" ToolTipService.ToolTip="向左平移"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
-                            <Button Grid.Column="3" Style="{StaticResource LogTool}" Click="LogicPanRight" AutomationProperties.Name="向右平移" ToolTipService.ToolTip="向右平移"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
-                            <Button Grid.Column="4" Style="{StaticResource LogTool}" Click="LogicZoomOut" AutomationProperties.Name="缩小时间轴" ToolTipService.ToolTip="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="14"/></Button>
-                            <Button Grid.Column="5" Style="{StaticResource LogTool}" Click="LogicZoomIn" AutomationProperties.Name="放大时间轴" ToolTipService.ToolTip="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
-                            <Button Grid.Column="6" Style="{StaticResource SubtleButtonStyle}" Click="LogicOverview" Content="全览" ToolTipService.ToolTip="缩放到整段采集，保留选区"/>
+                            <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Content="适配高度" Click="FitLogicHeight" ToolTipService.ToolTip="均分可见通道高度，尽量在一屏内显示全部通道"/>
+                            <Button Grid.Column="3" x:Name="LogicMeasure" Style="{StaticResource SubtleButtonStyle}" Click="ShowLogicMarkers" Padding="7,4" ToolTipService.ToolTip="双击波形添加时间标记，选择任意两个标记测量时间差">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE7C1;" FontSize="14"/>
+                                    <TextBlock x:Name="LogicMeasureText" Text="标记" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                    <FontIcon Glyph="&#xE70D;" FontSize="10"/>
+                                </StackPanel>
+                            </Button>
+                            <TextBlock Grid.Column="2" x:Name="LogicSummary" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+                            <Button Grid.Column="4" Style="{StaticResource LogTool}" Click="LogicPanLeft" AutomationProperties.Name="向左平移" ToolTipService.ToolTip="向左平移"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
+                            <Button Grid.Column="5" Style="{StaticResource LogTool}" Click="LogicPanRight" AutomationProperties.Name="向右平移" ToolTipService.ToolTip="向右平移"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
+                            <Button Grid.Column="6" Style="{StaticResource LogTool}" Click="LogicZoomOut" AutomationProperties.Name="缩小时间轴" ToolTipService.ToolTip="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="14"/></Button>
+                            <Button Grid.Column="7" Style="{StaticResource LogTool}" Click="LogicZoomIn" AutomationProperties.Name="放大时间轴" ToolTipService.ToolTip="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
+                            <Button Grid.Column="8" Style="{StaticResource SubtleButtonStyle}" Click="LogicOverview" Content="全览" ToolTipService.ToolTip="缩放到整段采集，保留选区"/>
                         </Grid>
                         <Canvas Grid.Row="1" x:Name="LogicMap" Height="25" Background="{ThemeResource LayerFillColorDefaultBrush}" ToolTipService.ToolTip="拖动平移视窗"/>
-                        <Canvas Grid.Row="2" x:Name="LogicRuler" Height="26" Background="Transparent"/>
-                        <ScrollViewer Grid.Row="3" x:Name="LogicScroll" HorizontalScrollMode="Disabled">
+                        <Grid Grid.Row="2" RowDefinitions="26,Auto">
+                            <Canvas x:Name="LogicRuler" Background="Transparent"/>
+                            <Canvas Grid.Row="1" x:Name="LogicFlags" Height="23" Visibility="Collapsed" Background="Transparent"
+                                    ToolTipService.ToolTip="拖动编号微调位置，双击空白处添加标记"/>
+                        </Grid>
+                        <ScrollViewer Grid.Row="3" x:Name="LogicScroll" SizeChanged="ResizeLogicPlot" HorizontalScrollMode="Disabled">
                             <Canvas x:Name="LogicPlot" Background="Transparent" SizeChanged="ResizeLogicPlot"/>
                         </ScrollViewer>
                         <Grid Grid.Row="4" x:Name="LinkedPanel" Visibility="Collapsed" RowDefinitions="Auto,*" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
@@ -804,7 +816,11 @@
                             <Button Grid.Column="6" Content="放大选区" Click="ZoomLogicSelection"/>
                         </Grid>
                     </Grid>
-                    <Grid x:Name="LogicResults" Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="8">
+                    <local:LogicHeightGrip Grid.Row="1" x:Name="LogicDivider" Height="10" Background="Transparent" ManipulationMode="None"
+                                          ToolTipService.ToolTip="上下拖动分配波形与解析区高度，双击恢复默认" AutomationProperties.Name="调整波形与解析区高度">
+                        <Border Background="{ThemeResource TextFillColorSecondaryBrush}" Opacity="0.6" Width="46" Height="3" CornerRadius="2"/>
+                    </local:LogicHeightGrip>
+                    <Grid x:Name="LogicResults" Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="8">
                         <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
                             <Grid Padding="6,4" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="3">
                                 <ComboBox x:Name="LogicFilter" Width="100" FontSize="12" AutomationProperties.Name="筛选通道"/>
@@ -834,7 +850,7 @@
                                     <DataTemplate>
                                         <Grid ColumnDefinitions="80,76,*" ToolTipService.ToolTip="{Binding Hint}">
                                             <TextBlock FontFamily="Consolas" FontSize="12" Text="{Binding Time}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Color}" Text="{Binding Source}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Color}" Text="{Binding Source}" TextTrimming="CharacterEllipsis" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="2" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                         </Grid>
                                     </DataTemplate>

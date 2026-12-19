@@ -41,6 +41,7 @@ public sealed partial class MainWindow
 
     private void HideWorkspaces()
     {
+        CancelLogicClick();
         EndChannelMove(false);
         _plotTimer.Stop();
         _onPlot = false;

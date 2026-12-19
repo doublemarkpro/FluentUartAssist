@@ -93,7 +93,8 @@ public class BenchTests
         try
         {
             var logic = Setup with { File = PathOf("input.dsl"), ProtocolFile = PathOf("local.fuaprotocol"), Mixed = true,
-                Decoders = [Setup.Decoders[0] with { TextEncoding = LogicEncoding.Gbk }], ChannelOrder = [5, 0, 2] };
+                Decoders = [Setup.Decoders[0] with { TextEncoding = LogicEncoding.Gbk }], ChannelOrder = [5, 0, 2],
+                Presentation = new([new(5, "触发信号", 0x008366, 95)], .73, TimeMarkers.Empty.Add(5).Add(1250)) };
             var power = new PowerSetup(PathOf("meter.dlog"), 101, .01, "test", ["hide"], 0, 100, 10, 11, 1, false, 0, null);
             var project = new BenchProject(logic, power, new(1, .1), false, true);
             var path = PathOf("review.fbproj");
@@ -108,6 +109,10 @@ public class BenchTests
             Assert.Equal(project.Reference, copy.Reference);
             Assert.Equal(logic.Decoders, copy.Logic!.Decoders);
             Assert.Equal(logic.ChannelOrder, copy.Logic.ChannelOrder);
+            Assert.Equal(logic.Presentation.Channels, copy.Logic.Presentation!.Channels);
+            Assert.Equal(.73, copy.Logic.Presentation.Split);
+            Assert.Equal(1245, copy.Logic.Presentation.Markers.Delta);
+            Assert.Equal(3, copy.Logic.Presentation.Markers.NextId);
             Assert.Equal(logic.ProtocolFile, copy.Logic.ProtocolFile);
             Assert.Equal(power.File, copy.Power!.File);
             Assert.True(copy.ExpandWaves);

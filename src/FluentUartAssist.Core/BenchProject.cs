@@ -8,7 +8,8 @@ public sealed record LogicSetup(string File, long Rate, long Count, LogicBus[] D
     long Left, long Right, long A, long B, long RangeStart, long RangeEnd,
     bool Snap, WireDisplay Display, string? ProtocolFile = null, bool SessionRule = false,
     bool Mixed = false, int Tx = -1, int Rx = -1, int Timeout = 1000, double Gap = 3.5,
-    bool SplitLines = true, PayloadField? ManualField = null, int[]? ChannelOrder = null)
+    bool SplitLines = true, PayloadField? ManualField = null, int[]? ChannelOrder = null,
+    LogicPresentation? Presentation = null)
 {
     public LogicReport Decode(LogicCapture capture, FrameSpec? session, CancellationToken token)
     {
@@ -24,6 +25,7 @@ public sealed record LogicSetup(string File, long Rate, long Count, LogicBus[] D
              !ChannelOrder.Order().SequenceEqual(capture.Channels.Select(c => c.Id).Order())))
             throw new InvalidDataException("工程的通道顺序无效。");
         foreach (int pin in Visible) capture.Channel(pin);
+        Presentation?.Validate(capture);
         bool Serial(int pin) => Decoders.Any(d => d.A == pin && d.Kind is LogicKind.Uart or LogicKind.Modbus);
         if ((Tx != -1 || Rx != -1) && (Tx == Rx || !Serial(Tx) || !Serial(Rx)))
             throw new InvalidDataException("工程的收发通道无效。");

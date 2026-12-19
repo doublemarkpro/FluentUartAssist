@@ -12,8 +12,8 @@ public sealed partial class MainWindow
         if (_capture is not { } cap) return;
         var box = new StackPanel();
         var channels = _logicOrder.Select(cap.Channel).ToArray();
-        var checks = channels.Select(c => new CheckBox { Content = $"{c.Label}    ·    {c.Edges.Length:N0} 次跳变", IsChecked = _visiblePins.Contains(c.Id) }).ToArray();
-        box.Children.Add(new TextBlock { Text = "在波形左侧上下拖动通道名称即可调整顺序。", TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+        var checks = channels.Select(c => new CheckBox { Content = $"{ChannelLabel(c)}    ·    {c.Edges.Length:N0} 次跳变", IsChecked = _visiblePins.Contains(c.Id) }).ToArray();
+        box.Children.Add(new TextBlock { Text = "双击左侧通道名称修改名称、颜色和高度。拖动名称排序，拖动名称下方的短线调整高度。", TextWrapping = TextWrapping.Wrap, FontSize = 13 });
         foreach (var check in checks) box.Children.Add(check);
         var dlg = Dialog("显示通道", new ScrollViewer { MaxHeight = 360, Content = box }, "应用");
         if (!_logicOrder.SequenceEqual(_logicOrder.Order())) dlg.SecondaryButtonText = "按编号重排";
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
             var pins = cap.Channels;
             int Pin(ComboBox box) => box.SelectedIndex <= 0 ? -1 : pins[box.SelectedIndex - 1].Id;
             int Index(int id) => Array.FindIndex(pins, p => p.Id == id) + 1;
-            ComboBox Line(string label, int id = -1) => OptionsBox(label, ["无", .. pins.Select(c => c.Label)], Index(id));
+            ComboBox Line(string label, int id = -1) => OptionsBox(label, ["无", .. pins.Select(ChannelLabel)], Index(id));
             var drafts = plan.Buses.ToList();
             var decoder = OptionsBox("当前解码器", [], -1);
             var add = new Button { Content = "添加", VerticalAlignment = VerticalAlignment.Bottom };

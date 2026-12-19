@@ -181,6 +181,7 @@ public sealed partial class MainWindow : Window
         _logicFilterJob?.Cancel();
         _powerJob?.Cancel();
         _projectJob?.Cancel();
+        CancelLogicClick();
         EndChannelMove(false);
         CloseNetworkWindow();
         await StopSlave();
@@ -243,6 +244,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
+        RefreshChannelInk();
         if (LogicLayout.Visibility == Visibility.Visible) ScheduleLogicDraw();
         if (PowerLayout.Visibility == Visibility.Visible) RefreshPowerTheme();
         if (_offline != null && WireLayout.Visibility == Visibility.Visible) DrawWire();
