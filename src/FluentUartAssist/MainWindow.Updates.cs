@@ -55,6 +55,8 @@ public sealed partial class MainWindow
         NetLayout.Visibility = Visibility.Collapsed;
         NavWire.IsChecked = false;
         WireLayout.Visibility = Visibility.Collapsed;
+        NavLogic.IsChecked = false;
+        LogicLayout.Visibility = Visibility.Collapsed;
     }
 
     private void ShowLastCheck() => LastCheck.Text = _checks.LastSuccess is { } ok

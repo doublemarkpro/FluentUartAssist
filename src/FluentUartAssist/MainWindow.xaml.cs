@@ -155,6 +155,7 @@ public sealed partial class MainWindow : Window
     {
         SavePreferences();
         _closed = true;
+        _logicJob?.Cancel();
         CloseNetworkWindow();
         await StopSlave();
         EndReorder(false);
@@ -216,6 +217,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 128, 128, 128);
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
+        if (LogicLayout.Visibility == Visibility.Visible) ScheduleLogicDraw();
         if (_offline != null && WireLayout.Visibility == Visibility.Visible) DrawWire();
         if (_busReady && TrendView.Visibility == Visibility.Visible) DrawTrace();
         if (_ready && SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;

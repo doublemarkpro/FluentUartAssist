@@ -142,6 +142,9 @@
                 <PathIcon Width="17" Height="13" Data="M4.5,2 L0,6.5 L4.5,11 L5.3,10.2 L1.6,6.5 L5.3,2.8 Z
                     M12.5,2 L17,6.5 L12.5,11 L11.7,10.2 L15.4,6.5 L11.7,2.8 Z M9.6,0 H10.7 L7.4,13 H6.3 Z"/>
             </ToggleButton>
+            <ToggleButton x:Name="NavLogic" Width="40" Height="40" Padding="0" Click="OpenLogic" AutomationProperties.Name="逻辑分析仪" ToolTipService.ToolTip="逻辑分析仪">
+                <PathIcon Width="18" Height="11" Data="M0,9.7 H4 V0 H10 V9.7 H14 V0 H18 V1.3 H15.3 V11 H8.7 V1.3 H5.3 V11 H0 Z"/>
+            </ToggleButton>
             <Grid>
                 <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试 · 拖动可独立显示">
                     <FontIcon Glyph="&#xE774;" FontSize="17"/>
@@ -661,6 +664,100 @@
                     <Button x:Name="PlanStart" Grid.Row="5" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" Click="RunPlan" Content="开始批量发送"/>
                 </Grid>
             </Grid>
+            </Grid>
+            <Grid x:Name="LogicLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="48,*,Auto" RowSpacing="5">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="7">
+                    <TextBlock Text="逻辑分析仪" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <Button Grid.Column="1" x:Name="LogicOpen" Click="OpenCapture" ToolTipService.ToolTip="打开本地 DSView 逻辑采集">
+                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开 DSL"/></StackPanel>
+                    </Button>
+                    <TextBlock Grid.Column="2" x:Name="LogicFile" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="3" x:Name="LogicSettings" Content="解码设置" Click="ConfigureLogic" IsEnabled="False"/>
+                    <Button Grid.Column="4" x:Name="LogicSelect" Click="DecodeSelection" Content="解析选区" Style="{StaticResource AccentButtonStyle}" IsEnabled="False"/>
+                    <Button Grid.Column="5" x:Name="LogicAll" Content="全程" Click="DecodeAll" IsEnabled="False" ToolTipService.ToolTip="取消选区限制，查看完整采集"/>
+                </Grid>
+                <StackPanel Grid.Row="1" x:Name="LogicEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                    <PathIcon Width="42" Height="24" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Data="M0,21 H9 V0 H24 V21 H33 V0 H42 V3 H36 V24 H21 V3 H12 V24 H0 Z"/>
+                    <TextBlock Text="打开逻辑采集文件" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+                    <TextBlock Text="本地离线分析  ·  UART、SPI、I²C、Modbus RTU" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="可直接使用「协议解析」中的规则或导入本地协议包" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                </StackPanel>
+                <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,2*" RowSpacing="8" SizeChanged="SizeLogic">
+                    <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{ThemeResource Paper}">
+                        <Grid Padding="8,3" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+                            <Button x:Name="LogicChannels" Style="{StaticResource SubtleButtonStyle}" Content="通道" Click="ChooseLogicChannels"/>
+                            <TextBlock Grid.Column="1" x:Name="LogicSummary" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
+                            <Button Grid.Column="2" Style="{StaticResource LogTool}" Click="LogicPanLeft" AutomationProperties.Name="向左平移" ToolTipService.ToolTip="向左平移"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
+                            <Button Grid.Column="3" Style="{StaticResource LogTool}" Click="LogicPanRight" AutomationProperties.Name="向右平移" ToolTipService.ToolTip="向右平移"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
+                            <Button Grid.Column="4" Style="{StaticResource LogTool}" Click="LogicZoomOut" AutomationProperties.Name="缩小时间轴" ToolTipService.ToolTip="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="14"/></Button>
+                            <Button Grid.Column="5" Style="{StaticResource LogTool}" Click="LogicZoomIn" AutomationProperties.Name="放大时间轴" ToolTipService.ToolTip="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
+                            <Button Grid.Column="6" Style="{StaticResource SubtleButtonStyle}" Click="LogicOverview" Content="全览" ToolTipService.ToolTip="缩放到整段采集，保留选区"/>
+                        </Grid>
+                        <Canvas Grid.Row="1" x:Name="LogicMap" Height="25" Background="{ThemeResource LayerFillColorDefaultBrush}" ToolTipService.ToolTip="拖动平移视窗"/>
+                        <Canvas Grid.Row="2" x:Name="LogicRuler" Height="26" Background="Transparent"/>
+                        <ScrollViewer Grid.Row="3" x:Name="LogicScroll" HorizontalScrollMode="Disabled">
+                            <Canvas x:Name="LogicPlot" Background="Transparent" SizeChanged="ResizeLogicPlot"/>
+                        </ScrollViewer>
+                        <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,*,*,Auto" ColumnSpacing="6" Padding="10,4">
+                            <TextBlock Text="A" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                            <TextBox x:Name="LogicStart" Grid.Column="1" MaxLength="20" AutomationProperties.Name="起点毫秒" ToolTipService.ToolTip="A 起点 (ms)" MinWidth="72" Padding="6,5" FontSize="12"/>
+                            <TextBlock Grid.Column="2" Text="B" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{ThemeResource Transmit}"/>
+                            <TextBox Grid.Column="3" x:Name="LogicEnd" MaxLength="20" AutomationProperties.Name="终点毫秒" ToolTipService.ToolTip="B 终点 (ms)" MinWidth="72" Padding="6,5" FontSize="12"/>
+                            <TextBlock Grid.Column="4" x:Name="LogicSpan" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            <Button Grid.Column="5" Content="放大选区" Click="ZoomLogicSelection"/>
+                        </Grid>
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="8">
+                        <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
+                            <Grid Padding="6,4" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4">
+                                <ComboBox x:Name="LogicFilter" Width="100" FontSize="12" AutomationProperties.Name="筛选通道"/>
+                                <TextBox Grid.Column="1" x:Name="LogicQuery" MaxLength="160" PlaceholderText="文本 / HEX / 字段" FontSize="12" AutomationProperties.Name="搜索报文"/>
+                                <ToggleButton x:Name="LogicErrors" Grid.Column="2" Content="异常" Padding="7,4" ToolTipService.ToolTip="只看异常与应答超时"/>
+                                <Button Grid.Column="3" x:Name="LogicExport" Style="{StaticResource LogTool}" Click="ExportLogic" AutomationProperties.Name="导出筛选结果 CSV" ToolTipService.ToolTip="导出当前筛选结果到 CSV"><FontIcon Glyph="&#xE74E;" FontSize="15"/></Button>
+                            </Grid>
+                            <ListView x:Name="LogicList" Grid.Row="1" SelectionMode="Single" SelectionChanged="SelectLogicFrame" IsItemClickEnabled="True" ItemClick="LogicRowClicked">
+                                <ListView.Header>
+                                    <Grid x:Name="LogicColumns" ColumnDefinitions="80,76,*" Padding="8,3">
+                                        <TextBlock Style="{StaticResource Caption}" Text="时间 (ms)"/>
+                                        <TextBlock Grid.Column="1" Style="{StaticResource Caption}" Text="通道"/>
+                                        <TextBlock Grid.Column="2" Style="{StaticResource Caption}" Text="内容 / 解析结果"/>
+                                    </Grid>
+                                </ListView.Header>
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="MinHeight" Value="32"/>
+                                        <Setter Property="Padding" Value="8,2,16,2"/>
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="80,76,*" ToolTipService.ToolTip="{Binding Hint}">
+                                            <TextBlock FontFamily="Consolas" FontSize="12" Text="{Binding Time}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Color}" Text="{Binding Source}" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" FontFamily="Consolas" FontSize="13" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock Grid.Row="1" x:Name="LogicNoRows" HorizontalAlignment="Center" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="8"/>
+                        </Grid>
+                        <Grid Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
+                            <Grid ColumnDefinitions="*,Auto" Padding="9,4">
+                                <TextBlock Text="报文详情" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
+                                <ComboBox Grid.Column="1" x:Name="LogicView" Width="108" FontSize="12" AutomationProperties.Name="字段显示格式"/>
+                            </Grid>
+                            <ScrollViewer Grid.Row="1" Padding="10,0,14,6">
+                                <TextBlock x:Name="LogicDetail" IsTextSelectionEnabled="True" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" TextWrapping="Wrap"/>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="2" x:Name="LogicProgress" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto" Padding="8,3" ColumnSpacing="10">
+                    <ProgressRing Width="22" Height="22" IsActive="True"/>
+                    <TextBlock Grid.Column="1" x:Name="LogicBusy" VerticalAlignment="Center"/>
+                    <Button Grid.Column="2" Content="取消" Click="CancelLogic"/>
+                </Grid>
             </Grid>
             <Grid x:Name="WireLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,4*,2*" RowSpacing="8">
                 <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,Auto" RowSpacing="8">
@@ -1268,6 +1365,7 @@
                 <TextBlock Text="松开以独立显示网络调试" FontSize="13"/>
             </Border>
         </Canvas>
+        <TextBlock x:Name="LogicFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">
             <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>

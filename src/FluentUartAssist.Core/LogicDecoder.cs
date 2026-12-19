@@ -1,0 +1,264 @@
+using System.Numerics;
+using System.Text;
+
+namespace FluentUartAssist.Core;
+
+public enum LogicKind { Uart, Spi, I2c, Modbus }
+
+public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int Select = -1,
+    int Baud = 115200, int Mode = 0, bool Invert = false, bool Reverse = false,
+    int Bits = 8, int Parity = 0, int Stops = 1, bool RejectGlitches = true)
+{
+    public int[] Pins => new[] { A, B, C, Select }.Where(x => x >= 0).ToArray();
+    public string Label => Kind switch
+    {
+        LogicKind.Spi => $"SPI · 模式 {Mode} · CLK D{A}" + (B >= 0 ? $" / MOSI D{B}" : "") +
+            (C >= 0 ? $" / MISO D{C}" : "") + (Select >= 0 ? $" / CS D{Select}" : ""),
+        LogicKind.I2c => $"I²C · SCL D{A} / SDA D{B}",
+        _ => $"{(Kind == LogicKind.Modbus ? "Modbus RTU" : "UART")} · D{A} · {Baud} · {Bits}{"NEO"[Math.Clamp(Parity, 0, 2)]}{Stops}"
+    };
+}
+
+public readonly record struct LogicSymbol(long Start, long End, byte Value, string? Error = null, bool Nack = false);
+
+public sealed record LogicFrame(string Bus, int Channel, LogicSymbol[] Symbols, string Meaning,
+    string? Error = null, WireFrame? Protocol = null)
+{
+    public long Start => Symbols[0].Start;
+    public long End => Symbols[^1].End;
+    public byte[] Bytes => Symbols.Select(c => c.Value).ToArray();
+    public double? ResponseMs { get; internal set; }
+    public bool TimedOut { get; internal set; }
+    public string Status => TimedOut ? "应答超时" : Error ?? "正常";
+    public string Source => $"D{Channel} {Bus}";
+    public string Text => Encoding.UTF8.GetString(Bytes).Replace('\0', '·').Replace("\r", "␍").Replace("\n", "␊");
+}
+
+public sealed record LogicPlan(LogicBus[] Buses, FrameSpec? Protocol = null,
+    int Tx = -1, int Rx = -1, int TimeoutMs = 1000, double GapChars = 3.5, bool SplitLines = true);
+
+public static class LogicDecoder
+{
+    public static LogicFrame[] Decode(LogicCapture capture, LogicPlan plan, CancellationToken token = default)
+    {
+        if (plan.Buses.Length == 0) throw new ArgumentException("请选择解码通道。");
+        if (plan.GapChars is not (>= 0.1 and <= 10000) || plan.TimeoutMs <= 0)
+            throw new ArgumentException("请检查分帧间隔和应答超时。");
+        var frames = new List<LogicFrame>();
+        var parser = plan.Protocol == null ? null : new WireParser(plan.Protocol);
+        int budget = 2_000_000, symbolBudget = 2_000_000, valueBudget = 500_000;
+        void Append(LogicFrame frame)
+        {
+            // Rejected overlapping protocol candidates may reuse the same input bytes.
+            if ((symbolBudget -= frame.Symbols.Length) < 0) throw Limit();
+            if (frames.Count >= 100_000 || (valueBudget -= frame.Protocol?.Values.Length ?? 0) < 0)
+                throw new InvalidDataException("报文或字段过多，请减少解码通道或缩短采集。");
+            frames.Add(frame);
+        }
+        foreach (var bus in plan.Buses)
+        {
+            token.ThrowIfCancellationRequested();
+            if (bus.Pins.Distinct().Count() != bus.Pins.Length)
+                throw new ArgumentException("同一总线的信号线不能重复。");
+            foreach (var pin in bus.Pins) capture.Channel(pin);
+            void Stream(string name, int pin, List<LogicSymbol> data, string meaning, string? issue)
+            {
+                if (data.Count == 0) return;
+                if ((budget -= data.Count) < 0) throw Limit();
+                if (parser != null && plan.Protocol != null && bus.Kind != LogicKind.Modbus)
+                {
+                    // Each wire or transaction is isolated. Reuse validated layouts for short SPI transfers.
+                    parser.ResetPending();
+                    parser.FeedLocated(data.Select(b => b.Value).ToArray(), DateTime.UnixEpoch, (frame, offset, length) =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var part = data.GetRange(offset, length).ToArray();
+                        Append(new(name, pin, part, frame.Layout?.Name ?? plan.Protocol.Name,
+                            issue ?? FirstError(part) ?? (frame.Valid ? null : frame.Status), frame));
+                    });
+                    return;
+                }
+                Append(new(name, pin, data.ToArray(), meaning, issue ?? FirstError(data)));
+            }
+            switch (bus.Kind)
+            {
+                case LogicKind.Uart:
+                case LogicKind.Modbus:
+                    var uart = Serial(capture, bus, token);
+                    if (bus.Kind == LogicKind.Uart && plan.Protocol != null)
+                        Stream("UART", bus.A, uart, "", null);
+                    else
+                        GroupSerial(capture, bus, plan, uart, Stream, token);
+                    break;
+                case LogicKind.Spi: Spi(capture, bus, Stream, token); break;
+                case LogicKind.I2c: I2c(capture, bus, Stream, token); break;
+            }
+        }
+        frames.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.Channel.CompareTo(b.Channel));
+        if (plan.Tx >= 0 && plan.Rx >= 0 && plan.Tx != plan.Rx)
+        {
+            LogicFrame? request = null;
+            foreach (var f in frames)
+            {
+                if (f.Bus is not ("UART" or "RTU")) continue;
+                if (f.Channel == plan.Tx)
+                {
+                    if (request != null && capture.Ms(f.Start - request.End) >= plan.TimeoutMs) request.TimedOut = true;
+                    request = f;
+                }
+                else if (request != null && f.Channel == plan.Rx && f.Start >= request.End)
+                {
+                    f.ResponseMs = capture.Ms(f.Start - request.End);
+                    request.TimedOut = f.ResponseMs > plan.TimeoutMs;
+                    request = null;
+                }
+            }
+            if (request != null && capture.Ms(capture.Count - request.End) >= plan.TimeoutMs) request.TimedOut = true;
+        }
+        return frames.ToArray();
+    }
+
+    private delegate void Sink(string name, int pin, List<LogicSymbol> data, string meaning, string? error);
+    private static string? FirstError(IEnumerable<LogicSymbol> data) => data.FirstOrDefault(b => b.Error != null).Error;
+    private static InvalidDataException Limit() => new("超过 200 万字节，请减少解码通道或缩短采集。");
+
+    private static List<LogicSymbol> Serial(LogicCapture capture, LogicBus bus, CancellationToken token)
+    {
+        if (bus.Baud < 1 || bus.Baud > capture.Rate / 4 || bus.Bits is not (7 or 8) ||
+            bus.Parity is < 0 or > 2 || bus.Stops is not (1 or 2))
+            throw new ArgumentException($"D{bus.A} 串口设置无效，采样率应至少为波特率的 4 倍，支持 7/8 数据位、N/E/O 和 1/2 停止位。");
+        var channel = capture.Channel(bus.A);
+        var data = new List<LogicSymbol>();
+        double bit = (double)capture.Rate / bus.Baud;
+        int stop = bus.Bits + 1 + (bus.Parity != 0 ? 1 : 0);
+        long next = 0;
+        for (int i = 0; i < channel.Edges.Length; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            long t = channel.Edges[i];
+            if (t < next || (channel.Initial ^ bus.Invert ^ ((i & 1) != 0)) == false) continue;
+            // Reject short idle spikes before a false start, without changing the captured waveform.
+            if (bus.RejectGlitches && i > 0 && t - channel.Edges[i - 1] < bit * .35) continue;
+            long At(double offset) => t + (long)Math.Round(offset * bit);
+            bool Read(int offset) => channel.High(At(offset + .5)) ^ bus.Invert;
+            if (At(stop + bus.Stops - .5) >= capture.Count) break;
+            if (Read(0)) continue;
+            int value = 0;
+            for (int k = 0; k < bus.Bits; k++)
+                if (Read(k + 1)) value |= 1 << (bus.Reverse ? bus.Bits - k - 1 : k);
+            string? error = null;
+            if (bus.Parity != 0 && ((BitOperations.PopCount((uint)value) + (Read(stop - 1) ? 1 : 0)) & 1) != bus.Parity - 1)
+                error = "奇偶校验错误";
+            for (int k = 0; k < bus.Stops; k++)
+                if (!Read(stop + k)) error = "停止位错误";
+            next = At(stop + bus.Stops - .5);
+            data.Add(new(t, Math.Min(capture.Count, At(stop + bus.Stops)), (byte)value, error));
+            if (data.Count > 2_000_000) throw Limit();
+        }
+        return data;
+    }
+
+    private static void GroupSerial(LogicCapture capture, LogicBus bus, LogicPlan plan, List<LogicSymbol> data, Sink emit, CancellationToken token)
+    {
+        bool rtu = bus.Kind == LogicKind.Modbus;
+        double gap = (1 + bus.Bits + (bus.Parity != 0 ? 1 : 0) + bus.Stops) * (double)capture.Rate / bus.Baud * plan.GapChars;
+        int start = 0;
+        for (int i = 0; i < data.Count; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            if (i + 1 < data.Count && data[i + 1].Start - data[i].End < gap &&
+                (rtu || !plan.SplitLines || data[i].Value != 10) && i - start < 4095) continue;
+            var part = data.GetRange(start, i + 1 - start);
+            start = i + 1;
+            if (!rtu) { emit("UART", bus.A, part, "", null); continue; }
+            var raw = part.Select(b => b.Value).ToArray();
+            string? error = raw.Length is < 4 or > 256 ? "RTU 长度错误" :
+                !Checksums.Calculate(raw.AsSpan(0, raw.Length - 2), Checksum.Modbus).AsSpan().SequenceEqual(raw.AsSpan(^2))
+                    ? "CRC 错误" : raw[1] >= 128 ? "异常应答" : null;
+            string label = raw.Length < 2 ? "" : $"站号 {raw[0]} · 功能 0x{raw[1]:X2}";
+            if (raw.Length == 5 && raw[1] >= 128) label += $" · 异常码 {raw[2]:X2}";
+            else if (raw.Length == 8 && raw[1] is 1 or 2 or 3 or 4 or 5 or 6 or 15 or 16)
+                label += $" · 地址 {raw[2] * 256 + raw[3]} · {(raw[1] is 5 or 6 ? "值" : "数量")} {raw[4] * 256 + raw[5]}";
+            emit("RTU", bus.A, part, label, error);
+        }
+    }
+
+    private static void Spi(LogicCapture capture, LogicBus bus, Sink emit, CancellationToken token)
+    {
+        if (bus.Mode is < 0 or > 3 || bus.B < 0 && bus.C < 0) throw new ArgumentException("请选择 SPI 数据线和模式。");
+        var clk = capture.Channel(bus.A);
+        var mosi = bus.B < 0 ? null : capture.Channel(bus.B);
+        var miso = bus.C < 0 ? null : capture.Channel(bus.C);
+        var cs = bus.Select < 0 ? null : capture.Channel(bus.Select);
+        bool rising = bus.Mode is 0 or 3;
+        int previous = -1, bits = 0, output = 0, input = 0;
+        long start = 0;
+        var tx = new List<LogicSymbol>();
+        var rx = new List<LogicSymbol>();
+        void Flush()
+        {
+            string? issue = bits == 0 ? null : "末字节不完整";
+            if (tx.Count != 0) emit("MOSI", bus.B, tx, $"SPI · {tx.Count} B", issue);
+            if (rx.Count != 0) emit("MISO", bus.C, rx, $"SPI · {rx.Count} B", issue);
+            tx.Clear(); rx.Clear(); bits = output = input = 0;
+        }
+        for (int i = clk.Initial == rising ? 1 : 0; i < clk.Edges.Length; i += 2)
+        {
+            if ((i & 4094) == 0) token.ThrowIfCancellationRequested();
+            long t = clk.Edges[i];
+            int transaction = cs?.After(t) ?? 0;
+            if (transaction != previous) { Flush(); previous = transaction; }
+            if (cs != null && cs.High(t) != bus.Invert) continue;
+            if (bits == 0) start = t;
+            int mask = 1 << (bus.Reverse ? bits : 7 - bits);
+            if (mosi?.High(t) == true) output |= mask;
+            if (miso?.High(t) == true) input |= mask;
+            if (++bits < 8) continue;
+            if (mosi != null) tx.Add(new(start, t + 1, (byte)output));
+            if (miso != null) rx.Add(new(start, t + 1, (byte)input));
+            bits = output = input = 0;
+            if (cs == null && tx.Count + rx.Count >= 64) Flush();
+        }
+        Flush();
+    }
+
+    private static void I2c(LogicCapture capture, LogicBus bus, Sink emit, CancellationToken token)
+    {
+        var scl = capture.Channel(bus.A);
+        var sda = capture.Channel(bus.B);
+        int j = 0, bits = 0, value = 0;
+        bool active = false;
+        long start = 0;
+        var data = new List<LogicSymbol>();
+        void Flush(bool unfinished)
+        {
+            if (data.Count > 0)
+            {
+                bool read = (data[0].Value & 1) != 0;
+                string label = $"0x{data[0].Value >> 1:X2} · {(read ? "读" : "写")} · {(data[^1].Nack ? "NACK" : "ACK")}";
+                string? error = unfinished || bits > 1 ? "传输不完整" :
+                    data[0].Nack || data.Take(data.Count - (read ? 1 : 0)).Any(b => b.Nack) ? "未应答" : null;
+                emit("I²C", bus.B, data, label, error);
+            }
+            data.Clear(); bits = value = 0;
+        }
+        for (int i = 0; i <= sda.Edges.Length; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            bool last = i == sda.Edges.Length;
+            long end = last ? capture.Count : sda.Edges[i];
+            if (!last && !scl.High(end)) continue;
+            while (j < scl.Edges.Length && scl.Edges[j] < end)
+            {
+                if ((j & 4095) == 0) token.ThrowIfCancellationRequested();
+                long t = scl.Edges[j++];
+                if (!active || (scl.Initial ^ ((j & 1) != 0)) == false) continue;
+                if (bits == 0) start = t;
+                if (bits++ < 8) value = (value << 1) | (sda.High(t) ? 1 : 0);
+                else { data.Add(new(start, t + 1, (byte)value, Nack: sda.High(t))); bits = value = 0; }
+            }
+            Flush(last);
+            active = !sda.High(end);
+        }
+    }
+}

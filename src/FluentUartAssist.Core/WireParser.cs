@@ -94,6 +94,8 @@ public sealed class WireParser
     private readonly byte[] _frame = new byte[FrameSpec.MaxSize];
     public int Pending => _pending.Count;
 
+    internal void ResetPending() => _pending.Clear();
+
     public WireParser(FrameSpec spec)
     {
         spec.Validate();
@@ -102,6 +104,10 @@ public sealed class WireParser
     }
 
     public void Feed(ReadOnlySpan<byte> input, DateTime time, Action<WireFrame> emit)
+        => FeedLocated(input, time, (frame, _, _) => emit(frame));
+
+    // Offsets refer to the original wire bytes (pending prefix plus input), before unescaping.
+    internal void FeedLocated(ReadOnlySpan<byte> input, DateTime time, Action<WireFrame, int, int> emit)
     {
         var s = _spec;
         int trailer = (_check?.Width ?? 0) / 8;
@@ -158,7 +164,7 @@ public sealed class WireParser
                 .AsSpan().SequenceEqual(data.AsSpan(end))) status = "校验失败";
             if (status != "正常")
             {
-                emit(new(time, data, status, []));
+                emit(new(time, data, status, []), pos, next - pos);
                 pos++; // A truncated packet may already contain part of the next header.
                 continue;
             }
@@ -166,7 +172,7 @@ public sealed class WireParser
             var fields = layout == null ? s.Fields : s.Fields.Concat(layout.Fields);
             var values = fields.Select(f => f.ByteOffset + f.Size <= end ? f.Decode(data) :
                 new DecodedValue(f.Name, f.Format, "—", "—", f.Unit, "长度不足", null)).ToArray();
-            emit(new(time, data, status, values) { Layout = layout });
+            emit(new(time, data, status, values) { Layout = layout }, pos, next - pos);
             pos = next;
         }
         if (pos > 0) _pending.RemoveRange(0, pos);

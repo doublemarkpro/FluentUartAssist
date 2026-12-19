@@ -1,0 +1,226 @@
+using System.IO.Compression;
+using System.Text;
+using FluentUartAssist.Core;
+using Xunit;
+
+namespace FluentUartAssist.Tests;
+
+public class LogicTests
+{
+    // All test captures are generated here, independent of device files.
+    private static ZipArchive Archive(int count = 19, int version = 3, bool missing = false)
+    {
+        var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+        {
+            void Part(string name, byte[] bytes)
+            {
+                using var stream = zip.CreateEntry(name).Open();
+                stream.Write(bytes);
+            }
+            Part("header", Encoding.UTF8.GetBytes($"""
+                [version]
+                version = {version}
+                [header]
+                device mode = 0
+                total samples = {count}
+                total probes = 1
+                total blocks = 2
+                samplerate = 2.5 MHz
+                probe3 = Serial
+                """));
+            Part("decoders", """[{"id":"1:uart","channel":[{"rxtx":3}],"options":{"baudrate":9600}}]"""u8.ToArray());
+            Part("L-3/0", [0xFE, 0xFF]);
+            if (!missing) Part("L-3/1", [0xFA]);
+        }
+        ms.Position = 0;
+        return new ZipArchive(ms);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void BlockBoundaryAndPartialByte(int version)
+    {
+        using var zip = Archive(version: version);
+        var cap = LogicCapture.Read(zip, default);
+        Assert.Equal(2500000, cap.Rate);
+        Assert.Equal(9600, Assert.Single(cap.Buses).Baud);
+        var ch = cap.Channel(3);
+        Assert.Equal(new long[] { 1, 16, 17, 18 }, ch.Edges);
+        Assert.False(ch.High(0));
+        Assert.True(ch.High(15));
+        Assert.False(ch.High(18));
+    }
+
+    [Fact]
+    public void RejectInvalidAndCancelled()
+    {
+        using var bad = Archive(30);
+        using var old = Archive(version: 1);
+        using var missing = Archive(missing: true);
+        Assert.Throws<InvalidDataException>(() => LogicCapture.Read(bad, default));
+        Assert.Throws<InvalidDataException>(() => LogicCapture.Read(old, default));
+        Assert.Throws<InvalidDataException>(() => LogicCapture.Read(missing, default));
+        Assert.Throws<OperationCanceledException>(() => LogicCapture.Read(bad, new(true)));
+    }
+
+    private static LogicChannel Serial(int id, long start, byte[] bytes, bool inverted = false, bool bad = false)
+    {
+        List<long> edges = [];
+        bool high = true;
+        void Bit(bool level)
+        {
+            if (high != level) edges.Add(start);
+            high = level;
+            start += 10;
+        }
+        foreach (byte b in bytes)
+        {
+            Bit(false);
+            for (int bit = 0; bit < 8; bit++) Bit((b & 1 << bit) != 0);
+            Bit(!bad);
+        }
+        return new(id, "A", !inverted, [.. edges]);
+    }
+
+    private static LogicBus Uart(int pin) => new(LogicKind.Uart, pin, Baud: 1000);
+
+    [Fact]
+    public void RejectShortIdleWithoutAlteringOriginalEdges()
+    {
+        var noise = new LogicChannel(1, "", false, [30, 31, 200]);
+        var cap = new LogicCapture(10000, 300, [noise], []);
+        Assert.Empty(LogicDecoder.Decode(cap, new([Uart(1)])));
+        Assert.Equal("停止位错误", Assert.Single(LogicDecoder.Decode(cap, new([Uart(1) with { RejectGlitches = false }]))).Error);
+        Assert.Equal(new long[] { 30, 31, 200 }, noise.Edges);
+    }
+
+    [Fact]
+    public void IsolationOfAdjacentSerialStreams()
+    {
+        var plan = new LogicPlan([Uart(0), Uart(1)], new() { Header = [0xA1], FixedLength = 3, Check = "", Fields = [] });
+        var cap = new LogicCapture(10000, 1000, [Serial(0, 10, [0xA1, 0x5C]), Serial(1, 50, [0x55, 0xA1, 0x22, 0x33])], plan.Buses);
+        var only = Assert.Single(LogicDecoder.Decode(cap, plan));
+        Assert.Equal(150, only.Start);
+        Assert.Equal(1, only.Channel);
+    }
+
+    [Fact]
+    public void SelectCompleteFramesMeasureLatencyAndFilter()
+    {
+        var plan = new LogicPlan([Uart(1), Uart(0) with { Invert = true }], Tx: 1, Rx: 0, TimeoutMs: 4);
+        var cap = new LogicCapture(10000, 2000, [Serial(1, 10, "Q\n"u8.ToArray()), Serial(0, 260, "A\n"u8.ToArray(), true)], plan.Buses);
+        var rows = LogicDecoder.Decode(cap, plan);
+        var report = new LogicReport(cap, plan, rows);
+        Assert.Equal(2, rows.Length);
+        Assert.Equal(5d, rows[1].ResponseMs);
+        Assert.True(rows[0].TimedOut);
+        Assert.Same(rows[0], Assert.Single(report.Filter(10, 210, -1, true, "51 0a")));
+        Assert.Empty(report.Filter(11, 459, -1, false, ""));
+        Assert.Equal("A␊", Assert.Single(report.Filter(260, 460, 0, false, "A")).Text);
+        Assert.Throws<OperationCanceledException>(() => LogicDecoder.Decode(cap, plan, new(true)));
+    }
+
+    [Fact]
+    public void EscapedProtocolUsesOriginalPositionsAndPerChannelState()
+    {
+        FrameSpec spec = new() { Header = [0xAB], FixedLength = 3, Check = "", Escaped = true,
+            Fields = [new() { Name = "采样", ByteOffset = 1, Order = "BA" }] };
+        var plan = new LogicPlan([Uart(0), Uart(1)], spec);
+        var cap = new LogicCapture(10000, 1500, [Serial(0, 50, [3, 0xAB, 0x7D, 0x5D, 1, 0xAB, 0, 0]), Serial(1, 70, [0, 5])], plan.Buses);
+        var frames = LogicDecoder.Decode(cap, plan);
+        Assert.Equal(2, frames.Length);
+        Assert.Equal(150, frames[0].Start);
+        Assert.Equal(550, frames[0].End);
+        Assert.Equal(550, frames[1].Start);
+        var report = new LogicReport(cap, plan, frames);
+        Assert.Equal("0x017D", Assert.Single(report.Fields(frames[0], WireDisplay.Hex)).Text);
+        Assert.Equal(2, report.Filter(0, 1500, 0, false, "采样").Count());
+    }
+
+    [Fact]
+    public void ReportSupportsNumericOverrideShortFramesAndSafeCsv()
+    {
+        var plan = new LogicPlan([Uart(0)]);
+        var cap = new LogicCapture(10000, 1500, [Serial(0, 50, [61, 49, 10, 0x3F, 0x80, 0, 0])], plan.Buses);
+        var rows = LogicDecoder.Decode(cap, plan);
+        var report = new LogicReport(cap, plan, rows, new() { Type = ValueTypeCode.UInt32 });
+        Assert.Equal("长度不足", Assert.Single(report.Fields(rows[0], WireDisplay.Float)).Status);
+        Assert.Equal("1", Assert.Single(report.Fields(rows[1], WireDisplay.Float)).Text);
+        var output = new StringWriter();
+        report.WriteCsv(output, rows, WireDisplay.Hex, default);
+        Assert.Contains("'=1", output.ToString());
+        Assert.Contains("0x3F800000", output.ToString());
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void SpiEdgesBothLinesAndChipSelect(int mode, bool reverse)
+    {
+        var clk = new LogicChannel(0, "", mode >= 2, [.. Enumerable.Range(1, 48).Select(n => n * 10L)]);
+        var cs = new LogicChannel(1, "", true, [165, 325]);
+        LogicChannel Data(int pin, byte value)
+        {
+            List<long> edges = [];
+            bool last = false;
+            for (int i = 0; i < 8; i++)
+            {
+                bool next = (value & 1 << (reverse ? i : 7-i)) != 0;
+                long time = 170 + mode % 2 * 10 + i * 20;
+                if (next != last) edges.Add(time - 3);
+                edges.Add(time + 3);
+                last = !next;
+            }
+            return new(pin, "", false, [.. edges]);
+        }
+        var cap = new LogicCapture(10000, 500, [clk, cs, Data(2, 0x72), Data(3, 0xBC)], []);
+        var frames = LogicDecoder.Decode(cap, new([new(LogicKind.Spi, 0, 2, 3, 1, Mode: mode, Reverse: reverse)]));
+        Assert.Equal(2, frames.Length);
+        Assert.Equal(0x72, frames[0].Bytes[0]);
+        Assert.Equal(0xBC, frames[1].Bytes[0]);
+    }
+
+    [Fact]
+    public void I2cAddressWriteAckAndStop()
+    {
+        List<long> clocks = [], values = [5];
+        bool last = false;
+        int time = 10;
+        foreach (int value in new[] { 0x54, 0xF1 })
+        {
+            for (int bit = 7; bit >= -1; bit--)
+            {
+                clocks.Add(time);
+                bool level = bit != -1 && (value & 1 << bit) != 0;
+                if (last != level) values.Add(time + 2);
+                last = level;
+                clocks.Add(time + 6);
+                time += 10;
+            }
+        }
+        values.Add(time);
+        var cap = new LogicCapture(10000, 500, [new(0, "", true, [.. clocks]), new(1, "", true, [.. values])], []);
+        var row = Assert.Single(LogicDecoder.Decode(cap, new([new(LogicKind.I2c, 0, 1)])));
+        Assert.Equal(new byte[] { 0x54, 0xF1 }, row.Bytes);
+        Assert.Contains("0x2A", row.Meaning);
+        Assert.Equal("正常", row.Status);
+    }
+
+    [Fact]
+    public void RtuCrcAndUartErrors()
+    {
+        byte[] prefix = [2, 3, 0, 0, 0, 1];
+        var valid = Serial(0, 100, [.. prefix, .. Checksums.Calculate(prefix, Checksum.Modbus)]);
+        var invalid = Serial(1, 120, [.. prefix, 0, 0]);
+        var cap = new LogicCapture(10000, 2000, [valid, invalid, Serial(2, 400, [0x42], bad:true)], []);
+        var frames = LogicDecoder.Decode(cap, new([new(LogicKind.Modbus, 0, Baud: 1000), new(LogicKind.Modbus, 1, Baud: 1000), Uart(2)]));
+        Assert.Equal("正常", frames[0].Status);
+        Assert.Contains("数量 1", frames[0].Meaning);
+        Assert.Equal("CRC 错误", frames[1].Status);
+        Assert.Equal("停止位错误", frames[2].Status);
+    }
+}

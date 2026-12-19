@@ -1,0 +1,248 @@
+using System.Text;
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow
+{
+    private LogicCapture? _capture;
+    private LogicReport? _logic;
+    private CancellationTokenSource? _logicJob;
+    private readonly DispatcherTimer _logicSearch = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private bool _logicReady, _listing, _logicDrawPending;
+    private long _left, _right, _a, _b, _rangeStart, _rangeEnd;
+    private int[] _filterPins = [];
+    private LogicFrame[] _listed = [];
+    private readonly HashSet<int> _visiblePins = [];
+    private readonly Dictionary<int, LogicFrame[]> _byPin = [];
+    private FrameSpec? _importedLogic;
+    private int _profileIndex;
+    private bool _logicAuto;
+    private LogicFrame? SelectedLogic => (LogicList.SelectedItem as LogicRow)?.Frame;
+    private WireDisplay LogicFormat => (WireDisplay)Math.Max(0, LogicView.SelectedIndex);
+
+    private sealed class LogicRow(LogicFrame frame, string time, Brush color)
+    {
+        public LogicFrame Frame => frame;
+        public string Time => time;
+        public string Source => frame.Source;
+        public Brush Color => color;
+        public string Hint => $"{frame.Status} · {frame.Symbols.Length} B · {frame.Meaning}";
+        public string Preview
+        {
+            get
+            {
+                var data = frame.Symbols.Take(90).Select(x => x.Value).ToArray();
+                var text = Encoding.UTF8.GetString(data).Trim().Replace("\r", "␍").Replace("\n", "␊");
+                string detail = frame.Meaning != "" ? frame.Meaning + "   " : "";
+                if (frame.Status != "正常") detail = "⚠ " + frame.Status + "   " + detail;
+                if (frame.ResponseMs is double ms) detail += $"+{ms:0.###} ms   ";
+                return detail + (frame.Bus == "UART" && text.Length != 0 && !text.Any(c => char.IsControl(c) || c == '�')
+                    ? text : Packet.FormatHex(data.AsSpan(0, Math.Min(data.Length, 32)).ToArray()));
+            }
+        }
+    }
+
+    private void OpenLogic(object sender, RoutedEventArgs args)
+    {
+        HideWorkspaces();
+        LogicLayout.Visibility = Visibility.Visible;
+        NavLogic.IsChecked = true;
+        SyncRail();
+        if (!_logicReady)
+        {
+            _logicReady = true;
+            LogicView.ItemsSource = WireDisplays;
+            LogicView.SelectedIndex = 0;
+            LogicView.SelectionChanged += (_, _) => ShowLogicDetail();
+            LogicFilter.SelectionChanged += (_, _) => { if (!_listing) ListLogic(); };
+            LogicErrors.Click += (_, _) => ListLogic();
+            LogicQuery.TextChanged += (_, _) => { _logicSearch.Stop(); _logicSearch.Start(); };
+            _logicSearch.Tick += (_, _) => { _logicSearch.Stop(); if (!_closed) ListLogic(); };
+            InitLogicPointer();
+        }
+        ScheduleLogicDraw();
+    }
+
+    private async Task LogicWork(string activity, Func<CancellationToken, Task> work)
+    {
+        if (_logicJob != null || _closed) return;
+        using var job = _logicJob = new();
+        LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = LogicSettings.IsEnabled = LogicSelect.IsEnabled = LogicAll.IsEnabled = false;
+        LogicProgress.Visibility = Visibility.Visible;
+        LogicBusy.Text = activity;
+        Notice.IsOpen = false;
+        try { await work(job.Token); }
+        catch (OperationCanceledException) when (job.IsCancellationRequested) { }
+        catch (Exception ex) { Notify(activity + "失败。" + ex.Message); }
+        finally
+        {
+            _logicJob = null;
+            if (!_closed)
+            {
+                LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = true;
+                LogicSettings.IsEnabled = LogicSelect.IsEnabled = LogicAll.IsEnabled = _capture != null;
+                LogicProgress.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void CancelLogic(object sender, RoutedEventArgs args) => _logicJob?.Cancel();
+
+    private async void OpenCapture(object sender, RoutedEventArgs args)
+    {
+        await LogicWork("读取采集并解码", async token =>
+        {
+            var path = await PickOpen(".dsl");
+            if (path == null || _closed) return;
+            var cap = await Task.Run(() => LogicCapture.Open(path, token), token);
+            token.ThrowIfCancellationRequested();
+            var preferred = cap.Buses.Length > 0 ? cap.Buses :
+                [new LogicBus(LogicKind.Uart, cap.Channels.MaxBy(c => c.Edges.Length)!.Id)];
+            var plan = new LogicPlan(preferred);
+            string? warning = null;
+            LogicFrame[] data;
+            try { data = await Task.Run(() => LogicDecoder.Decode(cap, plan, token), token); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
+            {
+                data = [];
+                warning = "已载入波形，请调整解码设置。" + ex.Message;
+            }
+            token.ThrowIfCancellationRequested();
+            _capture = cap;
+            _logicAuto = cap.Buses.Length != 0;
+            _profileIndex = 0;
+            _a = _left = _rangeStart = 0;
+            _b = _right = _rangeEnd = cap.Count;
+            _visiblePins.Clear();
+            foreach (var ch in cap.Channels) if (ch.Edges.Length > 0) _visiblePins.Add(ch.Id);
+            if (_visiblePins.Count == 0) _visiblePins.Add(cap.Channels[0].Id);
+            LogicFile.Text = System.IO.Path.GetFileName(path);
+            ToolTipService.SetToolTip(LogicFile, LogicFile.Text);
+            LogicEmpty.Visibility = Visibility.Collapsed;
+            LogicBody.Visibility = Visibility.Visible;
+            LogicScroll.ChangeView(null, 0, null, true);
+            ShowBounds();
+            SetLogicReport(new(cap, plan, data));
+            if (warning != null) Notify(warning, InfoBarSeverity.Warning);
+        });
+    }
+
+    private void SetLogicReport(LogicReport report)
+    {
+        _logic = report;
+        _byPin.Clear();
+        foreach (var group in report.Frames.GroupBy(x => x.Channel)) _byPin[group.Key] = group.ToArray();
+        _filterPins = [-1, .. _byPin.Keys.Order()];
+        string source = _logicAuto ? string.Join("    ·    ", report.Plan.Buses.GroupBy(x => x.Kind)
+            .Select(g => g.Key == LogicKind.Uart ? "UART " + string.Join(" / ", g.Select(x => x.Baud).Distinct()) :
+                g.Key == LogicKind.Spi ? "SPI" : "I²C")) : string.Join("   ", report.Plan.Buses.Select(x => x.Label));
+        var spec = report.Plan.Protocol;
+        string profile = spec == null ? report.Field?.Format ?? "" : spec.Name == "" ? "自定义协议" : spec.Name;
+        LogicSummary.Text = source + (profile == "" ? "" : "    ·    " + profile);
+        ToolTipService.SetToolTip(LogicSummary, string.Join("\n", report.Plan.Buses.Select(b => b.Label).Append(profile)).Trim());
+        _listing = true;
+        LogicFilter.ItemsSource = _filterPins.Select(i => i == -1 ? "全部通道" : $"D{i}").ToArray();
+        LogicFilter.SelectedIndex = 0;
+        LogicErrors.IsChecked = false;
+        LogicQuery.Text = "";
+        _logicSearch.Stop();
+        _listing = false;
+        ListLogic();
+    }
+
+    private void ListLogic()
+    {
+        if (_logic == null || _capture is not { } cap || _listing) return;
+        int i = LogicFilter.SelectedIndex;
+        int pin = i < 0 ? -1 : _filterPins[i];
+        _listed = _logic.Filter(_rangeStart, _rangeEnd, pin, LogicErrors.IsChecked == true, LogicQuery.Text).ToArray();
+        var brushes = cap.Channels.ToDictionary(c => c.Id, c => LogicBrush(c.Id));
+        _listing = true;
+        LogicList.ItemsSource = _listed.Select(f => new LogicRow(f, $"{cap.Ms(f.Start):0.000}", brushes[f.Channel])).ToArray();
+        LogicList.SelectedIndex = _listed.Length > 0 ? 0 : -1;
+        _listing = false;
+        LogicNoRows.Text = _listed.Length > 0 ? "" : _logic.Frames.Length == 0 ? "无匹配报文，请检查解码设置" : "范围或筛选条件内没有完整报文";
+        LogicNoRows.Visibility = _listed.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        LogicExport.IsEnabled = _listed.Length > 0;
+        string scope = _rangeStart == 0 && _rangeEnd == cap.Count ? "全程" : $"{cap.Ms(_rangeStart):0.######} – {cap.Ms(_rangeEnd):0.######} ms";
+        LogicFooter.Text = $"{_listed.Length:N0} 帧  ·  {_listed.Count(f => f.Status != "正常")} 异常     {scope}     " +
+            $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Ms(cap.Count):0.###} ms   ·   离线";
+        ShowLogicDetail();
+        ScheduleLogicDraw();
+    }
+
+    private void ShowLogicDetail()
+    {
+        if (_capture is not { } cap || _logic == null || SelectedLogic is not { } f) { LogicDetail.Text = ""; return; }
+        var detail = new StringBuilder();
+        detail.AppendLine($"{cap.Channel(f.Channel).Label}  ·  {f.Bus}  ·  {f.Status}");
+        detail.AppendLine($"{cap.Ms(f.Start):0.######} – {cap.Ms(f.End):0.######} ms");
+        if (f.ResponseMs is double delay) detail.AppendLine($"首应答间隔  {delay:0.######} ms");
+        if (f.Meaning != "") detail.AppendLine(f.Meaning);
+        foreach (var v in _logic.Fields(f, LogicFormat))
+            detail.AppendLine($"{v.Name}   {v.Text} {v.Unit}   {v.Raw}" + (v.Status == "正常" ? "" : " · " + v.Status));
+        if (f.Bus == "UART" && !f.Text.Any(c => char.IsControl(c) || c == '�')) detail.AppendLine(f.Text);
+        if (f.Bus == "I²C") detail.AppendLine(string.Join("  ", f.Symbols.Take(4096).Select(b => b.Nack ? "NACK" : "ACK")));
+        detail.AppendLine($"HEX · {f.Symbols.Length} B");
+        detail.Append(Packet.FormatHex(f.Symbols.Take(4096).Select(b => b.Value).ToArray()));
+        if (f.Symbols.Length > 4096) detail.AppendLine("…（完整数据可导出 CSV）");
+        LogicDetail.Text = detail.ToString();
+    }
+
+    private void SelectLogicFrame(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_listing) LocateLogicFrame();
+    }
+
+    private void LogicRowClicked(object sender, ItemClickEventArgs args)
+    {
+        if (ReferenceEquals(LogicList.SelectedItem, args.ClickedItem)) LocateLogicFrame();
+    }
+
+    private void LocateLogicFrame()
+    {
+        if (SelectedLogic is not { } f) return;
+        ShowLogicDetail();
+        _visiblePins.Add(f.Channel);
+        SetView((f.Start + f.End) / 2, (f.End - f.Start) * 1.45);
+        int index = _visiblePins.Order().ToList().IndexOf(f.Channel);
+        LogicScroll.ChangeView(null, Math.Max(0, index * LaneHeight - 5), null, true);
+    }
+
+    private async void ExportLogic(object sender, RoutedEventArgs args)
+    {
+        if (_logic is not { } report || _listed.Length == 0) return;
+        var rows = _listed;
+        var format = LogicFormat;
+        await LogicWork("导出 CSV", async token =>
+        {
+            var path = await PickSave("逻辑分析", ".csv", "CSV 表格");
+            if (path == null || _closed) return;
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await Task.Run(() =>
+                {
+                    using var writer = new StreamWriter(temp, false, new UTF8Encoding(true));
+                    report.WriteCsv(writer, rows, format, token);
+                }, token);
+                token.ThrowIfCancellationRequested();
+                File.Move(temp, path, true);
+                Notify($"已导出 {rows.Length} 帧。", InfoBarSeverity.Success);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        });
+    }
+
+    private void SizeLogic(object sender, SizeChangedEventArgs args)
+    {
+        LogicColumns.Visibility = args.NewSize.Height < 540 ? Visibility.Collapsed : Visibility.Visible;
+        LogicFilter.Width = args.NewSize.Width < 720 ? 82 : 105;
+        LogicQuery.PlaceholderText = args.NewSize.Width < 720 ? "搜索" : "文本 / HEX / 字段";
+        ScheduleLogicDraw();
+    }
+}
