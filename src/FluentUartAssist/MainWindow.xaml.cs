@@ -117,7 +117,11 @@ public sealed partial class MainWindow : Window
     {
         Root.Loaded -= OnLoaded;
         SetMinimumSize();
-        Root.XamlRoot.Changed += (_, _) => SetMinimumSize();
+        Root.XamlRoot.Changed += (_, _) =>
+        {
+            SetMinimumSize();
+            ScheduleLogicDraw();
+        };
         Root.SizeChanged += (_, _) => UpdateHeader();
         InitializeNetworkDrag();
         InitializeTerminal();

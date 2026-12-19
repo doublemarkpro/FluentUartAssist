@@ -1,9 +1,12 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Foundation;
 using Windows.UI;
@@ -262,14 +265,22 @@ public sealed partial class MainWindow
         Shape(area, new Rectangle { Fill = ink, Width = width, Height = height, Opacity = opacity, IsHitTestVisible = false }, x, y);
     }
 
-    private static void Mark(Canvas area, string text, double x, double y, double width, Brush? ink = null, bool center = false)
+    private static bool Mark(Canvas area, string text, double x, double y, double width, Brush? ink = null,
+        bool center = false, bool requireFit = false)
     {
         var item = new TextBlock { Text = text, FontSize = 12, FontFamily = new FontFamily("Consolas,Microsoft YaHei UI"),
-            Width = Math.Max(1, width), TextTrimming = TextTrimming.CharacterEllipsis,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = center ? TextAlignment.Center : TextAlignment.Left };
+        if (requireFit)
+        {
+            item.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (item.DesiredSize.Width + 6 > width) return false;
+        }
+        item.Width = Math.Max(1, width);
         if (ink != null) item.Foreground = ink;
         ToolTipService.SetToolTip(item, text);
         Shape(area, item, x, y);
+        return true;
     }
 
     private int _mapBins;
@@ -346,7 +357,7 @@ public sealed partial class MainWindow
             if (Math.Abs(x - first) < 57 || Math.Abs(x - last) < 57 || x < Axis + 50 || x > right - 50) continue;
             Mark(ruler, tick.ToString("0.#########"), x - 45, 2, 90, ink, true);
         }
-        int index = 0;
+        int index = 0, row = 0;
         foreach (int pin in _visiblePins.Order())
         {
             var ch = cap.Channel(pin);
@@ -359,7 +370,7 @@ public sealed partial class MainWindow
             string name = ch.Name == pin.ToString() || ch.Name == "" ?
                 _byPin.TryGetValue(pin, out var group) ? group[0].Bus : "数字" : ch.Name;
             Mark(plot, name, 10, y + 28, Axis - 12, ink);
-            bool showField = false;
+            double labelStart = 0, labelEnd = 0;
             if (SelectedLogic is { } f && f.Channel == pin)
             {
                 double from = Math.Max(Axis, LogicX(f.Start));
@@ -368,16 +379,18 @@ public sealed partial class MainWindow
                 {
                     double x = Math.Max(Axis, LogicX(field.Start)), end = Math.Min(right, LogicX(field.End));
                     Band(plot, violet, x, y + 1, end - x, LaneHeight - 2, .24);
-                    if (end - x > 46)
+                    string text = field.Value.Name + " = " + field.Value.Text + field.Value.Unit;
+                    if (end - x > 17 && Mark(plot, text, x, y + 36, end - x, ink, true, requireFit: true))
                     {
-                        showField = true;
-                        Mark(plot, field.Value.Name + " = " + field.Value.Text + field.Value.Unit, x, y + 1, end - x, ink, true);
+                        labelStart = x;
+                        labelEnd = end;
                     }
                 }
             }
-            DrawSignal(ch, y, tone, showField);
-            DrawByteLabels(pin, y, tone);
+            DrawSignal(ch, y, tone.Color, row++);
+            DrawByteLabels(pin, y, tone, labelStart, labelEnd);
         }
+        if (_waveRows.Count > row) _waveRows.RemoveRange(row, _waveRows.Count - row);
         foreach (var (x, label, color) in new[] { (first, "A", blue), (last, "B", violet) })
         {
             if (x < Axis || x > right) continue;
@@ -389,32 +402,35 @@ public sealed partial class MainWindow
         }
     }
 
-    private void DrawSignal(LogicChannel ch, double top, Brush color, bool showField)
+    private readonly List<Image> _waveRows = [];
+    private uint[] _wavePixels = [];
+
+    private void DrawSignal(LogicChannel ch, double top, Color color, int row)
     {
-        var wave = new Polyline { Stroke = color, StrokeThickness = 1.45, IsHitTestVisible = false };
-        var pts = wave.Points;
-        bool level = ch.High(_left);
-        double Y(bool high) => top + (high ? (showField ? 20 : 9) : 32);
-        pts.Add(new Point(Axis, Y(level)));
-        int stop = ch.After(_right);
-        // Coalesce transitions mapping to the same pixel while preserving narrow pulses.
-        for (int i = ch.After(_left); i < stop;)
-        {
-            double x = LogicX(ch.Edges[i]);
-            int next = i + 1;
-            if (next < stop && LogicX(ch.Edges[next]) < x + 1)
-                next = Math.Min(stop, ch.After(ch.Edges[i] + (long)((_right - _left) / WaveWidth)));
-            pts.Add(new Point(x, Y(level)));
-            pts.Add(new Point(x, Y(!level)));
-            if ((next - i) % 2 == 0) pts.Add(new Point(x, Y(level)));
-            else level = !level;
-            i = next;
-        }
-        pts.Add(new Point(Axis + WaveWidth, Y(level)));
-        LogicPlot.Children.Add(wave);
+        // Paint at the monitor's native resolution. No line joins, miter spikes
+        // or fractional pen widths when multiple edges land on the same pixel.
+        double scale = Root.XamlRoot.RasterizationScale;
+        int stroke = Math.Max(1, (int)Math.Round(1.4 * scale));
+        int x = (int)Math.Round(Axis * scale);
+        int y = (int)Math.Round((top + 9) * scale) - stroke / 2;
+        int width = Math.Max(1, (int)Math.Round((Axis + WaveWidth) * scale) - x);
+        int height = (int)Math.Round(23 * scale) + stroke;
+        if (_waveRows.Count == row) _waveRows.Add(new Image { Stretch = Stretch.Fill, IsHitTestVisible = false });
+        var image = _waveRows[row];
+        if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
+            image.Source = bitmap = new WriteableBitmap(width, height);
+        if (_wavePixels.Length < width * height) _wavePixels = new uint[width * height];
+        var pixels = _wavePixels.AsSpan(0, width * height);
+        uint bgra = 0xFF000000u | (uint)color.R << 16 | (uint)color.G << 8 | color.B;
+        CurrentView.DrawSignal(ch, pixels, width, stroke, bgra);
+        using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(MemoryMarshal.AsBytes(pixels));
+        bitmap.Invalidate();
+        image.Width = width / scale;
+        image.Height = height / scale;
+        Shape(LogicPlot, image, x / scale, y / scale);
     }
 
-    private void DrawByteLabels(int pin, double top, Brush color)
+    private void DrawByteLabels(int pin, double top, Brush color, double labelStart, double labelEnd)
     {
         if (!_byPin.TryGetValue(pin, out var frames)) return;
         int lo = 0, hi = frames.Length;
@@ -432,7 +448,7 @@ public sealed partial class MainWindow
             void Tag(double a, double b, string label, bool error)
             {
                 a = Math.Max(a, previous); b = Math.Min(b, limit);
-                if (b - a < 17) return;
+                if (b - a < 17 || a < labelEnd && b > labelStart) return;
                 var brush = error ? LogicBrush(4) : color;
                 Band(LogicPlot, brush, a, top + 36, b - a - 1, 18, .11);
                 Mark(LogicPlot, label, a, top + 36, b - a, brush, true);

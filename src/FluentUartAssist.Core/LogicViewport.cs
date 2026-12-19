@@ -19,6 +19,44 @@ public readonly record struct LogicViewport(long Left, long Right)
         return Fit(count, Left + Width * anchor + width * (.5 - anchor), width);
     }
 
+    // The top and bottom rows are the only two signal levels. A transition
+    // occupies the full height, including pulses shorter than one screen pixel.
+    public void DrawSignal(LogicChannel channel, Span<uint> pixels, int columns, int stroke, uint color)
+    {
+        if (Width <= 0 || columns <= 0 || pixels.Length % columns != 0 || stroke <= 0 ||
+            pixels.Length / columns < 2 * stroke) throw new ArgumentException("波形绘制区域无效。");
+        pixels.Clear();
+        int height = pixels.Length / columns;
+        int index = channel.After(Left), stop = channel.After(Right - 1);
+        int cursor = 0;
+        while (index < stop)
+        {
+            int x = (int)((channel.Edges[index] - Left) * columns / Width);
+            int from = Math.Max(0, x - stroke / 2);
+            int to = Math.Min(columns, from + stroke);
+            bool high = channel.Initial ^ ((index & 1) != 0);
+            Fill(pixels, columns, cursor, from, high ? 0 : height - stroke, stroke, color);
+            Fill(pixels, columns, Math.Max(cursor, from), to, 0, height, color);
+            cursor = to;
+
+            // Exact inverse of floor((sample - Left) * columns / Width).
+            // Skip a dense column in one search. The index parity determines the
+            // outgoing level even when dozens of transitions share that column.
+            long last = Left + ((x + 1L) * Width - 1) / columns;
+            index++;
+            if (index < stop && channel.Edges[index] <= last) index = channel.After(last);
+        }
+        bool finalHigh = channel.Initial ^ ((index & 1) != 0);
+        Fill(pixels, columns, cursor, columns, finalHigh ? 0 : height - stroke, stroke, color);
+    }
+
+    private static void Fill(Span<uint> pixels, int stride, int from, int to, int y, int rows, uint color)
+    {
+        if (to <= from) return;
+        for (int row = y; row < y + rows; row++)
+            pixels.Slice(row * stride + from, to - from).Fill(color);
+    }
+
     public long Snap(long sample, double tolerance, IEnumerable<LogicChannel> channels)
     {
         long best = sample;
