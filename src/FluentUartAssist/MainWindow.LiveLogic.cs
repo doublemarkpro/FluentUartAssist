@@ -1,0 +1,94 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow
+{
+    private bool _rollingPreview;
+    private readonly Image _liveImage = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
+    private uint[] _livePixels = [];
+
+    private void LiveWheel(object sender, PointerRoutedEventArgs args)
+    {
+        var p = args.GetCurrentPoint(LiveCanvas).Properties;
+        if (_liveSession == null || p.IsHorizontalMouseWheel || p.MouseWheelDelta == 0) return;
+        _liveSession.Scale -= Math.Sign(p.MouseWheelDelta);
+        args.Handled = true;
+    }
+
+    private void ResetLiveView(object sender, DoubleTappedRoutedEventArgs args) => _liveSession?.ResetZoom();
+
+    private void LiveZoom(object sender, RoutedEventArgs args)
+    {
+        if (_liveSession == null) return;
+        string tag = (string)((Button)sender).Tag;
+        if (tag == "reset") _liveSession.ResetZoom();
+        else _liveSession.Scale += tag == "in" ? -1 : 1;
+    }
+
+    private void ShowLiveFrame()
+    {
+        if (Interlocked.Exchange(ref _preview, null) is not { } state || _sampleStop == null || _sampleStop.IsCancellationRequested) return;
+        LiveHeading.Text = state.Waiting ? "等待触发" : _rollingPreview ? "实时滚动" : "采集中";
+        SampleNow.IsEnabled = state.Waiting;
+        var strip = state.Preview;
+        double span = strip.Span / (double)strip.Rate;
+        LiveSpan.Text = span >= 1 ? $"{span:0.###} s" : span >= .001 ? $"{span * 1e3:0.###} ms" : $"{span * 1e6:0.###} µs";
+        string save = _rollingPreview ? "停止时保存最后一段" : $"已保存 {state.Saved} 段";
+        LiveStats.Text = $"已接收 {state.Received:N0} 样点 · {save}    滚轮缩放 · 双击复位";
+        SampleMessage($"{LiveHeading.Text} · {state.Received / (double)strip.Rate:0.000} s · {save}");
+        if (LogicLayout.Visibility != Visibility.Visible || LiveCanvas.XamlRoot == null) return;
+
+        const double left = 46, top = 26;
+        double width = LiveCanvas.ActualWidth - left - 4, height = LiveCanvas.ActualHeight - top;
+        if (width < 20 || height < strip.Pins.Length * 6) return;
+        LiveCanvas.Children.Clear();
+        var ink = LiveStats.Foreground;
+        double unit = span >= 1 ? 1 : span >= .001 ? 1e3 : 1e6;
+        Mark(LiveCanvas, unit == 1 ? "s" : unit == 1e3 ? "ms" : "µs", 0, 1, left - 3, ink);
+        double first = strip.First * unit / strip.Rate;
+        double ideal = span * unit * 110 / width;
+        double power = Math.Pow(10, Math.Floor(Math.Log10(ideal)));
+        double step = power * (ideal <= power ? 1 : ideal <= 2 * power ? 2 : ideal <= 5 * power ? 5 : 10);
+        int digits = Math.Max(0, -(int)Math.Floor(Math.Log10(step)));
+        for (double tick = Math.Ceiling(first / step) * step; tick <= first + span * unit; tick += step)
+        {
+            double x = left + (tick - first) * width / (span * unit);
+            Band(LiveCanvas, ink, x, 21, 1, height + 5, .18);
+            if (x < left + 50 || x > left + width - 50) continue;
+            Mark(LiveCanvas, tick.ToString("F" + digits), x - 52, 1, 104, ink, true);
+        }
+        var colors = new uint[strip.Pins.Length];
+        for (int i = 0; i < strip.Pins.Length; i++)
+        {
+            int pin = strip.Pins[i];
+            var brush = ChannelBrush(pin);
+            var color = brush.Color;
+            colors[i] = 0xff000000u | (uint)color.R << 16 | (uint)color.G << 8 | color.B;
+            double h = height / strip.Pins.Length;
+            if (h >= 14) Mark(LiveCanvas, $"CH{pin}", 0, top + h * (i + .5) - 8, left - 2, brush);
+            Band(LiveCanvas, ink, 0, top + i * h, left + width, 1, .12);
+        }
+        double scale = LiveCanvas.XamlRoot.RasterizationScale;
+        int w = (int)Math.Round(width * scale), hpx = (int)Math.Round(height * scale);
+        if (_liveImage.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != w || bitmap.PixelHeight != hpx)
+            _liveImage.Source = bitmap = new WriteableBitmap(w, hpx);
+        if (_livePixels.Length < w * hpx) _livePixels = new uint[w * hpx];
+        var pixels = _livePixels.AsSpan(0, w * hpx);
+        strip.Draw(pixels, w, Math.Max(1, (int)Math.Round(scale * 1.4)), colors);
+        using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(MemoryMarshal.AsBytes(pixels));
+        bitmap.Invalidate();
+        _liveImage.Width = w / scale;
+        _liveImage.Height = hpx / scale;
+        Shape(LiveCanvas, _liveImage, left, top);
+        if (strip.End < strip.First + strip.Span)
+            Band(LiveCanvas, ink, left + (strip.End - strip.First) * width / strip.Span, top, 1, height, .5);
+    }
+}

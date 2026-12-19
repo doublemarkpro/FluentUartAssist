@@ -104,6 +104,7 @@ public class LogicTests
         Assert.Equal("00 81 FF 0A", LogicText.Render(rows[3], 50));
         Assert.Equal(data, rows.SelectMany(r => r.Bytes).ToArray());
         Assert.Same(rows[0], Assert.Single(report.Filter(0, cap.Count, -1, false, "ch:D1 状态 type:GBK")));
+        Assert.Same(rows[0], Assert.Single(report.Filter(0, cap.Count, -1, false, "ch:CH1 状态 type:GBK")));
         Assert.Same(rows[1], Assert.Single(report.Filter(0, cap.Count, -1, false, "type:UTF-8 温度")));
         var output = new StringWriter();
         report.WriteCsv(output, rows, WireDisplay.Default, default);

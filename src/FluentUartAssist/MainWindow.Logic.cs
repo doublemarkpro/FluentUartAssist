@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     {
         public LogicFrame Frame => frame;
         public string Time => time;
-        public string Source => name.Length == 0 ? frame.Source : $"D{frame.Channel} {name}";
+        public string Source => name.Length == 0 ? frame.Source : $"CH{frame.Channel} {name}";
         public Brush Color => color;
         public string Hint => $"{Source} · {frame.Bus} · {frame.Status} · {frame.Symbols.Length} B · {frame.Meaning}";
         public string Preview
@@ -189,7 +189,7 @@ public sealed partial class MainWindow
             return;
         }
         _listing = true;
-        LogicFilter.ItemsSource = _filterPins.Select(i => i == -1 ? "全部" : $"D{i}").ToArray();
+        LogicFilter.ItemsSource = _filterPins.Select(i => i == -1 ? "全部" : $"CH{i}").ToArray();
         LogicFilter.SelectedIndex = 0;
         LogicErrors.IsChecked = false;
         if (LogicQuery.Text != "") LogicQuery.Text = "";
@@ -302,7 +302,7 @@ public sealed partial class MainWindow
             LogicView.Visibility = Visibility.Collapsed;
             LogicCodec.Visibility = Visibility.Visible;
             LogicCodecText.Text = uart.Mode == LogicEncoding.Auto ? $"自动 · {uart.Label}" : LogicEncodings[(int)uart.Mode];
-            ToolTipService.SetToolTip(LogicCodec, $"切换 D{f.Channel} 的文本编码。自动模式逐帧尝试 UTF-8，再试 GB2312 / GBK。");
+            ToolTipService.SetToolTip(LogicCodec, $"切换 CH{f.Channel} 的文本编码。自动模式逐帧尝试 UTF-8，再试 GB2312 / GBK。");
         }
         var detail = new StringBuilder();
         bool shownInHeader = LogicCodec.Visibility == Visibility.Visible && f.Category == f.Uart?.Label;

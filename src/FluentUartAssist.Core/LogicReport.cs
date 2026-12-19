@@ -115,7 +115,12 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
             bool Matches(string term)
             {
                 const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-                if (term.StartsWith("ch:", comparison)) return term[3..].Equals($"D{f.Channel}", comparison);
+                if (term.StartsWith("ch:", comparison))
+                {
+                    string id = term[3..];
+                    return id.Equals($"CH{f.Channel}", comparison) || id.Equals($"D{f.Channel}", comparison) ||
+                        id == f.Channel.ToString();
+                }
                 if (term.StartsWith("type:", comparison))
                     return term[5..].Equals(f.Category, comparison) || term[5..].Equals(f.Bus, comparison) ||
                         f.Uart != null && term[5..].Equals(f.Uart.Label, comparison);

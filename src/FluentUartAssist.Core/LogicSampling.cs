@@ -23,7 +23,7 @@ public sealed record LogicSampling(long Rate, int Depth, LogicPin[] Pins, int Po
         if (Pins.Length is < 1 or > 16 || !Pins.Select(p => p.Id).SequenceEqual(Pins.Select(p => p.Id).Distinct().Order()) ||
             Pins.Any(p => p.Id is < 0 or > 15 || !Enum.IsDefined(p.Condition)))
             throw new ArgumentException("请选择 1–16 条有效通道。");
-        int max = Rate switch { > 50_000_000 => 3, > 25_000_000 => 6, > 20_000_000 => 12, _ => 16 };
+        int max = SampleProfile.Options.First(p => Rate <= p.Maximum).Channels;
         if (Pins.Length > max) throw new ArgumentException($"当前速率最多开启 {max} 条通道，请减少通道或降低采样率。");
     }
 }
@@ -85,7 +85,7 @@ public sealed record LogicWindow(long Rate, int[] Pins, byte[][] Data, int Count
     }
 }
 
-public sealed class LogicSampler
+public sealed partial class LogicSampler
 {
     private readonly LogicSampling _settings;
     private readonly int[] _pins;
@@ -101,16 +101,18 @@ public sealed class LogicSampler
     public bool Waiting => _settings.Triggered && _target < 0;
     public bool PartialPacket => _pending != 0;
 
-    public LogicSampler(LogicSampling settings)
+    public LogicSampler(LogicSampling settings, bool rolling = false)
     {
         settings.Validate();
         _settings = settings;
         _pins = settings.Pins.Select(p => p.Id).ToArray();
-        _rows = settings.Depth / 64 + 2;
+        _rows = Math.Max(settings.Depth / 64, StripWidth / 2) + 2;
         _ring = _pins.Select(_ => new ulong[_rows]).ToArray();
         _carry = new byte[settings.Width];
         _eligible = Math.Max(1, settings.Pre);
-        if (!settings.Triggered) _target = settings.Depth;
+        if (rolling && (settings.Triggered || settings.Repeat != 0))
+            throw new ArgumentException("滚动预览不能同时设置触发或重复次数。");
+        if (!settings.Triggered && !rolling) _target = settings.Depth;
     }
 
     public void TriggerNow()
@@ -151,12 +153,15 @@ public sealed class LogicSampler
     {
         int row = (int)(Received / 64 % _rows), prev = row == 0 ? _rows - 1 : row - 1;
         bool scan = Waiting && _eligible < Received + 64;
+        uint levels = 0;
         ulong match = _settings.Any ? 0 : ulong.MaxValue;
         for (int i = 0; i < _pins.Length; i++)
         {
             ulong word = BinaryPrimitives.ReadUInt64LittleEndian(input[(i * 8)..]);
             var lane = _ring[i];
             lane[row] = word;
+            if (word != 0) levels |= 1u << i;
+            if (word != ulong.MaxValue) levels |= 1u << (i + 16);
             if (!scan || _settings.Pins[i].Condition == LogicCondition.Ignore) continue;
             ulong prior = word << 1 | lane[prev] >> 63;
             ulong hit = _settings.Pins[i].Condition switch
@@ -177,6 +182,7 @@ public sealed class LogicSampler
                 _target = Received + BitOperations.TrailingZeroCount(match) + _settings.Depth - _settings.Pre;
             }
         }
+        AppendLevels(levels);
         Received += 64;
         if (_target < 0 || Received < _target) return;
         var frame = Slice(_target - _settings.Depth, _settings.Depth, _trigger);

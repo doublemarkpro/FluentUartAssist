@@ -13,10 +13,10 @@ public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int
     public int[] Pins => new[] { A, B, C, Select }.Where(x => x >= 0).ToArray();
     public string Label => Kind switch
     {
-        LogicKind.Spi => $"SPI · 模式 {Mode} · CLK D{A}" + (B >= 0 ? $" / MOSI D{B}" : "") +
-            (C >= 0 ? $" / MISO D{C}" : "") + (Select >= 0 ? $" / CS D{Select}" : ""),
-        LogicKind.I2c => $"I²C · SCL D{A} / SDA D{B}",
-        _ => $"{(Kind == LogicKind.Modbus ? "Modbus RTU" : "UART")} · D{A} · {Baud} · {Bits}{"NEO"[Math.Clamp(Parity, 0, 2)]}{Stops}"
+        LogicKind.Spi => $"SPI · 模式 {Mode} · CLK CH{A}" + (B >= 0 ? $" / MOSI CH{B}" : "") +
+            (C >= 0 ? $" / MISO CH{C}" : "") + (Select >= 0 ? $" / CS CH{Select}" : ""),
+        LogicKind.I2c => $"I²C · SCL CH{A} / SDA CH{B}",
+        _ => $"{(Kind == LogicKind.Modbus ? "Modbus RTU" : "UART")} · CH{A} · {Baud} · {Bits}{"NEO"[Math.Clamp(Parity, 0, 2)]}{Stops}"
     };
 }
 
@@ -39,7 +39,7 @@ public sealed record LogicFrame(string Bus, int Channel, LogicSymbol[] Symbols, 
     public double? ResponseMs { get; internal set; }
     public bool TimedOut { get; internal set; }
     public string Status => TimedOut ? "应答超时" : Error ?? "正常";
-    public string Source => $"D{Channel} {Bus}";
+    public string Source => $"CH{Channel} {Bus}";
     public string Text => Uart?.Text ?? LogicText.SingleLine(Encoding.UTF8.GetString(Bytes).Replace('\0', '·'));
 
     internal LogicFrame DecodeText(LogicEncoding mode, bool mixed)
@@ -186,7 +186,7 @@ public static class LogicDecoder
     {
         if (bus.Baud < 1 || bus.Baud > capture.Rate / 4 || bus.Bits is not (7 or 8) ||
             bus.Parity is < 0 or > 2 || bus.Stops is not (1 or 2))
-            throw new ArgumentException($"D{bus.A} 串口设置无效，采样率应至少为波特率的 4 倍，支持 7/8 数据位、N/E/O 和 1/2 停止位。");
+            throw new ArgumentException($"CH{bus.A} 串口设置无效，采样率应至少为波特率的 4 倍，支持 7/8 数据位、N/E/O 和 1/2 停止位。");
         var channel = capture.Channel(bus.A);
         var data = new List<LogicSymbol>();
         double bit = (double)capture.Rate / bus.Baud;

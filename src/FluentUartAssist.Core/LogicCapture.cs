@@ -9,7 +9,7 @@ namespace FluentUartAssist.Core;
 
 public sealed record LogicChannel(int Id, string Name, bool Initial, long[] Edges)
 {
-    public string Label => Name == "" || Name == Id.ToString() ? $"D{Id}" : $"D{Id} · {Name}";
+    public string Label => Name == "" || Name == Id.ToString() ? $"CH{Id}" : $"CH{Id} · {Name}";
 
     // Index of first transition strictly after sample. Edges hold the first sample at the new level.
     public int After(long sample)
@@ -26,7 +26,7 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
     public long? TriggerSample { get; init; }
     public double Ms(long sample) => 1000.0 * sample / Rate;
     public LogicChannel Channel(int id) => Channels.FirstOrDefault(c => c.Id == id)
-        ?? throw new ArgumentException($"未找到 D{id}。");
+        ?? throw new ArgumentException($"未找到 CH{id}。");
 
     public static LogicCapture Open(string path, CancellationToken token = default)
     {
@@ -74,9 +74,9 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
             long pos = 0;
             for (int b = 0; b < blocks; b++)
             {
-                var block = zip.GetEntry($"L-{index}/{b}") ?? throw new InvalidDataException($"D{index} 缺少数据块 {b}。");
+                var block = zip.GetEntry($"L-{index}/{b}") ?? throw new InvalidDataException($"CH{index} 缺少数据块 {b}。");
                 if (block.Length is <= 0 or > 8_000_000_000 || pos >= count || pos + block.Length * 8 > count + 63)
-                    throw new InvalidDataException($"D{index} 数据块长度异常。");
+                    throw new InvalidDataException($"CH{index} 数据块长度异常。");
                 using var source = block.Open();
                 long left = block.Length;
                 while (left > 0)
@@ -107,7 +107,7 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
                     left -= n;
                 }
             }
-            if (pos < count) throw new InvalidDataException($"D{index} 数据不完整。");
+            if (pos < count) throw new InvalidDataException($"CH{index} 数据不完整。");
             string name = fields.GetValueOrDefault($"probe{index}") ?? "";
             channels.Add(new(index, name[..Math.Min(name.Length, 80)], initial, edges.ToArray()));
         }

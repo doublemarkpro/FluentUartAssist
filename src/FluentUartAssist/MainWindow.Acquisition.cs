@@ -1,9 +1,7 @@
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
-using Windows.Foundation;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -11,53 +9,98 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private readonly List<(CheckBox Use, ComboBox When)> _samplePins = [];
+    private readonly List<(ToggleButton Use, ComboBox When, Grid Trigger)> _samplePins = [];
+    private SampleProfile _sampleProfile = SampleProfile.Options[0];
     private CancellationTokenSource? _sampleStop;
     private LogicSession? _liveSession;
     private Task _samplingDrain = Task.CompletedTask;
     private SamplingView? _preview;
-    private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private static readonly int[] Depths = [16384, 65536, 262144, 1048576, 4194304, 8388608, 16777216];
+    private int[] _sampleDepths = Depths;
+    private int SampleSize => _sampleDepths[SampleDepth.SelectedIndex];
+    private bool _loadingSamples;
 
     private void PrepareSampling()
     {
         if (_samplePins.Count > 0) return;
-        SampleRateBox.ItemsSource = LogicSampling.Rates.Select(r => r < 1_000_000 ? $"{r / 1000} kHz" : $"{r / 1_000_000} MHz").ToArray();
-        SampleRateBox.SelectedIndex = 4;
-        SampleDepth.ItemsSource = Depths.Select(d => d < 1048576 ? $"{d / 1024} KiSa" : $"{d / 1048576} MiSa").ToArray();
-        SampleDepth.SelectedIndex = 3;
+        for (int i = 0; i < SampleProfile.Options.Length; i++)
+        {
+            var profile = SampleProfile.Options[i];
+            var option = new RadioButton
+            {
+                MinWidth = 0, FontSize = 13, Padding = new Thickness(6, 0, 0, 0), IsChecked = i == 0,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Content = $"{profile.Channels} 路 · {profile.Maximum / 1_000_000} MHz"
+            };
+            Grid.SetRow(option, i / 2);
+            Grid.SetColumn(option, i % 2);
+            SampleProfiles.Children.Add(option);
+            option.Checked += (_, _) => UseSampleProfile(profile);
+        }
         SampleFolder.Text = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_settingsPath)!, "Captures");
         ToolTipService.SetToolTip(SampleFolder, SampleFolder.Text);
         for (int i = 0; i < 16; i++)
         {
-            if (i % 2 == 0) SamplePins.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var row = new Grid { ColumnSpacing = 2 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var use = new ToggleButton
+            {
+                MinWidth = 0, Height = 28, Padding = new Thickness(0), Content = $"CH{i}", FontSize = 11, IsChecked = i < 8,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center
+            };
+            Grid.SetRow(use, i / 8);
+            Grid.SetColumn(use, i % 8);
+            SamplePins.Children.Add(use);
+            if (i % 2 == 0) SampleTriggers.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var row = new Grid { ColumnSpacing = 4 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
             row.ColumnDefinitions.Add(new ColumnDefinition());
-            var use = new CheckBox { MinWidth = 46, Padding = new Thickness(0), Content = $"D{i}", FontSize = 12, IsChecked = i < 8 };
             var when = new ComboBox
             {
-                ItemsSource = new[] { "不限", "上升", "下降", "高", "低" },
-                SelectedIndex = 0,
-                FontSize = 12,
-                Padding = new Thickness(4, 4, 2, 4),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                MinWidth = 0
+                ItemsSource = new[] { "不限", "上升沿", "下降沿", "高电平", "低电平" },
+                SelectedIndex = 0, FontSize = 12, Padding = new Thickness(5, 4, 2, 4),
+                HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0
             };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(when, $"D{i} 触发条件");
-            ToolTipService.SetToolTip(when, $"D{i} · 不限 / 上升沿 / 下降沿 / 高电平 / 低电平");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(when, $"CH{i} 触发条件");
             Grid.SetColumn(when, 1);
-            row.Children.Add(use); row.Children.Add(when);
-            Grid.SetRow(row, i / 2); Grid.SetColumn(row, i % 2);
-            SamplePins.Children.Add(row);
+            row.Children.Add(new TextBlock { Text = $"CH{i}", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(when);
+            SampleTriggers.Children.Add(row);
+            _samplePins.Add((use, when, row));
             use.Click += (_, _) => UpdateSampleMode();
-            _samplePins.Add((use, when));
         }
         _liveTimer.Tick += (_, _) => ShowLiveFrame();
         SampleRateBox.SelectionChanged += SampleModeChanged;
         SampleDepth.SelectionChanged += SampleModeChanged;
-        UpdateSampleMode();
+        SetDepthOptions(1048576);
+        UseSampleProfile(_sampleProfile, true);
         ScanLogicUsb(this, new());
+    }
+
+    private void SetDepthOptions(int depth)
+    {
+        _loadingSamples = true;
+        _sampleDepths = SampleMode.SelectedIndex == 2 ? Depths.Where(d => d >= 1048576).ToArray() : Depths;
+        SampleDepth.ItemsSource = _sampleDepths.Select(d => d < 1048576 ? $"{d / 1024} KiSa" : $"{d / 1048576} MiSa").ToArray();
+        SampleDepth.SelectedIndex = Math.Max(0, Array.IndexOf(_sampleDepths, depth));
+        _loadingSamples = false;
+    }
+
+    private IEnumerable<LogicPin> EnabledPins() => _samplePins
+        .Select((p, i) => p.Use.IsChecked == true ? new LogicPin(i, (LogicCondition)p.When.SelectedIndex) : null)
+        .OfType<LogicPin>();
+
+    private void UseSampleProfile(SampleProfile profile, bool initial = false)
+    {
+        var enabled = EnabledPins().ToArray();
+        var keep = profile.Select(enabled, false);
+        _sampleProfile = profile;
+        _loadingSamples = true;
+        SampleRateBox.ItemsSource = profile.Rates.Select(r => r < 1_000_000 ? $"{r / 1000} kHz" : $"{r / 1_000_000} MHz").ToArray();
+        SampleRateBox.SelectedIndex = initial ? Array.IndexOf(profile.Rates, 1_000_000L) : profile.Rates.Length - 1;
+        _loadingSamples = false;
+        ApplyPins(keep);
+        if (enabled.Length > keep.Length)
+            SampleMessage("已停用 " + string.Join("、", enabled.Where(p => !keep.Contains(p.Id)).Select(p => $"CH{p.Id}")) + "，请核对通道。");
     }
 
     private async void ScanLogicUsb(object sender, RoutedEventArgs args)
@@ -75,9 +118,12 @@ public sealed partial class MainWindow
         catch (Exception ex) { SampleMessage(ex.Message); }
     }
 
-    private void SelectSamplePins(object sender, RoutedEventArgs args)
+    private void SelectSamplePins(object sender, RoutedEventArgs args) =>
+        ApplyPins((string)((Button)sender).Tag == "all" ? _sampleProfile.Select(EnabledPins(), true) : []);
+
+    private void ApplyPins(int[] pins)
     {
-        foreach (var item in _samplePins) item.Use.IsChecked = (string)((Button)sender).Tag == "all";
+        for (int i = 0; i < _samplePins.Count; i++) _samplePins[i].Use.IsChecked = pins.Contains(i);
         UpdateSampleMode();
     }
 
@@ -86,20 +132,40 @@ public sealed partial class MainWindow
         SampleState.Text = text;
         ToolTipService.SetToolTip(SampleState, text);
     }
-    private void SampleModeChanged(object sender, SelectionChangedEventArgs args) => UpdateSampleMode();
+
+    private void SampleModeChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_loadingSamples || _samplePins.Count == 0) return;
+        if (ReferenceEquals(sender, SampleMode) && SampleDepth.SelectedIndex >= 0) SetDepthOptions(SampleSize);
+        UpdateSampleMode();
+    }
 
     private void UpdateSampleMode()
     {
-        if (_samplePins.Count == 0 || SampleRateBox.SelectedIndex < 0 || SampleDepth.SelectedIndex < 0) return;
+        if (_loadingSamples || _samplePins.Count == 0 || SampleRateBox.SelectedIndex < 0 || SampleDepth.SelectedIndex < 0) return;
         bool raw = SampleMode.SelectedIndex == 2;
-        SampleRepeats.Visibility = ShowFlash(SampleMode.SelectedIndex == 1);
-        SampleTriggerPanel.Visibility = ShowFlash(!raw);
-        foreach (var item in _samplePins) item.When.IsEnabled = !raw && item.Use.IsChecked == true;
         int count = _samplePins.Count(p => p.Use.IsChecked == true);
+        SampleRepeats.Visibility = ShowFlash(SampleMode.SelectedIndex == 1);
+        SampleTriggerPanel.Visibility = ShowFlash(!raw && count != 0);
+        int pos = 0;
+        foreach (var item in _samplePins)
+        {
+            bool on = item.Use.IsChecked == true;
+            item.Use.IsEnabled = on || count < _sampleProfile.Channels;
+            item.Trigger.Visibility = ShowFlash(on);
+            if (!on) continue;
+            Grid.SetRow(item.Trigger, pos / 2);
+            Grid.SetColumn(item.Trigger, pos++ % 2);
+        }
+        SampleCount.Text = $"通道  {count} / {_sampleProfile.Channels}";
+        if (SampleState.Text.StartsWith("已停用 ")) SampleMessage("");
         long rate = LogicSampling.Rates[SampleRateBox.SelectedIndex];
-        double ms = 1000.0 * Depths[SampleDepth.SelectedIndex] / rate;
-        SampleHint.Text = $"{count} 通道 · {ms:0.###} ms/段 · {rate * count / 8e6:0.###} MB/s\n" +
-            (raw ? "连续保存原始数据，忽略触发，按停止结束。" : "主机触发 · 每段保存到本机 DSL 文件。");
+        double ms = 1000.0 * SampleSize / rate;
+        SampleHint.Text = count == 0 ? "请选择至少一个通道。" :
+            $"{ms:0.###} ms/段 · {rate * count / 8e6:0.###} MB/s" +
+            (count == _sampleProfile.Channels ? " · 已满，取消勾选可换路" : "");
+        if (_sampleStop == null) SampleStart.IsEnabled = SampleNow.IsEnabled = count > 0;
+        SampleHelp.Text = raw ? "连续保存每段，按停止结束。" : "立即滚动至停止，仅保存最后一段。";
     }
 
     private async void PickSampleFolder(object sender, RoutedEventArgs args)
@@ -145,26 +211,24 @@ public sealed partial class MainWindow
         {
             if (SampleDevice.SelectedItem is not DsLogic { Image: not null } probe)
                 throw new InvalidOperationException("请选择受支持的 DSLogic Plus、Basic 或 U2Basic。");
-            int repeat = SampleMode.SelectedIndex switch { 2 => 0, 1 => checked((int)SampleRepeats.Value), _ => 1 };
-            var pins = _samplePins.Select((p, i) => p.Use.IsChecked == true ?
-                new LogicPin(i, now || repeat == 0 ? LogicCondition.Ignore : (LogicCondition)p.When.SelectedIndex) : null)
-                .OfType<LogicPin>().ToArray();
-            var settings = new LogicSampling(LogicSampling.Rates[SampleRateBox.SelectedIndex], Depths[SampleDepth.SelectedIndex],
+            bool rolling = now && SampleMode.SelectedIndex != 2;
+            int repeat = now ? 0 : SampleMode.SelectedIndex switch { 2 => 0, 1 => checked((int)SampleRepeats.Value), _ => 1 };
+            var pins = EnabledPins().Select(p => repeat == 0 ? new LogicPin(p.Id) : p).ToArray();
+            var settings = new LogicSampling(LogicSampling.Rates[SampleRateBox.SelectedIndex], SampleSize,
                 pins, checked((int)SamplePosition.Value), repeat, SampleCombine.SelectedIndex == 1, SampleVth.Value);
             settings.Validate();
-            if (repeat == 0 && settings.Depth < 1048576) throw new ArgumentException("连续记录请将每段深度设为 1 MiSa 或更大。");
-            _samplingDrain = RunAcquisition(probe, settings);
+            _samplingDrain = RunAcquisition(probe, settings, rolling);
         }
         catch (Exception ex) { SampleMessage(ex.Message); }
     }
 
-    private async Task RunAcquisition(DsLogic probe, LogicSampling settings)
+    private async Task RunAcquisition(DsLogic probe, LogicSampling settings, bool rolling)
     {
         using var stop = _sampleStop = new();
-        var session = _liveSession = new LogicSession(settings, SampleFolder.Text);
+        var session = _liveSession = new LogicSession(settings, SampleFolder.Text, rolling);
+        CloseLogicOverlay();
         var previous = _logic?.Plan;
-        SampleScroll.IsEnabled = false;
-        SampleInputs.Opacity = .65;
+        SampleInputs.IsEnabled = false;
         SampleStart.IsEnabled = LogicProject.IsEnabled = LogicLink.IsEnabled = LogicOpen.IsEnabled = false;
         SampleNow.IsEnabled = settings.Triggered;
         SampleStop.IsEnabled = true;
@@ -173,7 +237,10 @@ public sealed partial class MainWindow
         LivePanel.Visibility = Visibility.Visible;
         LiveHeading.Text = "正在连接 " + probe.Model;
         LiveCanvas.Children.Clear();
+        LiveSpan.Text = "";
         LiveStats.Text = "";
+        SampleHelp.Visibility = Visibility.Collapsed;
+        _rollingPreview = rolling;
         SampleMessage("准备采集…");
         _preview = null;
         _liveTimer.Start();
@@ -223,54 +290,16 @@ public sealed partial class MainWindow
                 LivePanel.Visibility = Visibility.Collapsed;
                 LogicBody.Visibility = ShowFlash(_capture != null);
                 LogicEmpty.Visibility = ShowFlash(_capture == null);
-                SampleScroll.IsEnabled = true;
-                SampleInputs.Opacity = 1;
+                LiveCanvas.Children.Clear();
+                _liveImage.Source = null;
+                _livePixels = [];
+                SampleInputs.IsEnabled = true;
                 SampleStop.IsEnabled = false;
+                SampleHelp.Visibility = Visibility.Visible;
                 SampleStart.IsEnabled = SampleNow.IsEnabled = LogicProject.IsEnabled = LogicLink.IsEnabled = LogicOpen.IsEnabled = true;
                 SetLogicToolsEnabled(true);
                 SampleMessage(status);
             }
-        }
-    }
-
-    private void ShowLiveFrame()
-    {
-        if (Interlocked.Exchange(ref _preview, null) is not { } state || _sampleStop == null || _sampleStop.IsCancellationRequested) return;
-        LiveHeading.Text = state.Waiting ? "等待触发" : "采集中";
-        SampleNow.IsEnabled = state.Waiting;
-        string duration = state.Preview is { } latest ? $" · 最近 {latest.Ms(latest.Count):0.###} ms" : "";
-        LiveStats.Text = $"已接收 {state.Received:N0} 样点 · {state.Acquired} 段 · 已保存 {state.Saved} 段" + duration;
-        if (!_sampleStop.IsCancellationRequested) SampleMessage(LiveHeading.Text + " · " + LiveStats.Text);
-        if (state.Preview is not { } cap || LogicLayout.Visibility != Visibility.Visible) return;
-        double width = LiveCanvas.ActualWidth - 56, h = LiveCanvas.ActualHeight / cap.Channels.Length;
-        if (width < 20 || h < 8) return;
-        LiveCanvas.Children.Clear();
-        int columns = (int)Math.Min(width, cap.Count);
-        for (int i = 0; i < cap.Channels.Length; i++)
-        {
-            var channel = cap.Channels[i];
-            var ink = LogicBrush(channel.Id);
-            double hi = h * (i + .22), lo = h * (i + .78);
-            var label = new TextBlock { Text = $"D{channel.Id}", Foreground = ink, FontSize = Math.Min(12, h * .65) };
-            Canvas.SetTop(label, h * (i + .5) - Math.Min(8, h * .36));
-            LiveCanvas.Children.Add(label);
-            var line = new Microsoft.UI.Xaml.Shapes.Polyline { Stroke = ink, StrokeThickness = 1.25 };
-            var points = new PointCollection();
-            bool high = channel.Initial;
-            int e = 0;
-            points.Add(new(46, high ? hi : lo));
-            while (e < channel.Edges.Length)
-            {
-                long col = channel.Edges[e] * columns / cap.Count;
-                double x = 46 + col * width / columns;
-                points.Add(new(x, high ? hi : lo));
-                points.Add(new(x, high ? lo : hi));
-                do { high = !high; e++; } while (e < channel.Edges.Length && channel.Edges[e] * columns / cap.Count == col);
-                points.Add(new(x, high ? hi : lo));
-            }
-            points.Add(new(46 + width, high ? hi : lo));
-            line.Points = points;
-            LiveCanvas.Children.Add(line);
         }
     }
 }

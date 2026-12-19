@@ -475,7 +475,7 @@ public sealed partial class MainWindow
             Shape(plot, lane, 0, y);
             Band(lane, ink, 0, 0, right, 1, .16);
             double nameY = Math.Max(0, Math.Floor((height - 40) / 2));
-            Mark(lane, "D" + pin, 10, nameY, Axis - 36, _channelInk[pin]);
+            Mark(lane, "CH" + pin, 10, nameY, Axis - 36, _channelInk[pin]);
             Mark(lane, ChannelName(ch), 10, nameY + 17, Axis - 12, ink);
             if (_visiblePins.Count > 1) AddChannelGrip(lane, ChannelLabel(ch));
             AddHeightGrip(lane, ink);

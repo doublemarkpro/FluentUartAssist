@@ -183,7 +183,7 @@ public sealed partial class MainWindow
                 Update();
             }
             string DecoderTitle(int index, LogicKind kind, int pin) =>
-                $"{index + 1} · {busTypes[(int)kind]} · {(pin < 0 ? "未选择" : $"D{pin}")}";
+                $"{index + 1} · {busTypes[(int)kind]} · {(pin < 0 ? "未选择" : $"CH{pin}")}";
             void RefreshTitle()
             {
                 if (filling || mode.SelectedIndex < 0) return;

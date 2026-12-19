@@ -139,4 +139,102 @@ public sealed class LogicSamplingTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Theory]
+    [InlineData(0, 16, 20_000_000)]
+    [InlineData(1, 12, 25_000_000)]
+    [InlineData(2, 6, 50_000_000)]
+    [InlineData(3, 3, 100_000_000)]
+    public void ProfileFiltersRatesAndKeepsPhysicalPins(int index, int maximum, long rate)
+    {
+        var profile = SampleProfile.Options[index];
+        Assert.Equal(maximum, profile.Channels);
+        Assert.Equal(rate, profile.Rates[^1]);
+        var keep = profile.Select([new(15), new(7)], true);
+        Assert.Equal(maximum, keep.Length);
+        Assert.Contains(15, keep);
+        Assert.Contains(7, keep);
+        var config = Settings with { Rate = rate, Pins = keep.Select(p => new LogicPin(p)).ToArray() };
+        config.Validate();
+        if (index > 0)
+            Assert.Throws<ArgumentException>(() => (config with { Pins = Enumerable.Range(0, maximum + 1).Select(p => new LogicPin(p)).ToArray() }).Validate());
+    }
+
+    [Fact]
+    public void ReducedChannelBudgetPreservesTriggersFirst()
+    {
+        var selected = SampleProfile.Options[3].Select([new(1), new(2), new(5), new(15, LogicCondition.High)], false);
+        Assert.Equal(new[] { 1, 2, 15 }, selected);
+        Assert.Empty(SampleProfile.Options[1].Select([], false));
+    }
+
+    [Fact]
+    public void ZoomedStripMatchesRawSamplesAndPreservesOneSamplePulses()
+    {
+        const int samples = 384 * 1024 + 192;
+        static bool A(int i) => i % 8219 == 2;
+        static bool B(int i) => i % 212 < 90;
+        var sampler = new LogicSampler(Settings with { Repeat = 0, Pins = [new(3), new(15)] }, true);
+        sampler.Feed(Pack(samples, A, B), _ => throw new Exception("Rolling preview cannot publish segments"));
+        for (int scale = 6; scale <= LiveStrip.ClampScale(Settings.Rate, 100); scale++)
+        {
+            var strip = sampler.Live(scale);
+            Assert.Equal(1L << scale, strip.Span);
+            Assert.Equal(samples, strip.End);
+            Assert.InRange(strip.First, 0, samples - 1);
+            Assert.True(strip.First + strip.Span >= samples);
+            for (int c = 0; c < strip.Columns.Length; c++)
+            {
+                uint expected = 0;
+                int start = (int)(strip.First + c * strip.Stride);
+                for (int i = start; i < Math.Min(samples, start + strip.Stride); i++)
+                    expected |= (A(i) ? 1u : 65536u) | (B(i) ? 2u : 131072u);
+                Assert.Equal(expected, strip.Columns[c]);
+            }
+        }
+    }
+
+    [Fact]
+    public void LivePixelsShowShortPulseAndLeaveFutureAreaEmpty()
+    {
+        var sampler = new LogicSampler(Settings with { Repeat = 0, Pins = [new(0), new(1)] }, true);
+        sampler.Feed(Pack(1024, i => i == 710, _ => true), _ => { });
+        uint[] pixels = new uint[80 * 40];
+        sampler.Live(11).Draw(pixels, 80, 1, [1, 2]);
+        Assert.Equal(1u, pixels[10 * 80 + 27]);
+        Assert.Equal(0u, pixels[10 * 80 + 26]);
+        Assert.Equal(2u, pixels[24 * 80 + 39]);
+        Assert.Equal(0u, pixels[24 * 80 + 40]);
+    }
+
+    [Fact]
+    public async Task RollingStopSavesJustLatestDepthDespiteZoomChanges()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cfg = Settings with { Pins = [new(2), new(15)], Repeat = 0 };
+            var session = new LogicSession(cfg, dir.FullName, true);
+            using var cancel = new CancellationTokenSource();
+            await session.RunAsync((sampler, send, tick, token) =>
+            {
+                sampler.Feed(Pack(8192, _ => true, _ => false), send);
+                session.Scale = int.MaxValue;
+                tick(sampler);
+                sampler.Feed(Pack(512, _ => false, _ => true), send);
+                session.Scale = -10;
+                Assert.Equal(6, session.Scale);
+                Assert.Equal(0, session.Saved);
+                cancel.Cancel();
+                token.ThrowIfCancellationRequested();
+            }, _ => { }, cancel.Token);
+            Assert.Equal(1, session.Saved);
+            var capture = LogicCapture.Open(session.LastFile!);
+            Assert.Equal(1024, capture.Count);
+            Assert.Equal("CH15", capture.Channel(15).Label);
+            Assert.Equal(512, Assert.Single(capture.Channel(15).Edges));
+            Assert.True(capture.Channel(15).High(512));
+        }
+        finally { dir.Delete(true); }
+    }
 }

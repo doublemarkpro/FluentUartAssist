@@ -40,7 +40,7 @@ public sealed partial class MainWindow
     }
 
     private string ChannelLabel(LogicChannel channel) => StyleOf(channel.Id).Name is { Length: > 0 } name
-        ? $"D{channel.Id} · {name}" : channel.Label;
+        ? $"CH{channel.Id} · {name}" : channel.Label;
 
     private string ChannelName(LogicChannel channel)
     {
@@ -83,7 +83,7 @@ public sealed partial class MainWindow
         var line = FormLine(name, height);
         line.ColumnDefinitions[1].Width = new GridLength(107);
         var box = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 16, 0), Children = { line, auto, picker } };
-        var dialog = Dialog($"通道 D{pin}", new ScrollViewer { Content = box, MaxHeight = Math.Max(180, Root.ActualHeight - 205) }, "应用");
+        var dialog = Dialog($"通道 CH{pin}", new ScrollViewer { Content = box, MaxHeight = Math.Max(180, Root.ActualHeight - 205) }, "应用");
         dialog.SecondaryButtonText = "恢复默认";
         dialog.Opened += (_, _) => { name.Focus(FocusState.Programmatic); name.SelectAll(); };
         var result = await dialog.ShowAsync();

@@ -1,0 +1,124 @@
+using System.Numerics;
+
+namespace FluentUartAssist.Core;
+
+public sealed record SampleProfile(int Channels, long Maximum)
+{
+    public static readonly SampleProfile[] Options =
+    [
+        new(16, 20_000_000), new(12, 25_000_000), new(6, 50_000_000), new(3, 100_000_000)
+    ];
+
+    public long[] Rates => LogicSampling.Rates.Where(hz => hz <= Maximum).ToArray();
+
+    // Channel IDs are physical inputs, not positions in the selected profile.
+    public int[] Select(IEnumerable<LogicPin> selected, bool fill)
+    {
+        var pins = selected.OrderByDescending(p => p.Condition != LogicCondition.Ignore).Select(p => p.Id);
+        if (fill) pins = pins.Concat(Enumerable.Range(0, 16));
+        return pins.Distinct().Take(Channels).Order().ToArray();
+    }
+}
+
+// One bit per enabled lane in each half. A column with both levels set contains
+// at least one transition, even when a single-sample pulse is far below pixel width.
+public sealed record LiveStrip(long Rate, int[] Pins, long First, long End, long Stride, uint[] Columns)
+{
+    public long Span => Stride * Columns.Length;
+    public static int DefaultScale(long rate) => BitOperations.Log2((ulong)rate);
+    public static int ClampScale(long rate, int scale) => Math.Clamp(scale, 6, DefaultScale(rate) + 7);
+
+    public void Draw(Span<uint> pixels, int width, int stroke, uint[] colors)
+    {
+        pixels.Clear();
+        int height = pixels.Length / width;
+        int used = (int)((End - First + Stride - 1) / Stride);
+        uint previous = 0;
+        for (int x = 0; x < width; x++)
+        {
+            int start = x * Columns.Length / width;
+            if (start >= used) break;
+            int end = Math.Min(used, Math.Max(start + 1, (x + 1) * Columns.Length / width));
+            uint bits = Columns[start];
+            for (int i = start + 1; i < end; i++) bits |= Columns[i];
+            for (int lane = 0; lane < Pins.Length; lane++)
+            {
+                int top = height * lane / Pins.Length;
+                int bottom = height * (lane + 1) / Pins.Length;
+                int pad = (bottom - top) / 5;
+                int hi = top + pad, lo = bottom - pad;
+                uint high = 1u << lane, low = high << 16;
+                bool transition = ((bits & high) != 0 && (previous & low) != 0) ||
+                                  ((bits & low) != 0 && (previous & high) != 0);
+                int from = transition || (bits & high) != 0 ? hi : Math.Max(hi, lo - stroke);
+                int until = transition || (bits & low) != 0 ? lo : Math.Min(lo, hi + stroke);
+                for (int y = from; y < until; y++) pixels[y * width + x] = colors[lane];
+            }
+            previous = bits;
+        }
+    }
+}
+
+public sealed partial class LogicSampler
+{
+    private const int StripWidth = 2048;
+    private const int HistorySize = StripWidth * 2;
+    // Each level stores complete, aligned groups of 64, 128, 256, ... samples.
+    // The producer alone touches this history. UI snapshots have a fixed upper bound.
+    private readonly uint[][] _levels = Enumerable.Range(0, 20).Select(_ => new uint[HistorySize]).ToArray();
+
+    private void AppendLevels(uint levels)
+    {
+        long group = Received >> 6;
+        foreach (var layer in _levels)
+        {
+            int index = (int)(group & (HistorySize - 1));
+            layer[index] = levels;
+            if ((group & 1) == 0) break;
+            levels |= layer[index - 1];
+            group >>= 1;
+        }
+    }
+
+    public LiveStrip Live(int scale)
+    {
+        long span = 1L << LiveStrip.ClampScale(_settings.Rate, scale);
+        int width = (int)Math.Min(StripWidth, span);
+        long step = span / width;
+        long first = Math.Max(0, (Received + step - 1) / step - width) * step;
+        var columns = new uint[width];
+        if (step < 64)
+        {
+            ulong mask = (1UL << (int)step) - 1;
+            for (int i = 0; i < width && first + i * step < Received; i++)
+            {
+                long sample = first + i * step;
+                int row = (int)((sample >> 6) % _rows);
+                for (int lane = 0; lane < _pins.Length; lane++)
+                {
+                    ulong bits = (_ring[lane][row] >> (int)(sample & 63)) & mask;
+                    if (bits != 0) columns[i] |= 1u << lane;
+                    if (bits != mask) columns[i] |= 1u << (lane + 16);
+                }
+            }
+        }
+        else
+        {
+            int level = BitOperations.Log2((ulong)step) - 6;
+            long group = first / step;
+            int complete = (int)((Received - first) / step);
+            for (int i = 0; i < complete; i++)
+                columns[i] = _levels[level][(group + i) & (HistorySize - 1)];
+            // Assemble the in-progress rightmost column from smaller, completed groups.
+            long tail = first + complete * step;
+            for (int l = level - 1; tail < Received && l >= 0; l--)
+            {
+                long size = 64L << l;
+                if (Received - tail < size) continue;
+                columns[complete] |= _levels[l][tail / size & (HistorySize - 1)];
+                tail += size;
+            }
+        }
+        return new(_settings.Rate, _pins, first, Received, step, columns);
+    }
+}

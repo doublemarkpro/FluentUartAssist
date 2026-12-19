@@ -3,22 +3,29 @@ using System.Threading.Channels;
 
 namespace FluentUartAssist.Core;
 
-public sealed record SamplingView(long Received, int Acquired, int Saved, bool Waiting, LogicCapture? Preview);
+public sealed record SamplingView(long Received, int Acquired, int Saved, bool Waiting, LiveStrip Preview);
 
-public sealed class LogicSession(LogicSampling settings, string directory)
+public sealed class LogicSession(LogicSampling settings, string directory, bool rolling = false)
 {
     public string? LastFile { get; private set; }
     public int? LastTrigger { get; private set; }
     public int Saved => Volatile.Read(ref _saved);
     private int _saved;
     private int _immediate;
+    private int _scale = LiveStrip.DefaultScale(settings.Rate);
+    public int Scale
+    {
+        get => Volatile.Read(ref _scale);
+        set => Volatile.Write(ref _scale, LiveStrip.ClampScale(settings.Rate, value));
+    }
+    public void ResetZoom() => Scale = LiveStrip.DefaultScale(settings.Rate);
 
     public void TriggerNow() => Interlocked.Exchange(ref _immediate, 1);
 
     public async Task RunAsync(Action<LogicSampler, Action<LogicWindow>, Action<LogicSampler>, CancellationToken> source,
         Action<SamplingView> preview, CancellationToken stop)
     {
-        var sampler = new LogicSampler(settings);
+        var sampler = new LogicSampler(settings, rolling);
         if (settings.Repeat == 0 && settings.Triggered) throw new ArgumentException("连续记录不能设置条件触发。");
         Directory.CreateDirectory(directory);
         string prefix = Path.Combine(directory, $"Logic-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..6]}");
@@ -56,9 +63,9 @@ public sealed class LogicSession(LogicSampling settings, string directory)
                 void Tick(LogicSampler current)
                 {
                     if (Interlocked.Exchange(ref _immediate, 0) != 0) current.TriggerNow();
-                    if (timer.ElapsedMilliseconds < 150 && !current.Done) return;
+                    if (timer.ElapsedMilliseconds < 65 && !current.Done) return;
                     timer.Restart();
-                    preview(new(current.Received, current.Completed, Saved, current.Waiting, current.Tail(8192)?.Wave()));
+                    preview(new(current.Received, current.Completed, Saved, current.Waiting, current.Live(Scale)));
                 }
                 try
                 {
@@ -70,7 +77,7 @@ public sealed class LogicSession(LogicSampling settings, string directory)
                 {
                     status = "手动停止";
                     if (stop.IsCancellationRequested && settings.Repeat == 0 &&
-                        sampler.Tail(settings.Depth, true) is { } last)
+                        sampler.Tail(settings.Depth, !rolling) is { } last)
                         Offer(last);
                 }
             });
