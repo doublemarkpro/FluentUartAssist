@@ -6,7 +6,7 @@ public static class StmFlash
 {
     public const int Start = 0x08000000, End = 0x09000000;
     public static readonly string[] LayoutNames = [
-        "请选择 Flash 布局", "等大页 · 1 KiB", "等大页 · 2 KiB", "等大页 · 4 KiB",
+        "自动识别（ST-LINK / J-Flash）", "等大页 · 1 KiB", "等大页 · 2 KiB", "等大页 · 4 KiB",
         "等大页 · 8 KiB", "等大扇区 · 16 KiB", "等大扇区 · 32 KiB", "等大扇区 · 64 KiB",
         "等大扇区 · 128 KiB", "单 Bank · 4×16 + 64 + 7×128 KiB",
         "单 Bank · 4×32 + 128 + 7×256 KiB", "等大页 · 128 B", "等大页 · 256 B"

@@ -10,6 +10,14 @@ public sealed partial class FlashPlan
     {
         bool st = o.Backend == FlashBackend.CubeStLink;
         Target = st ? "STM32 · ST-LINK · SWD" : "STM32 · J-Link · SWD";
+        if (o.Detected is { } active)
+        {
+            if (!st || !active.Probe.Equals(o.Probe,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("探针序列号与识别结果不符。");
+            active.Sectors(Blocks);
+            Target = active.Label;
+            Details.Add(Target);
+        }
         var connect = new List<string> { "-c", st ? "port=SWD" : "port=JLINK" };
         if (st && o.Probe.Length > 0)
         {
@@ -21,8 +29,9 @@ public sealed partial class FlashPlan
         {
             if (step == MspStep.Erase)
             {
-                var sectors = StmFlash.Sectors(o.Layout, Blocks);
-                string where = $"{StmFlash.LayoutNames[(int)o.Layout]} · 扇区 {StmFlash.Describe(sectors)}";
+                var device = o.Detected ?? StmErase.Project("",o.Layout);
+                var sectors = StmErase.Select(o, device, Blocks).Select(p=>p.Index).ToArray();
+                string where = $"{(o.Detected == null ? StmFlash.LayoutNames[(int)o.Layout] : Target)} · 扇区 {StmFlash.Describe(sectors)}";
                 Warning = $"{where}\n请核对扇区号与布局。整扇区擦除，共用扇区的其他数据会丢失。";
                 Details.Add(where);
                 // Stay below Windows' command line limit, including unusually small flash pages.
@@ -67,9 +76,26 @@ public sealed partial class FlashPlan
             project.Add("-usb" + o.Probe);
         }
         project.Add("-openprj" + o.Config);
-        string[] data = files.Select((slot, index) => (index == 0 ? "-open" : "-merge") + slot.JPath).ToArray();
+        string part = chip.Groups[1].Value;
+        string[] probe = o.Probe.Length == 0 ? [] : ["-SelectEmuBySN",o.Probe];
+        string[] commander = ["-Device", part, "-If", "SWD", "-Speed", "1000", "-NoGui", "1",
+            "-ExitOnError","1", "-AutoConnect","1", .. probe, "-CommandFile"];
         if (steps.HasFlag(MspStep.Erase))
-            Warning = "将擦除 .jflash 工程选中的扇区。即使仅勾选一个文件，另一区和其他数据也可能被擦除。请先在 J-Flash 核对扇区及初始化脚本。";
+        {
+            var map = StmErase.Project(part,o.Layout);
+            var pages = StmErase.Select(o,map,Blocks);
+            var script = new StringBuilder();
+            for (int i = 0; i < pages.Length; i++)
+            {
+                int first = pages[i].Start;
+                while (i+1 < pages.Length && pages[i+1].Start == pages[i].End) i++;
+                script.AppendLine($"Erase 0x{first:X8} 0x{pages[i].End-1:X8}");
+            }
+            string label = "扇区 " + StmFlash.Describe(pages.Select(p=>p.Index).ToArray());
+            Details.Add(label + "\n" + script);
+            Warning = $"J-Link Commander · SWD · {label}\n{script}请核对芯片与扇区，扇区内其他数据会丢失。";
+            Commands.Add(new(MspStep.Erase,label,commander,null,script.ToString()));
+        }
         if (steps == MspStep.None) Commands.Add(new(MspStep.None, "连接", [.. project, "-connect", "-exit"]));
         foreach (var step in MspWorkflow.Order.Where(s => steps.HasFlag(s)))
         {
@@ -79,11 +105,15 @@ public sealed partial class FlashPlan
                     Commands.Add(new(step, slot.Name, [.. project, "-open" + slot.JPath,
                         step == MspStep.Write ? "-program" : "-verify", "-exit"]));
             }
-            else
+            else if (step == MspStep.Blank)
             {
-                string verb = step switch { MspStep.Erase => "-erasesectors", MspStep.Blank => "-checkblank", _ => "-startapp" };
-                Commands.Add(new(step, step == MspStep.Reset ? "启动应用" : "工程所选扇区", [.. project, .. data, verb, "-exit"]));
+                foreach (var file in files)
+                    foreach (var block in file.File.Blocks)
+                        Commands.Add(new(step, file.Name, commander, new(block.Address,block.Data.Length,null),
+                            $"SaveBin \"{{output}}\" 0x{block.Address:X8} 0x{block.Data.Length:X}"));
             }
+            else if (step == MspStep.Reset)
+                Commands.Add(new(step, "启动应用", [..project,"-startapp","-exit"]));
         }
     }
 

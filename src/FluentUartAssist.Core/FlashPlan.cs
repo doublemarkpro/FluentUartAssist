@@ -6,6 +6,8 @@ public enum FlashOperation { Program, Verify, Identify, Read, Reset, Preview }
 public sealed record FlashOptions(FlashBackend Backend, string Tool, string Config, string Probe, string Model,
     string File, string Address, string Boot, string BootAddress, int Slots, int Interface, int Millivolts, int Speed, bool Run)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StmDevice? Detected { get; init; }
     public StmLayout Layout { get; init; }
     public bool StepWorkflow { get; init; }
     public MspStep? Steps { get; init; }
@@ -106,9 +108,17 @@ public sealed partial class FlashPlan : IDisposable
         }
         else
         {
-            if (o.Backend == FlashBackend.JFlash) BuildJFlash(o, steps, files);
+            if (o.Backend == FlashBackend.JFlash)
+            {
+                if (!offline && (steps & (MspStep.Erase | MspStep.Blank)) != 0)
+                    Hold(Path.Combine(Path.GetDirectoryName(o.Tool)!, "JLink.exe"));
+                BuildJFlash(o, steps, files);
+            }
             else if (o.Backend is FlashBackend.CubeStLink or FlashBackend.CubeJLink) BuildCube(o, steps, files);
             else throw new InvalidOperationException("未知烧录方式。");
+            if (o.Slots == 0 && Blocks.Length > 0 && Blocks[0].Address == StmFlash.Start &&
+                (steps & (MspStep.Write | MspStep.Erase)) != 0)
+                Warning = "APP 从 0x08000000 开始，将操作首扇区。若板上有独立 BOOT，请取消并核对固件地址。\n" + Warning;
             Details.Add(Target + (o.Probe.Length == 0 ? " · 请仅连接一个探针" : $" · SN {o.Probe}"));
         }
     }

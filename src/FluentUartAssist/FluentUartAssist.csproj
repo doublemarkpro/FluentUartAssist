@@ -27,10 +27,13 @@
   <Target Name="BuildFetBridge" AfterTargets="Build" Inputs="$(MSBuildProjectDirectory)\..\FetBridge\FetBridge.cs" Outputs="$(TargetDir)FetBridge.exe">
     <Exec Command="&quot;$(SystemRoot)\Microsoft.NET\Framework\v4.0.30319\csc.exe&quot; /nologo /optimize+ /platform:x86 /codepage:65001 /out:&quot;$(TargetDir)FetBridge.exe&quot; &quot;$(MSBuildProjectDirectory)\..\FetBridge\FetBridge.cs&quot;" />
   </Target>
+  <Target Name="BuildCubeBridge" AfterTargets="Build" Inputs="$(MSBuildProjectDirectory)\..\CubeBridge\CubeBridge.cs" Outputs="$(TargetDir)CubeBridge.exe">
+    <Exec Command="&quot;$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\csc.exe&quot; /nologo /optimize+ /platform:x64 /codepage:65001 /out:&quot;$(TargetDir)CubeBridge.exe&quot; &quot;$(MSBuildProjectDirectory)\..\CubeBridge\CubeBridge.cs&quot;" />
+  </Target>
   <!-- An unpackaged publish must carry the loose XAML, PRI and window icon too. -->
   <Target Name="PublishWinUIContent" AfterTargets="Publish">
     <ItemGroup>
-      <WinUIResource Include="$(TargetDir)$(AssemblyName).pri;$(TargetDir)*.xbf;$(TargetDir)FetBridge.exe" />
+      <WinUIResource Include="$(TargetDir)$(AssemblyName).pri;$(TargetDir)*.xbf;$(TargetDir)FetBridge.exe;$(TargetDir)CubeBridge.exe" />
       <AppAsset Include="$(TargetDir)Assets\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(WinUIResource)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />

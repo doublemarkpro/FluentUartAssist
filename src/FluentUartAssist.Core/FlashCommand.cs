@@ -17,21 +17,25 @@ public sealed record FlashReadCheck(int Address, int Length, byte[]? Expected, i
     }
 }
 
-public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments, FlashReadCheck? Readback = null)
+public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments, FlashReadCheck? Readback = null, string? Commander = null)
 {
     public async Task RunAsync(string exe, Action<string> report)
     {
+        if (Commander != null) exe = Path.Combine(Path.GetDirectoryName(exe)!, "JLink.exe");
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(exe)!, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string arg in Arguments) info.ArgumentList.Add(arg);
-        string? output = null;
-        if (Readback != null)
-        {
-            output = Path.Combine(Directory.CreateTempSubdirectory("FluentBench-").FullName, "read.bin");
-            info.ArgumentList.Add(output);
-        }
+        var temp = Readback != null || Commander != null ? Directory.CreateTempSubdirectory("FluentBench-").FullName : null;
+        var output = Readback == null ? null : Path.Combine(temp!, "read.bin");
+        var script = Commander == null ? null : Path.Combine(temp!, "range.jlink");
         try
         {
+            if (script != null)
+            {
+                File.WriteAllText(script, Commander!.Replace("{output}",output ?? "") + "\r\nExit\r\n");
+                info.ArgumentList.Add(script);
+            }
+            else if (output != null) info.ArgumentList.Add(output);
             using var child = Process.Start(info) ?? throw new IOException("无法启动烧录工具。");
             async Task Drain(StreamReader input)
             {
@@ -44,11 +48,9 @@ public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments
         }
         finally
         {
-            if (output != null)
-            {
-                File.Delete(output);
-                Directory.Delete(Path.GetDirectoryName(output)!);
-            }
+            if (output != null) File.Delete(output);
+            if (script != null) File.Delete(script);
+            if (temp != null) Directory.Delete(temp);
         }
     }
 }

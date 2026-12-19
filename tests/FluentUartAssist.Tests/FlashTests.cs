@@ -137,9 +137,12 @@ public sealed class FlashTests : IDisposable
         var o = Plan(FlashBackend.JFlash, Save("a b.bin", [0,1]), Save("test.jflash", "ChipName = \"ST STM32F103ZE\""u8.ToArray()));
         using var plan = FlashPlan.Prepare(o, FlashOperation.Program, true);
         Assert.Equal(MspWorkflow.Order, plan.Commands.Select(c => c.Step));
-        string[] verbs = ["-erasesectors", "-checkblank", "-program", "-verify", "-startapp"];
-        for (int i = 0; i < verbs.Length; i++)
-            Assert.Equal(new[] { "-openprj" + o.Config, "-open" + o.File + ",0x08000000", verbs[i], "-exit" }, plan.Commands[i].Arguments);
+        Assert.Equal("Erase 0x08000000 0x080007FF",plan.Commands[0].Commander!.Trim());
+        Assert.Contains("首扇区", plan.Warning);
+        Assert.StartsWith("SaveBin",plan.Commands[1].Commander);
+        Assert.Contains("-program",plan.Commands[2].Arguments);
+        Assert.Contains("-verify",plan.Commands[3].Arguments);
+        Assert.Contains("-startapp",plan.Commands[4].Arguments);
         using var verify = FlashPlan.Prepare(o, FlashOperation.Verify, true);
         Assert.Equal("-verify", Assert.Single(verify.Commands).Arguments[^2]);
         Assert.DoesNotContain("-erasesectors", Assert.Single(verify.Commands).Arguments);

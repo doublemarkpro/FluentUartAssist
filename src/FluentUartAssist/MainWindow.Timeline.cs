@@ -11,7 +11,7 @@ public sealed partial class MainWindow
     private bool _updatingTrace;
     private string _logicPath = "", _powerPath = "";
     private string? _protocolPath;
-    private bool AnalysisBusy => _logicJob != null || _powerJob != null || _projectBusy;
+    private bool AnalysisBusy => _sampleStop != null || _logicJob != null || _powerJob != null || _projectBusy;
 
     private async void ConfigureLink(object sender, RoutedEventArgs args)
     {

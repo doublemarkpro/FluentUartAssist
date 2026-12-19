@@ -116,8 +116,8 @@ public sealed partial class MainWindow
         FlashMsp.Visibility = FlashExpected.Visibility = FlashArea.Visibility = FlashRead.Visibility = ShowFlash(msp);
         FlashModes.Visibility = FlashBootCard.Visibility = UseApp.Visibility = FlashMerge.Visibility = ShowFlash(!dsp);
         DspMap.Visibility = ShowFlash(dsp);
-        FlashPageLayout.Visibility = ShowFlash(!msp && !dsp && !j);
-        FlashPageLayout.SelectedIndex = p != null && Enum.IsDefined(p.Layout) ? (int)p.Layout : 0;
+        FlashPageLayout.Visibility = ShowFlash(j || kind == FlashBackend.CubeJLink);
+        FlashPageLayout.SelectedIndex = kind != FlashBackend.CubeStLink && p != null && Enum.IsDefined(p.Layout) ? (int)p.Layout : 0;
         FlashVendor.Visibility = ShowFlash(!msp);
         FlashId.Visibility = ShowFlash(!dsp);
         FlashId.Content = j ? "连接" : "识别";
@@ -134,12 +134,12 @@ public sealed partial class MainWindow
         FlashHint.Text = kind switch
         {
             FlashBackend.Msp430 => "识别会复位并暂停芯片。外部供电时请连接电压检测线。仅操作主存储区。",
-            FlashBackend.JFlash => "使用已授权的 J-Flash。仅选可信的内部 Flash 工程，烧录前请在工程内核对擦除扇区。",
+            FlashBackend.JFlash => "从工程读取芯片。SWD 下使用同目录 JLink.exe 定址擦除与查空。布局不明时停止。",
             FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。请选择匹配的单芯片配置，按 C28x 字地址检查 Flash 映像。",
             FlashBackend.CubeJLink => "CubeProgrammer · SWD。请安装 J-Link 软件并仅连接一支探针。",
-            _ => "CubeProgrammer · SWD。多探针时请指定 ST-LINK 序列号。"
+            _ => "CubeProgrammer x64 · SWD。自动读取器件和扇区，多探针时请指定序列号。"
         };
-        if (kind is FlashBackend.CubeStLink or FlashBackend.CubeJLink)
+        if (kind == FlashBackend.CubeJLink)
             FlashHint.Text += " 请对照 CubeProgrammer 的扇区表选择布局。仅支持从 0 连续编号的内部 Flash，擦除前请复核扇区。";
         FlashInterface.SelectedIndex = p?.Interface switch { 0 => 1, 1 => 2, _ => 0 };
         FlashSpeed.SelectedIndex = Math.Clamp((p?.Speed ?? -1) + 1, 0, 3);
@@ -187,7 +187,7 @@ public sealed partial class MainWindow
                 .Concat(Find(ti, "ccs*", @"ccs\ccs_base\DebugServer\bin\DSLite.exe")),
             FlashBackend.JFlash => Find(Path.Combine(pf, "SEGGER"), "JLink*", "JFlash.exe")
                 .Concat(Find(Path.Combine(x86, "SEGGER"), "JLink*", "JFlash.exe")),
-            _ => new[] { Path.Combine(pf, @"STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe") }.Where(File.Exists)
+            _ => DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed).Select(d => Path.Combine(d.RootDirectory.FullName, @"Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe")).Where(File.Exists)
         };
     }
 
@@ -358,7 +358,7 @@ public sealed partial class MainWindow
         {
             string selection = o.Slots switch { 2 => "BOOT → APP", 1 => "仅 BOOT", 0 => "仅 APP", _ => "未选择" };
             FlashVendor.Text = dsp ? "选中步骤顺序执行，单击卡片执行单项" : selection + "  ·  " + (o.Backend == FlashBackend.JFlash ?
-                "按 J-Flash 工程擦除" : o.Layout == StmLayout.Unset ? "请在设置中选择 Flash 布局" : StmFlash.LayoutNames[(int)o.Layout]);
+                "按固件地址擦除" : o.Layout == StmLayout.Unset ? o.Backend == FlashBackend.CubeStLink ? "自动识别芯片与扇区" : "请在设置中选择 Flash 布局" : StmFlash.LayoutNames[(int)o.Layout]);
             ToolTipService.SetToolTip(FlashVendor, FlashVendor.Text);
             if (dsp) RenderDspMap(o.Model, null);
         }

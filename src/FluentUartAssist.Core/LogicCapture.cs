@@ -23,6 +23,7 @@ public sealed record LogicChannel(int Id, string Name, bool Initial, long[] Edge
 
 public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels, LogicBus[] Buses)
 {
+    public long? TriggerSample { get; init; }
     public double Ms(long sample) => 1000.0 * sample / Rate;
     public LogicChannel Channel(int id) => Channels.FirstOrDefault(c => c.Id == id)
         ?? throw new ArgumentException($"未找到 D{id}。");
@@ -129,7 +130,11 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
                 // Optional display/decoder metadata from other DSView versions may be incompatible.
             }
         }
-        return new(rate, count, channels.ToArray(), hints.ToArray());
+        long trigger = Number("bench trigger");
+        return new(rate, count, channels.ToArray(), hints.ToArray())
+        {
+            TriggerSample = trigger >= 0 && trigger < count ? trigger : null
+        };
     }
 
     private static long Frequency(string value)

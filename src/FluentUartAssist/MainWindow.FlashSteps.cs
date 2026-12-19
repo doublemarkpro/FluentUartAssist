@@ -58,7 +58,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(_stepCards[MspStep.Erase].Button, kind switch
         {
             FlashBackend.Msp430 => "擦除选定区域",
-            FlashBackend.JFlash => "擦除 J-Flash 工程选定的扇区，可能包括其他固件",
+            FlashBackend.JFlash => "J-Link Commander 按固件实际地址擦除扇区",
             _ => "擦除映像涉及的整个扇区"
         });
         ToolTipService.SetToolTip(_stepCards[MspStep.Write].Button, kind == FlashBackend.C2000 ?

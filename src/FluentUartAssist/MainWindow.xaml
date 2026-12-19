@@ -906,9 +906,14 @@
             <Grid x:Name="LogicLayout" ColumnDefinitions="*,Auto" SizeChanged="SizeLogicDrawer" Grid.Row="2" Visibility="Collapsed" RowDefinitions="48,*,Auto" RowSpacing="5">
                 <Grid Grid.ColumnSpan="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
                     <TextBlock x:Name="LogicHeading" Text="逻辑分析仪" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <Button Grid.Column="1" x:Name="LogicOpen" Click="OpenCapture" ToolTipService.ToolTip="打开本地 DSView 逻辑采集">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+                    <ToggleButton x:Name="LogicAcquire" Click="ToggleLogicPane" ToolTipService.ToolTip="连接梦源逻辑分析仪并采集">
+                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE768;" FontSize="14"/><TextBlock Text="采集"/></StackPanel>
+                    </ToggleButton>
+                    <Button x:Name="LogicOpen" Click="OpenCapture" ToolTipService.ToolTip="打开本地 DSView 逻辑采集">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开 DSL"/></StackPanel>
                     </Button>
+                    </StackPanel>
                     <TextBlock Grid.Column="2" x:Name="LogicFile" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                     <Button Grid.Column="3" x:Name="LogicLink" Content="联动" Click="ConfigureLink" ToolTipService.ToolTip="与 N6705 电源记录设置同步参考点"/>
                     <ToggleButton Grid.Column="4" x:Name="LogicDecode" Click="ToggleLogicPane" IsEnabled="False" ToolTipService.ToolTip="解码器、选区与解析范围">
@@ -921,8 +926,8 @@
                 </Grid>
                 <StackPanel Grid.Row="1" x:Name="LogicEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                     <PathIcon Width="42" Height="24" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Data="M0,21 H9 V0 H24 V21 H33 V0 H42 V3 H36 V24 H21 V3 H12 V24 H0 Z"/>
-                    <TextBlock Text="打开逻辑采集文件" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
-                    <TextBlock Text="本地离线分析  ·  UART、SPI、I²C、Modbus RTU" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="连接设备采集或打开 DSL" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+                    <TextBlock Text="DSLogic USB  ·  UART、SPI、I²C、Modbus RTU" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
                     <TextBlock Text="可直接使用「协议解析」中的规则或导入本地协议包" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
                 </StackPanel>
                 <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,Auto,2*" SizeChanged="SizeLogic">
@@ -1021,6 +1026,15 @@
                         </Grid>
                     </Grid>
                 </Grid>
+                <Grid Grid.Row="1" x:Name="LivePanel" Visibility="Collapsed" Style="{StaticResource Panel}" Background="{ThemeResource Paper}" RowDefinitions="Auto,*,Auto" Padding="14" RowSpacing="8">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <ProgressRing Width="18" Height="18" IsActive="True"/>
+                        <TextBlock Grid.Column="1" x:Name="LiveHeading" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" Content="停止" Click="StopAcquisition" />
+                    </Grid>
+                    <Canvas x:Name="LiveCanvas" Grid.Row="1"/>
+                    <TextBlock x:Name="LiveStats" Grid.Row="2" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                </Grid>
                 <Grid x:Name="LogicDrawer" Grid.Row="1" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource Panel}"
                       Width="320" HorizontalAlignment="Right" Margin="8,0,0,0" RowDefinitions="Auto,*"
                       Background="{ThemeResource DrawerSurface}">
@@ -1029,6 +1043,58 @@
                         <Button Grid.Column="1" Style="{StaticResource LogTool}" Click="ToggleLogicPane" AutomationProperties.Name="关闭工具面板" ToolTipService.ToolTip="关闭">
                             <FontIcon Glyph="&#xE711;" FontSize="13"/>
                         </Button>
+                    </Grid>
+                    <Grid x:Name="SamplePane" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto" Padding="12,8,12,12" RowSpacing="8">
+                        <ScrollViewer x:Name="SampleScroll" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="SampleInputs" Spacing="9" Margin="0,0,9,0">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                    <ComboBox x:Name="SampleDevice" Header="USB 设备" HorizontalAlignment="Stretch"/>
+                                    <Button Grid.Column="1" VerticalAlignment="Bottom" Click="ScanLogicUsb" ToolTipService.ToolTip="刷新 USB 设备" AutomationProperties.Name="刷新 USB 设备">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="14"/>
+                                    </Button>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <ComboBox Header="采样率" x:Name="SampleRateBox" HorizontalAlignment="Stretch"/>
+                                    <ComboBox Grid.Column="1" Header="每段深度" x:Name="SampleDepth" HorizontalAlignment="Stretch"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <ComboBox x:Name="SampleMode" Header="模式" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="SampleModeChanged">
+                                        <ComboBoxItem Content="单次"/><ComboBoxItem Content="重复"/><ComboBoxItem Content="连续记录"/>
+                                    </ComboBox>
+                                    <NumberBox x:Name="SampleVth" Grid.Column="1" Header="阈值 (V)" Minimum="0.1" Maximum="3.3" SmallChange="0.1" Value="1.0" SpinButtonPlacementMode="Compact"/>
+                                </Grid>
+                                <NumberBox x:Name="SampleRepeats" Header="重复次数" Value="3" Minimum="2" Maximum="10000" SpinButtonPlacementMode="Inline" Visibility="Collapsed"/>
+                                <Grid x:Name="SampleTriggerPanel" ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <ComboBox x:Name="SampleCombine" Header="组合触发" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="全部满足"/><ComboBoxItem Content="任一满足"/>
+                                    </ComboBox>
+                                    <NumberBox x:Name="SamplePosition" Grid.Column="1" Header="触发位置 (%)" Minimum="0" Maximum="99" Value="25" SpinButtonPlacementMode="Compact"/>
+                                </Grid>
+                                <TextBlock x:Name="SampleHint" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <TextBlock Text="通道和触发" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Content="全选" Style="{StaticResource SubtleButtonStyle}" Click="SelectSamplePins" Tag="all"/>
+                                    <Button Grid.Column="2" Content="清空" Style="{StaticResource SubtleButtonStyle}" Click="SelectSamplePins" Tag="none"/>
+                                </Grid>
+                                <Grid x:Name="SamplePins" ColumnDefinitions="*,*" ColumnSpacing="8" RowSpacing="4"/>
+                                <TextBlock Text="采集文件夹" FontWeight="SemiBold"/>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                                    <TextBox x:Name="SampleFolder" IsReadOnly="True" AutomationProperties.Name="采集保存目录"/>
+                                    <Button Grid.Column="1" Content="选择" Click="PickSampleFolder"/>
+                                </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <StackPanel Grid.Row="1" Spacing="6">
+                            <TextBlock x:Name="SampleState" Style="{StaticResource Caption}" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"/>
+                            <Grid ColumnDefinitions="*,*,*,Auto" ColumnSpacing="5">
+                                <Button x:Name="SampleStart" Style="{StaticResource AccentButtonStyle}" Content="开始" HorizontalAlignment="Stretch" Click="StartAcquisition"/>
+                                <Button Grid.Column="1" x:Name="SampleNow" Content="立即" HorizontalAlignment="Stretch" Click="StartAcquisition" ToolTipService.ToolTip="忽略触发条件，或在等待触发时立即触发"/>
+                                <Button Grid.Column="2" x:Name="SampleStop" Content="停止" IsEnabled="False" HorizontalAlignment="Stretch" Click="StopAcquisition"/>
+                                <Button Grid.Column="3" Click="BrowseSamples" ToolTipService.ToolTip="打开采集文件夹" AutomationProperties.Name="打开采集文件夹">
+                                    <FontIcon Glyph="&#xE838;" FontSize="15"/>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
                     </Grid>
                     <ScrollViewer Grid.Row="1" x:Name="DecodePane" Padding="12,10,16,14" Visibility="Collapsed" HorizontalScrollMode="Disabled">
                         <StackPanel Spacing="10">

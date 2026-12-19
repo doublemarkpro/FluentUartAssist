@@ -92,7 +92,7 @@ public sealed partial class MainWindow
 
     private async Task LogicWork(string activity, Func<CancellationToken, Task> work)
     {
-        if (_logicJob != null || _projectBusy || _closed) return;
+        if (_logicJob != null || _sampleStop != null || _projectBusy || _closed) return;
         using var job = _logicJob = new();
         LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = false;
         SetLogicToolsEnabled(false);
@@ -159,6 +159,7 @@ public sealed partial class MainWindow
         _visiblePins.Clear();
         foreach (var ch in cap.Channels) if (ch.Edges.Length > 0) _visiblePins.Add(ch.Id);
         if (_visiblePins.Count == 0) _visiblePins.Add(cap.Channels[0].Id);
+        if (view == null && cap.TriggerSample is long trigger) AddTimeMark(trigger);
         LogicFile.Text = System.IO.Path.GetFileName(path);
         ToolTipService.SetToolTip(LogicFile, LogicFile.Text);
         LogicEmpty.Visibility = Visibility.Collapsed;

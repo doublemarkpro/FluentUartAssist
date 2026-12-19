@@ -15,14 +15,18 @@ public sealed partial class MainWindow
     private void ToggleLogicPane(object sender, RoutedEventArgs args)
     {
         CancelLogicClick();
+        bool acquire = ReferenceEquals(sender, LogicAcquire) && LogicAcquire.IsChecked == true;
+        LogicAcquire.IsChecked = acquire;
+        SamplePane.Visibility = acquire ? Visibility.Visible : Visibility.Collapsed;
+        if (acquire) PrepareSampling();
         bool decode = ReferenceEquals(sender, LogicDecode) && LogicDecode.IsChecked == true;
         bool measure = ReferenceEquals(sender, LogicMeasure) && LogicMeasure.IsChecked == true;
         LogicDecode.IsChecked = decode;
         LogicMeasure.IsChecked = measure;
-        LogicPaneTitle.Text = decode ? "解码" : "测量";
+        LogicPaneTitle.Text = acquire ? "采集" : decode ? "解码" : "测量";
         DecodePane.Visibility = decode ? Visibility.Visible : Visibility.Collapsed;
         MeasurePane.Visibility = measure ? Visibility.Visible : Visibility.Collapsed;
-        LogicDrawer.Visibility = decode || measure ? Visibility.Visible : Visibility.Collapsed;
+        LogicDrawer.Visibility = acquire || decode || measure ? Visibility.Visible : Visibility.Collapsed;
         if (decode) RefreshDecoderRows();
         if (measure) BuildMeasureRows();
     }
@@ -54,6 +58,7 @@ public sealed partial class MainWindow
 
     private void SetLogicToolsEnabled(bool enabled)
     {
+        LogicAcquire.IsEnabled = enabled;
         LogicDrawer.IsHitTestVisible = enabled;
         DecodePane.IsEnabled = MeasurePane.IsEnabled = enabled;
         LogicDecode.IsEnabled = LogicMeasure.IsEnabled = LogicSettings.IsEnabled =

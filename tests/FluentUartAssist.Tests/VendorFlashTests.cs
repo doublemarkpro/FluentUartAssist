@@ -43,8 +43,9 @@ public sealed class VendorFlashTests : IDisposable
         Assert.DoesNotContain(plan.Commands.SelectMany(c => c.Arguments), a => a.Contains("ignored"));
         if (backend == FlashBackend.JFlash)
         {
-            Assert.Contains("-merge" + o.File + ",0x08004000", erase.Arguments);
-            Assert.Contains("-erasesectors", erase.Arguments);
+            Assert.Contains("Erase 0x08000000 0x080003FF", erase.Commander);
+            Assert.Contains("Erase 0x08004000 0x080043FF", erase.Commander);
+            Assert.DoesNotContain("-erasesectors", plan.Commands.SelectMany(c=>c.Arguments));
         }
         else
         {
@@ -88,6 +89,45 @@ public sealed class VendorFlashTests : IDisposable
         using var plan = FlashPlan.Prepare(o, FlashOperation.Program, true);
         Assert.Contains("-rst", Assert.Single(plan.Commands).Arguments);
         Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Steps = MspStep.Write | MspStep.Reset }, FlashOperation.Program, true));
+    }
+
+    [Fact]
+    public void RealStorageMapOverridesGuessesAndPinsSerialNumber()
+    {
+        var device = StmDevice.Parse("CHIP\tABCD\t1040\tSTM32 demo\t3\nPAGE\t7\t134217728\t1024\nPAGE\t15\t134218752\t2048");
+        var o = Options(FlashBackend.CubeStLink) with { Detected=device, Probe="ABCD", Layout=StmLayout.Unset, Address="08000400" };
+        using var plan = FlashPlan.Prepare(o,FlashOperation.Program,true);
+        Assert.Equal(new[]{"-e","7","15"},plan.Commands[0].Arguments[^3..]);
+        Assert.All(plan.Commands,c=>Assert.Contains("sn=ABCD",c.Arguments));
+        Assert.Throws<InvalidDataException>(()=>FlashPlan.Prepare(o with { Address="08000C00" },FlashOperation.Program,true));
+        Assert.Throws<InvalidDataException>(()=>FlashPlan.Prepare(o with { Probe="0000" },FlashOperation.Program,true));
+    }
+
+    [Fact]
+    public void ScopeNeverFallsBackToProjectErase()
+    {
+        var o = Options(FlashBackend.JFlash) with { Slots=0, Layout=StmLayout.Unset };
+        using var plan=FlashPlan.Prepare(o,FlashOperation.Program,true);
+        Assert.Equal("Erase 0x08004000 0x080043FF",plan.Commands[0].Commander!.Trim());
+        Assert.Throws<InvalidDataException>(()=>FlashPlan.Prepare(o with {Address="08004001"},FlashOperation.Program,true));
+        Assert.Throws<InvalidDataException>(()=>FlashPlan.Prepare(o with {Address="08000000"},FlashOperation.Program,true));
+        Assert.Throws<InvalidDataException>(()=>FlashPlan.Prepare(o with {Config=Save("new.jflash","Device=STM32_UNKNOWN")},FlashOperation.Program,true));
+        Assert.Throws<InvalidDataException>(()=>StmDevice.Parse("CHIP\tABCD\t1040\tSTM32\t2\nPAGE\t0\t134217728\t1024\nPAGE\t0\t134218752\t1024"));
+    }
+
+    [Fact]
+    public void F4RejectsConflictingLayoutAndSkipsHolesInAppHex()
+    {
+        var o = Options(FlashBackend.JFlash) with
+        {
+            Config = Save("f4.jflash", "DeviceName=STM32F407VG"),
+            Slots = 0,
+            File = Save("sparse.hex", MspImage.ToHex([new(0x08010000, [1]), new(0x08040000, [2])], StmFlash.End))
+        };
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o, FlashOperation.Program, true));
+        using var plan = FlashPlan.Prepare(o with { Layout = StmLayout.Unset }, FlashOperation.Program, true);
+        Assert.Equal(new[] { "Erase 0x08010000 0x0801FFFF", "Erase 0x08040000 0x0805FFFF" },
+            plan.Commands[0].Commander!.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Fact]

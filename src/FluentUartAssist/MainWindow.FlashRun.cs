@@ -67,6 +67,22 @@ public sealed partial class MainWindow
                 FlashOperation.Read => "读取主存储区", _ => "识别芯片"
             });
             FlashLine($"{FlashKind.SelectionBoxItem} · {verb} · {DateTime.Now:yyyy-MM-dd}");
+            if (o.Backend == FlashBackend.CubeStLink && !offline)
+            {
+                FlashStatus.Text = "读取芯片与扇区…";
+                var detected = await StmDevice.Inspect(o, token);
+                FlashTarget.Text = detected.Label;
+                ToolTipService.SetToolTip(FlashTarget,detected.Label);
+                FlashLine(detected.Label, "成功");
+                if (op == FlashOperation.Identify)
+                {
+                    FlashProgress.Value = 100;
+                    FlashPercent.Text = "100%";
+                    FlashStatus.Text = "已识别";
+                    return;
+                }
+                o = o with { Detected = detected, Probe = detected.Probe };
+            }
             using var plan = await Task.Run(() => FlashPlan.Prepare(o, op, offline), token);
             if (IsMsp) flow?.CheckImage(plan.Blocks);
             foreach (var line in plan.Details) FlashLine(line);
