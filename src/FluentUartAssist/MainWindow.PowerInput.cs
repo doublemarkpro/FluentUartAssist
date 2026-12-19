@@ -23,6 +23,7 @@ public sealed partial class MainWindow
         int width = (int)Math.Clamp(Math.Round(span), Math.Min(1, last), last);
         _powerFirst = (int)Math.Clamp(Math.Round(center - width / 2d), 0, last - width);
         _powerLast = _powerFirst + width;
+        ViewFromPower();
         QueuePowerDraw();
     }
 
@@ -55,6 +56,7 @@ public sealed partial class MainWindow
     private void ClearPowerMarkers(object sender, RoutedEventArgs e)
     {
         _m1 = _m2 = null;
+        MarkersFromPower();
         PowerM1.Text = PowerM2.Text = "";
         QueuePowerDraw(false);
     }
@@ -68,6 +70,7 @@ public sealed partial class MainWindow
         if (a < 0 || b < 0) { Notify($"M1、M2 请输入 0 至 {log.Duration:G10} 秒之间的时间。"); return; }
         Notice.IsOpen = false;
         _m1 = a; _m2 = b;
+        MarkersFromPower();
         PowerM1.Text = (a * log.Interval).ToString("G13");
         PowerM2.Text = (b * log.Interval).ToString("G13");
         if (Math.Min(a, b) < _powerFirst || Math.Max(a, b) > _powerLast)
@@ -168,6 +171,7 @@ public sealed partial class MainWindow
                 if (_powerDrag == PowerDrag.Marker1) _m1 = next;
                 if (_powerDrag == PowerDrag.Marker2) _m2 = next;
                 if (_powerDrag == PowerDrag.Box) { _m1 = _pressPowerIndex; _m2 = next; }
+                MarkersFromPower();
                 QueuePowerDraw(false);
             }
         }
@@ -184,6 +188,7 @@ public sealed partial class MainWindow
                 if (_powerRight) _m2 = _pressPowerIndex; else _m1 = _pressPowerIndex;
             }
             else if (!_powerRight) _m1 = _m2 = null;
+            MarkersFromPower();
             QueuePowerDraw(false);
         }
         _powerDrag = PowerDrag.None;

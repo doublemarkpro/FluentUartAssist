@@ -134,11 +134,18 @@ public sealed partial class MainWindow : Window
         // The first tab stop is the session menu. Start in the composer without hiding keyboard focus cues.
         Draft.Focus(FocusState.Programmatic);
         InitializeUpdates();
-        if (_slot == 1 && _launchFrom == null && Environment.GetCommandLineArgs() is [_, var path] &&
-            path.EndsWith(".dlog", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+        if (_slot == 1 && _launchFrom == null && Environment.GetCommandLineArgs() is [_, var path] && File.Exists(path))
         {
-            OpenPower(this, new());
-            _ = LoadPowerAsync(path);
+            if (path.EndsWith(".dlog", StringComparison.OrdinalIgnoreCase))
+            {
+                OpenPower(this, new());
+                _ = LoadPowerAsync(path);
+            }
+            else if (path.EndsWith(".fbproj", StringComparison.OrdinalIgnoreCase))
+            {
+                OpenLogic(this, new());
+                _ = LoadProjectAsync(path);
+            }
         }
     }
 
@@ -169,6 +176,7 @@ public sealed partial class MainWindow : Window
         _logicSearch.Stop();
         _logicFilterJob?.Cancel();
         _powerJob?.Cancel();
+        _projectJob?.Cancel();
         CloseNetworkWindow();
         await StopSlave();
         EndReorder(false);

@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         SessionLabel.Text = SessionTitle;
         ActivePort.Text = _session?.Options.PortName ?? "";
         ActivePort.Visibility = _session == null ? Visibility.Collapsed : Visibility.Visible;
-        Title = $"{SessionTitle}{port}  —  FluentUartAssist";
+        Title = $"{SessionTitle}{port}  —  FluentBench";
         if (_networkWindow != null) _networkWindow.Title = $"网络调试  ·  {Title}";
         WindowCount.Text = _windows.Count > 1 ? $"({_windows.Count})" : "";
     }

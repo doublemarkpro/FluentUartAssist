@@ -81,7 +81,12 @@ public sealed class VerifiedDownload
 public sealed class UpdateService
 {
     private const string Repo = "doublemarkpro/FluentUartAssist";
+    private const string FutureRepo = "doublemarkpro/FluentBench";
     private const string Endpoint = "https://api.github.com/repos/" + Repo + "/releases/latest";
+    private const string FutureApi = "https://api.github.com/repos/" + FutureRepo + "/releases/latest";
+    private const string ProjectApi = "https://api.github.com/repositories/1497142194/releases/latest";
+    private const string FuturePage = "https://github.com/" + FutureRepo + "/releases/latest";
+    private string _assetRepo = Repo;
     internal const int MaxPackage = 512 * 1024 * 1024;
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
@@ -106,7 +111,7 @@ public sealed class UpdateService
     private static HttpRequestMessage Request(Uri uri)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.UserAgent.ParseAdd("FluentUartAssist/" + typeof(UpdateService).Assembly.GetName().Version!.ToString(3));
+        request.Headers.UserAgent.ParseAdd("FluentBench/" + typeof(UpdateService).Assembly.GetName().Version!.ToString(3));
         return request;
     }
 
@@ -155,6 +160,23 @@ public sealed class UpdateService
         return at > now ? at.Value : now.AddMinutes(1);
     }
 
+    // Accept a repository rename only via a pinned GitHub destination. Asset
+    // verification still uses the embedded public key and the old package names.
+    private async Task<HttpResponseMessage> Latest(HttpRequestMessage request, bool api, CancellationToken ct)
+    {
+        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if ((int)response.StatusCode is < 300 or >= 400 || response.Headers.Location is not { } location)
+            return response;
+        string destination = new Uri(request.RequestUri!, location).AbsoluteUri;
+        if (api ? destination is not (FutureApi or ProjectApi) : destination != FuturePage) return response;
+        response.Dispose();
+        using var migrated = Request(new Uri(destination));
+        if (api) migrated.Headers.Accept.ParseAdd("application/vnd.github+json");
+        else migrated.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        if (destination != ProjectApi) _assetRepo = FutureRepo;
+        return await _client.SendAsync(migrated, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+    }
+
     private async Task<ReleaseCheck> CheckApi(string local, UpdateSettings settings, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -165,7 +187,7 @@ public sealed class UpdateService
         if (settings.Cache != null && EntityTagHeaderValue.TryParse(settings.ETag, out var etag))
             request.Headers.IfNoneMatch.Add(etag);
         var next = settings;
-        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        using var response = await Latest(request, true, token).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return new(ReleaseState.Empty, next with { ETag = null, Cache = null });
         if (response.StatusCode == HttpStatusCode.TooManyRequests ||
@@ -210,14 +232,17 @@ public sealed class UpdateService
         var latest = new Uri($"https://github.com/{Repo}/releases/latest");
         using var request = Request(latest);
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        using var response = await Latest(request, false, token).ConfigureAwait(false);
         if (response.StatusCode is not (HttpStatusCode.Found or HttpStatusCode.MovedPermanently or HttpStatusCode.SeeOther
             or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect) || response.Headers.Location is not { } location)
             throw new HttpRequestException($"GitHub 发布页没有返回版本链接（HTTP {(int)response.StatusCode}）。", null, response.StatusCode);
         string prefix = $"https://github.com/{Repo}/releases/tag/";
         string destination = new Uri(latest, location).AbsoluteUri;
+        string renamed = $"https://github.com/{FutureRepo}/releases/tag/";
+        if (destination.StartsWith(renamed, StringComparison.Ordinal)) prefix = renamed;
         if (!destination.StartsWith(prefix, StringComparison.Ordinal) || !Stable(destination[prefix.Length..]))
             throw new InvalidDataException("GitHub 发布页未指向本项目的正式版。");
+        _assetRepo = prefix == renamed ? FutureRepo : Repo;
         var info = new ReleaseInfo(destination[prefix.Length..], "", new(StringComparer.Ordinal));
         var result = Result(local, info, settings, true);
         if (result.State != ReleaseState.Available) return result;
@@ -303,7 +328,7 @@ public sealed class UpdateService
     // Construct the URL from the pinned repository. Never follow asset links from metadata.
     private async Task<HttpResponseMessage> GetAsset(string tag, string name, CancellationToken token, RangeHeaderValue? range = null)
     {
-        var uri = new Uri($"https://github.com/{Repo}/releases/download/{tag}/{name}");
+        var uri = new Uri($"https://github.com/{_assetRepo}/releases/download/{tag}/{name}");
         for (int hop = 0; hop < 4; hop++)
         {
             using var request = Request(uri);

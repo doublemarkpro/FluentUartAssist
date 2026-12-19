@@ -1,8 +1,8 @@
 [Setup]
 AppId={{AEB6AB69-8408-44FB-B16D-E5D1D00543C2}
-AppName=FluentUartAssist
+AppName=FluentBench
 AppVersion={#ReleaseVersion}
-AppVerName=FluentUartAssist {#ReleaseVersion}
+AppVerName=FluentBench {#ReleaseVersion}
 VersionInfoVersion={#FileVersion}
 AppPublisher=doublemarkpro
 AppPublisherURL=https://github.com/doublemarkpro/FluentUartAssist
@@ -41,11 +41,11 @@ Source: "{#SourceFolder}\Microsoft*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceFolder}\*"; Excludes: "Microsoft*.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs solidbreak
 
 [Icons]
-Name: "{userprograms}\FluentUartAssist"; Filename: "{app}\FluentUartAssist.exe"; Check: not WizardNoIcons
-Name: "{userdesktop}\FluentUartAssist"; Filename: "{app}\FluentUartAssist.exe"; Tasks: desktopicon
+Name: "{userprograms}\FluentBench"; Filename: "{app}\FluentUartAssist.exe"; Check: not WizardNoIcons
+Name: "{userdesktop}\FluentBench"; Filename: "{app}\FluentUartAssist.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\FluentUartAssist.exe"; Description: "启动 FluentUartAssist"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\FluentUartAssist.exe"; Description: "启动 FluentBench"; Flags: postinstall nowait skipifsilent
 
 [Messages]
 SetupAppTitle=安装
@@ -128,11 +128,33 @@ begin
   end;
 end;
 
+procedure RetireOldShortcut(Folder: String);
+var
+  Previous, Replacement, Target: String;
+  Shell, Link: Variant;
+begin
+  Previous := ExpandConstant(Folder + '\FluentUartAssist.lnk');
+  Replacement := ExpandConstant(Folder + '\FluentBench.lnk');
+  Target := ExpandConstant('{app}\FluentUartAssist.exe');
+  if not (FileExists(Previous) and FileExists(Replacement)) then exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(Previous);
+    if (CompareText(Link.TargetPath, Target) <> 0) or (Link.Arguments <> '') then exit;
+    Link := Shell.CreateShortcut(Replacement);
+    if CompareText(Link.TargetPath, Target) = 0 then DeleteFile(Previous);
+  except
+    Log(GetExceptionMessage());
+  end;
+end;
+
 procedure CurStepChanged(Step: TSetupStep);
 var
   Cache, Source: String;
 begin
   if Step <> ssPostInstall then exit;
+  if not WizardNoIcons then RetireOldShortcut('{userprograms}');
+  if WizardIsTaskSelected('desktopicon') then RetireOldShortcut('{userdesktop}');
   if FileExists(ExpandConstant('{app}\coreclr.dll')) then
   begin
 #include AddBackslash(OutputFolder) + "Legacy.iss"

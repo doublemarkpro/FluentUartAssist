@@ -109,6 +109,44 @@ public class UpdateTests
     }
 
     [Theory]
+    [InlineData("https://api.github.com/repos/doublemarkpro/FluentBench/releases/latest")]
+    [InlineData("https://api.github.com/repositories/1497142194/releases/latest")]
+    public async Task PinnedProjectCanMoveWithoutBreakingChecks(string destination)
+    {
+        int calls = 0;
+        using var http = new HttpClient(new Handler(request =>
+        {
+            if (++calls == 1) return new(HttpStatusCode.MovedPermanently) { Headers = { Location = new(destination) } };
+            Assert.Equal(destination, request.RequestUri!.AbsoluteUri);
+            return Release("v2.0.1");
+        }));
+        var result = await new UpdateService(http, "").CheckAsync("2.0.0", new(), default);
+        Assert.Equal(ReleaseState.Available, result.State);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task IgnoreUnrelatedApiRedirectAndFollowPinnedReleasePage()
+    {
+        string[] expected = [
+            "https://api.github.com/repos/doublemarkpro/FluentUartAssist/releases/latest",
+            "https://github.com/doublemarkpro/FluentUartAssist/releases/latest",
+            "https://github.com/doublemarkpro/FluentBench/releases/latest"
+        ];
+        int calls = 0;
+        using var http = new HttpClient(new Handler(request =>
+        {
+            Assert.Equal(expected[calls++], request.RequestUri!.AbsoluteUri);
+            string to = calls == 1 ? "https://api.github.com/repos/other/FluentBench/releases/latest" :
+                calls == 2 ? expected[2] : "https://github.com/doublemarkpro/FluentBench/releases/tag/v2.0.0";
+            return new(HttpStatusCode.Found) { Headers = { Location = new(to) } };
+        }));
+        var result = await new UpdateService(http, "").CheckAsync("2.0.0", new(), default);
+        Assert.Equal(ReleaseState.Current, result.State);
+        Assert.Equal(3, calls);
+    }
+
+    [Theory]
     [InlineData("1.1.0", "v1.10.0", ReleaseState.Available)]
     [InlineData("1.1.0-rc.2", "1.1.0", ReleaseState.Available)]
     [InlineData("1.1.0", "v1.0.99", ReleaseState.Current)]

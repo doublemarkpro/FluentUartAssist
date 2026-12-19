@@ -60,6 +60,8 @@ public sealed partial class MainWindow
         bool network = NetLayout.Visibility == Visibility.Visible;
         NetworkGrip.Visibility = FloatNetwork.Visibility = NetCounts.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
         bool logic = LogicLayout.Visibility == Visibility.Visible;
+        LogicHeading.Text = Root.ActualWidth < 750 ? "逻辑" : "逻辑分析仪";
+        LogicFile.Visibility = Root.ActualWidth < 780 ? Visibility.Collapsed : Visibility.Visible;
         LogicFooter.Visibility = logic ? Visibility.Visible : Visibility.Collapsed;
         bool power = PowerLayout.Visibility == Visibility.Visible;
         PowerFooter.Visibility = power ? Visibility.Visible : Visibility.Collapsed;

@@ -35,6 +35,12 @@ public sealed partial class MainWindow
         PowerLayout.Visibility = Visibility.Visible;
         NavPower.IsChecked = true;
         SyncRail();
+        EnsurePower();
+        RefreshPowerTheme();
+    }
+
+    private void EnsurePower()
+    {
         if (!_powerReady)
         {
             _powerReady = true;
@@ -50,6 +56,7 @@ public sealed partial class MainWindow
                 if (_changingPower || _power == null || PowerTarget.SelectedIndex < 0) return;
                 _measuring = _power.Traces[PowerTarget.SelectedIndex];
                 if (_powerHidden.Remove(_measuring.Key)) BuildPowerLegend();
+                UpdateLinkedTrace();
                 QueuePowerDraw();
             };
             BindPowerPointers();
@@ -58,7 +65,6 @@ public sealed partial class MainWindow
             foreach (var input in new[] { PowerM1, PowerM2 })
                 input.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) SetPowerMarkers(this, new()); };
         }
-        RefreshPowerTheme();
     }
 
     private void PowerShortcut(object sender, KeyRoutedEventArgs args)
@@ -108,7 +114,7 @@ public sealed partial class MainWindow
 
     private async Task RunPowerAsync(string text, Func<CancellationToken, Task> action)
     {
-        if (_closed || _powerJob != null) return;
+        if (_closed || _projectBusy || _powerJob != null) return;
         using var job = _powerJob = new();
         PowerActivity.Text = text;
         Notice.IsOpen = false;
@@ -130,19 +136,26 @@ public sealed partial class MainWindow
         }
     }
 
-    private void CancelPower(object sender, RoutedEventArgs args) => _powerJob?.Cancel();
+    private void CancelPower(object sender, RoutedEventArgs args) => (_projectJob ?? _powerJob)?.Cancel();
 
     private Task LoadPowerAsync(string path) => RunPowerAsync("读取电源记录", async token =>
     {
         var log = await Task.Run(() => PowerLog.Open(path, token), token);
         token.ThrowIfCancellationRequested();
+        SetTimeline(null);
+        InstallPower(path, log);
+    });
+
+    private void InstallPower(string path, PowerLog log)
+    {
         _power = log;
+        _powerPath = path;
         _powerFile = System.IO.Path.GetFileName(path);
         PowerFilename.Text = _powerFile;
         _powerHidden.Clear();
         _powerFirst = 0; _powerLast = log.Count - 1; _powerY = 1;
         _m1 = _m2 = null;
-        PowerSupply.Text = "";
+        PowerSupply.Text = log.Traces.FirstOrDefault(t => t.FixedVoltage != null)?.FixedVoltage?.ToString() ?? "";
         PowerSupplyRow.Visibility = log.NeedsVoltage ? Visibility.Visible : Visibility.Collapsed;
         PowerPeaks.IsEnabled = log.HasPeaks;
         PowerPeaks.IsChecked = false;
@@ -156,7 +169,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(PowerFilename, _powerFile + "\n" + metadata);
         if (log.TrailingBytes > 0) Notify($"文件末尾有 {log.TrailingBytes} 字节不足一个完整采样点，已忽略。", InfoBarSeverity.Warning);
         SelectPowerTrace(log.Traces.FirstOrDefault(t => t.Unit == "W") ?? log.Traces[0]);
-    });
+    }
 
     private void SelectPowerTrace(PowerTrace trace)
     {
@@ -169,6 +182,7 @@ public sealed partial class MainWindow
         _changingPower = false;
         BuildPowerLegend();
         PowerHints();
+        UpdateLinkedTrace();
         QueuePowerDraw();
     }
 
@@ -338,6 +352,11 @@ public sealed partial class MainWindow
         }
         PowerRange.Text = $"视窗 {log.Interval * _powerFirst:G7} – {log.Interval * _powerLast:G7} s" +
             (HasMarkers ? "    Δt " + Engineering(Math.Abs(_m1!.Value - _m2!.Value) * log.Interval, "s") : "");
+        if (_timeline is { } axis)
+        {
+            if (axis.LogicRange(_powerFirst, _powerLast) == null) PowerRange.Text = "超出逻辑采集范围  ·  " + PowerRange.Text;
+            else if (axis.PowerRange(_left, _right) == null) PowerRange.Text = "显示邻近采样  ·  " + PowerRange.Text;
+        }
         ToolTipService.SetToolTip(PowerRange, PowerRange.Text);
     }
 

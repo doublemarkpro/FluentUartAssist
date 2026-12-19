@@ -256,6 +256,7 @@ public sealed partial class MainWindow
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || next == null || _closed) return;
             await LogicWork("解码", async token =>
             {
+                string? selectedPath = _protocolPath;
                 if (chosen == 2)
                 {
                     FrameSpec? spec = keep.IsChecked == true ? _importedLogic : null;
@@ -264,12 +265,13 @@ public sealed partial class MainWindow
                         var path = await PickOpen(".fuaprotocol", ".json");
                         if (path == null || _closed) return;
                         spec = await Task.Run(() => WirePackage.Read(path), token);
+                        selectedPath = path;
                     }
                     next = next with { Protocol = spec };
                 }
                 var decoded = await Task.Run(() => LogicDecoder.Decode(cap, next, token), token);
                 token.ThrowIfCancellationRequested();
-                if (chosen == 2) _importedLogic = next.Protocol;
+                if (chosen == 2) { _importedLogic = next.Protocol; _protocolPath = selectedPath; }
                 _profileIndex = chosen;
                 _logicAuto = next.Buses.SequenceEqual(cap.Buses);
                 foreach (var bus in next.Buses) foreach (var pin in bus.Pins) _visiblePins.Add(pin);

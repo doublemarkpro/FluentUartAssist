@@ -1,0 +1,164 @@
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow
+{
+    private CancellationTokenSource? _projectJob;
+    private bool _projectBusy => _projectJob != null;
+
+    private void ShowProjects(object sender, RoutedEventArgs args)
+    {
+        if (AnalysisBusy) { Notify("请等待当前分析任务完成。", InfoBarSeverity.Informational); return; }
+        var menu = new MenuFlyout();
+        void Item(string text, RoutedEventHandler handler, bool enabled = true)
+        {
+            var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
+            item.Click += handler;
+            menu.Items.Add(item);
+        }
+        Item("打开分析工程…", OpenProject);
+        bool power = PowerLayout.Visibility == Visibility.Visible;
+        Item(_timeline == null ? "保存当前分析为工程…" : "保存联合分析工程…", SaveProject,
+            power ? _power != null : _capture != null);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        if (_timeline != null)
+        {
+            if (power) Item("查看联合波形", OpenLogic);
+            else Item("电源测量详情", OpenPower);
+            Item("调整同步参考点…", ConfigureLink);
+            Item("解除时间联动", Unlink);
+        }
+        else Item("设置同步参考点…", ConfigureLink);
+        menu.ShowAt((FrameworkElement)sender);
+    }
+
+    private BenchProject CurrentProject()
+    {
+        bool power = PowerLayout.Visibility == Visibility.Visible;
+        LogicSetup? logic = null;
+        PowerSetup? meter = null;
+        if ((!power || _timeline != null) && _capture is { } cap && _logic is { } r)
+        {
+            var plan = r.Plan;
+            if (_profileIndex == 2 && _protocolPath == null) throw new InvalidOperationException("请重新打开本地协议包。");
+            logic = new(_logicPath, cap.Rate, cap.Count, plan.Buses, _visiblePins.Order().ToArray(),
+                _left, _right, _a, _b, _rangeStart, _rangeEnd, LogicSnap.IsChecked == true, LogicFormat,
+                _profileIndex == 2 ? _protocolPath : null, _profileIndex == 1, plan.Mixed,
+                plan.Tx, plan.Rx, plan.TimeoutMs, plan.GapChars, plan.SplitLines, r.Field);
+        }
+        if ((power || _timeline != null) && _power is { } log && _measuring is { } trace)
+            meter = new(_powerPath, log.Count, log.Interval, trace.Key, _powerHidden.ToArray(),
+                _powerFirst, _powerLast, _m1, _m2, _powerY, PowerPeaks.IsChecked == true,
+                PowerMode.SelectedIndex, log.Traces.FirstOrDefault(t => t.FixedVoltage != null)?.FixedVoltage);
+        return new(logic, meter, _timeline?.Reference, power, LinkedExpand.IsChecked == true);
+    }
+
+    private async void SaveProject(object sender, RoutedEventArgs args)
+    {
+        if (AnalysisBusy) return;
+        try
+        {
+            var project = CurrentProject();
+            var path = await PickSave("FluentBench 分析工程", ".fbproj", "FluentBench 分析工程");
+            if (_closed || path == null) return;
+            project.Save(path);
+            Notify("已保存工程。仅记录本地文件路径和分析设置，请保留原文件。", InfoBarSeverity.Success);
+        }
+        catch (Exception ex) { Notify("保存工程失败。" + ex.Message); }
+    }
+
+    private async void OpenProject(object sender, RoutedEventArgs args)
+    {
+        if (AnalysisBusy) return;
+        try
+        {
+            string? path = await PickOpen(".fbproj");
+            if (path != null && !_closed) await LoadProjectAsync(path);
+        }
+        catch (Exception ex) { Notify("打开工程失败。" + ex.Message); }
+    }
+
+    private async Task LoadProjectAsync(string path)
+    {
+        if (_closed || AnalysisBusy) return;
+        using var job = _projectJob = new();
+        var token = job.Token;
+        LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
+            PowerLink.IsEnabled = LogicLink.IsEnabled = LogicSettings.IsEnabled = LogicSelect.IsEnabled = LogicAll.IsEnabled = false;
+        PowerProgress.Visibility = LogicProgress.Visibility = Visibility.Visible;
+        PowerActivity.Text = LogicBusy.Text = "恢复分析工程";
+        Notice.IsOpen = false;
+        try
+        {
+            var project = BenchProject.Read(path);
+            var s = project.Logic;
+            var p = project.Power;
+            var session = s?.SessionRule == true ? SessionProtocol() : null;
+            // Prepare the complete pair before replacing either active document.
+            var data = await Task.Run(() =>
+            {
+                var cap = s == null ? null : LogicCapture.Open(s.File, token);
+                var report = s?.Decode(cap!, session, token);
+                var log = p == null ? null : PowerLog.Open(p.File, token);
+                if (p?.Voltage != null) log = log!.WithVoltage(p.Voltage, token);
+                var trace = p?.Validate(log!);
+                var link = project.Reference is { } reference
+                    ? new BenchTimeline(cap!.Rate, cap.Count, log!.Interval, log.Count, reference) : null;
+                if (link != null && link.PowerRange(0, link.Samples) == null)
+                    throw new InvalidDataException("同步区间内没有电源采样点。");
+                return (cap, report, log, trace, link);
+            }, token);
+            token.ThrowIfCancellationRequested();
+            SetTimeline(null);
+            if (s != null)
+            {
+                EnsureLogic();
+                InstallCapture(s.File, data.cap!, data.report!);
+                _visiblePins.Clear();
+                _visiblePins.UnionWith(s.Visible);
+                _profileIndex = s.SessionRule ? 1 : s.ProtocolFile != null ? 2 : s.ManualField != null ? 3 : 0;
+                _protocolPath = s.ProtocolFile;
+                _importedLogic = s.ProtocolFile == null ? null : data.report!.Plan.Protocol;
+                (_left, _right, _a, _b) = (s.Left, s.Right, s.A, s.B);
+                (_rangeStart, _rangeEnd) = (s.RangeStart, s.RangeEnd);
+                LogicSnap.IsChecked = s.Snap;
+                LogicView.SelectedIndex = (int)s.Display;
+                ShowBounds();
+                ListLogic();
+            }
+            if (p != null)
+            {
+                EnsurePower();
+                InstallPower(p.File, data.log!);
+                _powerHidden.UnionWith(p.Hidden);
+                _powerY = p.Magnification;
+                PowerPeaks.IsChecked = p.Peaks && data.log!.HasPeaks;
+                PowerMode.SelectedIndex = p.Mode;
+                SelectPowerTrace(data.trace!);
+            }
+            LinkedExpand.IsChecked = project.ExpandWaves && data.link != null;
+            SetTimeline(data.link);
+            if (p != null) (_powerFirst, _powerLast, _m1, _m2) = (p.First, p.Last, p.M1, p.M2);
+            if (s == null || p != null && project.PowerPage) OpenPower(this, new());
+            else OpenLogic(this, new());
+        }
+        catch (OperationCanceledException) when (job.IsCancellationRequested) { }
+        catch (Exception ex) { Notify("无法恢复工程，请检查原始文件和协议包。" + ex.Message); }
+        finally
+        {
+            _projectJob = null;
+            if (!_closed)
+            {
+                PowerProgress.Visibility = LogicProgress.Visibility = Visibility.Collapsed;
+                LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
+                    PowerLink.IsEnabled = LogicLink.IsEnabled = true;
+                LogicSettings.IsEnabled = LogicAll.IsEnabled = LogicSelect.IsEnabled = _capture != null;
+                PowerExport.IsEnabled = _power != null;
+                PowerCopy.IsEnabled = HasMarkers;
+            }
+        }
+    }
+}

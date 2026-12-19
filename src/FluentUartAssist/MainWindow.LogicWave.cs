@@ -41,6 +41,7 @@ public sealed partial class MainWindow
     {
         if (_capture is not { } cap) return;
         (_left, _right) = LogicViewport.Fit(cap.Count, mid, width);
+        ViewToPower();
         ScheduleLogicDraw();
     }
 
@@ -50,13 +51,14 @@ public sealed partial class MainWindow
     private void LogicPanRight(object sender, RoutedEventArgs args) => SetView(_right, _right - _left);
     private void LogicOverview(object sender, RoutedEventArgs args) => SetView(_capture!.Count / 2.0, _capture.Count);
 
-    private void ShowBounds()
+    private void ShowBounds(bool sync = true)
     {
         if (_capture is not { } cap) return;
         LogicStart.Text = cap.Ms(_a).ToString("0.#########");
         LogicEnd.Text = cap.Ms(_b).ToString("0.#########");
         LogicSpan.Text = $"Δ {cap.Ms(_b - _a):0.#########} ms";
         ToolTipService.SetToolTip(LogicSpan, $"{LogicSpan.Text} · {_b - _a:N0} 个采样点");
+        if (sync) MarkersToPower();
         ScheduleLogicDraw();
     }
 
@@ -100,7 +102,7 @@ public sealed partial class MainWindow
     private void InitLogicPointer()
     {
         LogicScroll.ViewChanged += (_, _) => ScheduleLogicDraw();
-        foreach (var surface in new[] { LogicPlot, LogicRuler, LogicMap })
+        foreach (var surface in new[] { LogicPlot, LogicRuler, LogicMap, LinkedChart })
         {
             surface.PointerPressed += LogicPressed;
             surface.PointerMoved += LogicMoved;
@@ -120,6 +122,7 @@ public sealed partial class MainWindow
                 else
                 {
                     (_left, _right) = target;
+                    ViewToPower();
                     ScheduleLogicDraw();
                 }
                 e.Handled = true;
@@ -136,6 +139,12 @@ public sealed partial class MainWindow
     {
         long sample = PickSample(x);
         if (_capture is not { } cap || LogicSnap.IsChecked != true || IsDown(Windows.System.VirtualKey.Menu)) return sample;
+        if (_snapPin == -2 && _timeline is { } axis)
+        {
+            if (axis.Marker(sample) is int i && axis.Cursor(i) is long snapped &&
+                Math.Abs(snapped - sample) <= 6 * (_right - _left) / WaveWidth) return snapped;
+            return sample;
+        }
         return CurrentView.Snap(sample, 6 * (_right - _left) / WaveWidth,
             _snapPin < 0 ? cap.Channels.Where(c => _visiblePins.Contains(c.Id)) : new[] { cap.Channel(_snapPin) });
     }
@@ -151,7 +160,8 @@ public sealed partial class MainWindow
         _dragPointer = e.Pointer.PointerId;
         _pressPoint = point.Position;
         _panLeft = _left;
-        _snapPin = surface == LogicPlot ? _visiblePins.Order().Skip((int)(point.Position.Y / LaneHeight)).FirstOrDefault(-1) : -1;
+        _snapPin = surface == LogicPlot ? _visiblePins.Order().Skip((int)(point.Position.Y / LaneHeight)).FirstOrDefault(-1) :
+            surface == LinkedChart ? -2 : -1;
         double da = Math.Abs(x - LogicX(_a)), db = Math.Abs(x - LogicX(_b));
         _dragLogic = surface == LogicMap ? LogicDrag.Map : zoom ? LogicDrag.Zoom :
             Math.Min(da, db) <= 8 ? da < db ? LogicDrag.A : LogicDrag.B :
@@ -178,7 +188,14 @@ public sealed partial class MainWindow
             SetView((_a + _b) / 2d, (_b - _a) * 1.1);
             return;
         }
-        if (!click || surface != LogicPlot || action == LogicDrag.Zoom) return;
+        if (!click || surface != LogicPlot && surface != LinkedChart) return;
+        if (surface == LinkedChart && action == LogicDrag.Zoom)
+        {
+            _b = Math.Max(_a + 1, CursorSample(point.Position.X));
+            ShowBounds();
+            return;
+        }
+        if (action == LogicDrag.Zoom) return;
         if (_lastClick != 0 && point.Timestamp - _lastClick < 450000 &&
             Math.Abs(point.Position.X - _lastPoint.X) < 5 && Math.Abs(point.Position.Y - _lastPoint.Y) < 5)
         {
@@ -188,6 +205,15 @@ public sealed partial class MainWindow
         }
         _lastClick = point.Timestamp;
         _lastPoint = point.Position;
+        if (surface == LinkedChart)
+        {
+            if (action == LogicDrag.Pan)
+            {
+                _a = Math.Min(_b - 1, CursorSample(point.Position.X));
+                ShowBounds();
+            }
+            return;
+        }
         int index = Array.FindIndex(_listed, f => f.Channel == _snapPin && f.Start <= _anchor && f.End > _anchor);
         if (index >= 0) JumpLogic(index);
     }
@@ -299,6 +325,7 @@ public sealed partial class MainWindow
         var blue = LogicBrush(0);
         var violet = LogicBrush(3);
         double right = Axis + WaveWidth;
+        if (_timeline != null) DrawLinked(ink, right);
         Mark(map, "全程", 10, 4, Axis - 14, ink);
         Mark(ruler, Axis < 100 ? "毫秒" : "时间 / ms", 10, 5, Axis - 20, ink);
         DrawOverview(cap, blue);

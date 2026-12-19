@@ -136,7 +136,7 @@ public sealed partial class MainWindow
                     ShowPackage();
                     if (result.FromPage) UpdateDetail.Text += "   ·   " + channel;
                     if (background && !Notice.IsOpen)
-                        Notify($"发现 FluentUartAssist v{_available.Version}，可从左下角「关于和更新」查看。", InfoBarSeverity.Informational);
+                        Notify($"发现 FluentBench v{_available.Version}，可从左下角「关于和更新」查看。", InfoBarSeverity.Informational);
                     break;
                 case ReleaseState.Current:
                     SetUpdateStatus("无需更新", $"{channel}，最新正式版为 v{result.Release!.Version}。", "\uE73E");
@@ -239,7 +239,8 @@ public sealed partial class MainWindow
     private bool NeedsInstallConfirmation => _windows.Count > 1 || _vm.HasRecords || Draft.Text.Length > 0 ||
         _drafts.Any(d => d.Length > 0) || _session != null || _job != null || _sending || _record != null ||
         _slave != null || _busCancel != null || _tcp != null || _csv != null || _netCancel != null ||
-        _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null;
+        _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null ||
+        _capture != null || _power != null;
 
     private bool CanExitForInstall()
     {
@@ -247,6 +248,7 @@ public sealed partial class MainWindow
         foreach (var window in _windows.Members)
         {
             string? reason = window._saving ? "正在保存日志" :
+                window.AnalysisBusy ? "正在处理分析文件" :
                 window._busy || window._exiting || window._closed ? "正在切换连接或关闭" :
                 window._networkDialog != null || window._commandDialogOpen ? "有未完成的对话框" :
                 window != this && window._updateTask != null ? "正在更新" : null;
@@ -266,7 +268,7 @@ public sealed partial class MainWindow
         bool confirmed = NeedsInstallConfirmation;
         if (confirmed)
         {
-            var confirm = Dialog($"安装 FluentUartAssist v{release.Version}？",
+            var confirm = Dialog($"安装 FluentBench v{release.Version}？",
                 $"将自动停止收发、完成文件记录并退出全部 {sessions.Length} 个会话。未保存的日志和输入内容将丢失。", "退出并安装");
             confirm.CloseButtonText = "稍后";
             confirm.DefaultButton = ContentDialogButton.Close;

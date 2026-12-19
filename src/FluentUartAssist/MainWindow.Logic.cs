@@ -55,6 +55,13 @@ public sealed partial class MainWindow
         LogicLayout.Visibility = Visibility.Visible;
         NavLogic.IsChecked = true;
         SyncRail();
+        EnsureLogic();
+        LayoutLinked();
+        ScheduleLogicDraw();
+    }
+
+    private void EnsureLogic()
+    {
         if (!_logicReady)
         {
             _logicReady = true;
@@ -78,12 +85,11 @@ public sealed partial class MainWindow
             _logicSearch.Tick += (_, _) => { _logicSearch.Stop(); if (!_closed) ListLogic(true); };
             InitLogicPointer();
         }
-        ScheduleLogicDraw();
     }
 
     private async Task LogicWork(string activity, Func<CancellationToken, Task> work)
     {
-        if (_logicJob != null || _closed) return;
+        if (_logicJob != null || _projectBusy || _closed) return;
         using var job = _logicJob = new();
         LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = LogicSettings.IsEnabled = LogicSelect.IsEnabled = LogicAll.IsEnabled = false;
         LogicProgress.Visibility = Visibility.Visible;
@@ -104,9 +110,11 @@ public sealed partial class MainWindow
         }
     }
 
-    private void CancelLogic(object sender, RoutedEventArgs args) => _logicJob?.Cancel();
+    private void CancelLogic(object sender, RoutedEventArgs args) => (_projectJob ?? _logicJob)?.Cancel();
 
-    private async void OpenCapture(object sender, RoutedEventArgs args)
+    private async void OpenCapture(object sender, RoutedEventArgs args) => await PickLogic();
+
+    private async Task PickLogic()
     {
         await LogicWork("读取采集并解码", async token =>
         {
@@ -126,23 +134,30 @@ public sealed partial class MainWindow
                 warning = "已载入波形，请调整解码设置。" + ex.Message;
             }
             token.ThrowIfCancellationRequested();
-            _capture = cap;
-            _logicAuto = cap.Buses.Length != 0;
-            _profileIndex = 0;
-            _a = _left = _rangeStart = 0;
-            _b = _right = _rangeEnd = cap.Count;
-            _visiblePins.Clear();
-            foreach (var ch in cap.Channels) if (ch.Edges.Length > 0) _visiblePins.Add(ch.Id);
-            if (_visiblePins.Count == 0) _visiblePins.Add(cap.Channels[0].Id);
-            LogicFile.Text = System.IO.Path.GetFileName(path);
-            ToolTipService.SetToolTip(LogicFile, LogicFile.Text);
-            LogicEmpty.Visibility = Visibility.Collapsed;
-            LogicBody.Visibility = Visibility.Visible;
-            LogicScroll.ChangeView(null, 0, null, true);
-            ShowBounds();
-            SetLogicReport(new(cap, plan, data));
+            SetTimeline(null);
+            InstallCapture(path, cap, new(cap, plan, data));
             if (warning != null) Notify(warning, InfoBarSeverity.Warning);
         });
+    }
+
+    private void InstallCapture(string path, LogicCapture cap, LogicReport report)
+    {
+        _capture = cap;
+        _logicPath = path;
+        _logicAuto = report.Plan.Buses.SequenceEqual(cap.Buses);
+        _profileIndex = 0;
+        _a = _left = _rangeStart = 0;
+        _b = _right = _rangeEnd = cap.Count;
+        _visiblePins.Clear();
+        foreach (var ch in cap.Channels) if (ch.Edges.Length > 0) _visiblePins.Add(ch.Id);
+        if (_visiblePins.Count == 0) _visiblePins.Add(cap.Channels[0].Id);
+        LogicFile.Text = System.IO.Path.GetFileName(path);
+        ToolTipService.SetToolTip(LogicFile, LogicFile.Text);
+        LogicEmpty.Visibility = Visibility.Collapsed;
+        LogicBody.Visibility = Visibility.Visible;
+        LogicScroll.ChangeView(null, 0, null, true);
+        ShowBounds();
+        SetLogicReport(report);
     }
 
     private void SetLogicReport(LogicReport report)
@@ -328,6 +343,7 @@ public sealed partial class MainWindow
         LogicFilter.Width = args.NewSize.Width < 720 ? 80 : 100;
         LogicDetailTitle.Text = args.NewSize.Width < 620 ? "详情" : "报文详情";
         LogicQuery.PlaceholderText = args.NewSize.Width < 720 ? "搜索" : "文本 / HEX / 字段";
+        LayoutLinked();
         ScheduleLogicDraw();
     }
 }
