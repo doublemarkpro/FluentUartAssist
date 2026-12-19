@@ -79,6 +79,81 @@
                     <Setter Property="Margin" Value="6,0"/>
                     <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                 </Style>
+                <DataTemplate x:Key="PlanTemplate">
+                    <Grid x:Name="PlanPage" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="4">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <ComboBox x:Name="PlanGroup" HorizontalAlignment="Stretch" AutomationProperties.Name="筛选指令分组"/>
+                            <Button x:Name="PlanNew" Grid.Column="1" Content="＋ 新建指令"/>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="3">
+                            <CheckBox x:Name="PlanAll" Content="全选" MinWidth="0"/>
+                            <Button Grid.Column="2" Style="{StaticResource Tool}" x:Name="PlanUp" AutomationProperties.Name="上移" ToolTipService.ToolTip="上移选中行">
+                                <FontIcon Glyph="&#xE74A;" FontSize="14"/>
+                            </Button>
+                            <Button Grid.Column="3" Style="{StaticResource Tool}" x:Name="PlanDown" AutomationProperties.Name="下移" ToolTipService.ToolTip="下移选中行">
+                                <FontIcon Glyph="&#xE74B;" FontSize="14"/>
+                            </Button>
+                            <Button Grid.Column="4" Style="{StaticResource Tool}" x:Name="PlanEdit" AutomationProperties.Name="编辑" ToolTipService.ToolTip="编辑选中行">
+                                <FontIcon Glyph="&#xE70F;" FontSize="15"/>
+                            </Button>
+                            <Button Grid.Column="5" Style="{StaticResource Tool}" x:Name="PlanDelete" AutomationProperties.Name="删除" ToolTipService.ToolTip="从指令库删除">
+                                <FontIcon Glyph="&#xE74D;" FontSize="14"/>
+                            </Button>
+                        </Grid>
+                        <Grid Grid.Row="2">
+                            <ListView x:Name="PlanList" SelectionMode="Single" AutomationProperties.Name="任务列表">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="Padding" Value="8,0,14,0"/>
+                                        <Setter Property="MinHeight" Value="34"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="local:PlanRow">
+                                        <Grid ColumnDefinitions="48,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="5"
+                                              ToolTipService.ToolTip="{Binding Preview}">
+                                            <Grid Grid.RowSpan="{Binding Span}" VerticalAlignment="Center">
+                                                <CheckBox MinWidth="0" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                                          IsChecked="{x:Bind Enabled}" Click="SelectPlanCommand" AutomationProperties.Name="{Binding Command.Name}"/>
+                                                <TextBlock Text="{x:Bind Number}" IsHitTestVisible="False" Margin="24,0,0,2" TextAlignment="Center"
+                                                           VerticalAlignment="Center" FontSize="12" FontFamily="Consolas"/>
+                                            </Grid>
+                                            <Grid Grid.Column="1" ColumnDefinitions="4*,5*" ColumnSpacing="6" VerticalAlignment="Center">
+                                                <TextBlock Grid.ColumnSpan="{Binding Span}" Text="{x:Bind Command.Name}" Margin="0,-1,0,1" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Grid.Column="1" Visibility="{x:Bind BatchVisibility}" Text="{x:Bind Details}" FontFamily="Cascadia Mono, Consolas"
+                                                           FontSize="12" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </Grid>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <TextBlock Width="{Binding FormatWidth}" Text="{Binding Format}" Style="{StaticResource Caption}"/>
+                                                <TextBlock Width="{Binding DelayWidth}" Text="{Binding Delay}" Visibility="{x:Bind BatchVisibility}" Style="{StaticResource Caption}" TextAlignment="Right"/>
+                                                <TextBlock Width="{Binding RepeatWidth}" Text="{Binding Repeat}" Visibility="{x:Bind BatchVisibility}" Style="{StaticResource Caption}" TextAlignment="Right"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" Visibility="{x:Bind ReplyVisibility}" Margin="0,2,0,4"
+                                                       FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" Text="{x:Bind Details}" TextTrimming="CharacterEllipsis" Opacity="0.8"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock x:Name="PlanEmpty" Text="暂无指令" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
+                        </Grid>
+                        <Grid x:Name="BatchOptions" Grid.Row="3" ColumnDefinitions="Auto,6*,Auto,5*" ColumnSpacing="6" Margin="0,3">
+                            <TextBlock Text="间隔 (ms)" Style="{StaticResource Caption}"/>
+                            <NumberBox x:Name="BatchDelay" Grid.Column="1" AutomationProperties.Name="默认间隔（毫秒）" ToolTipService.ToolTip="未单独设定间隔的指令使用此值"
+                                       Minimum="0" Maximum="3600000" Value="500" SpinButtonPlacementMode="Compact"/>
+                            <TextBlock Grid.Column="2" Text="整组循环" Style="{StaticResource Caption}" Margin="6,0,0,0"/>
+                            <NumberBox Grid.Column="3" x:Name="BatchLoops" AutomationProperties.Name="整组循环次数" Minimum="1" Maximum="10000" Value="1" SpinButtonPlacementMode="Compact"/>
+                        </Grid>
+                        <NumberBox x:Name="AnswerDelay" Grid.Row="3" Header="应答延时 (ms)" Minimum="0" Maximum="3600000" Value="0" SpinButtonPlacementMode="Compact"/>
+                        <TextBlock x:Name="PlanStatus" Grid.Row="4" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                        <Button x:Name="PlanStart" Grid.Row="5" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" Content="开始批量发送"/>
+                    </Grid>
+                </DataTemplate>
+                <Style x:Key="PageHeading" TargetType="TextBlock">
+                    <Setter Property="FontSize" Value="23"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="VerticalAlignment" Value="Center"/>
+                </Style>
             </ResourceDictionary>
         </Grid.Resources>
         <Grid ColumnDefinitions="*,Auto,Auto,Auto,148" ColumnSpacing="2">
@@ -135,8 +210,12 @@
                 <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16"/>
             </Button>
         </Grid>
-        <ScrollViewer Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,0,0,108" VerticalScrollBarVisibility="Hidden">
-        <StackPanel Spacing="6" Padding="6,8">
+        <Button Grid.Row="1" x:Name="RailSwitch" Margin="6,6,0,0" Width="40" Height="36" VerticalAlignment="Top"
+                HorizontalAlignment="Left" Style="{StaticResource SubtleButtonStyle}" Padding="0" Click="ToggleRail">
+            <FontIcon Glyph="&#xE700;" FontSize="17"/>
+        </Button>
+        <ScrollViewer x:Name="RailScroll" Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,44,0,98" VerticalScrollBarVisibility="Hidden">
+        <StackPanel Spacing="4" Padding="6,4">
             <ToggleButton x:Name="NavTerminal" Width="40" Height="40" Padding="0" IsChecked="True" Click="OpenTerminal" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
                 <PathIcon Width="18" Height="15" Data="F0 M2.5,0 H15.5 Q18,0 18,2.5 V12.5 Q18,15 15.5,15 H2.5 Q0,15 0,12.5 V2.5 Q0,0 2.5,0 Z
                     M2.5,1.15 Q1.15,1.15 1.15,2.5 V12.5 Q1.15,13.85 2.5,13.85 H15.5 Q16.85,13.85 16.85,12.5 V2.5 Q16.85,1.15 15.5,1.15 Z
@@ -173,15 +252,15 @@
                 <PathIcon Width="18" Height="18" Data="F0 M3,3 H15 V15 H3 Z M4,4 H14 V14 H4 Z M6,0 H7 V3 H6 Z M11,0 H12 V3 H11 Z M6,15 H7 V18 H6 Z M11,15 H12 V18 H11 Z M0,6 H3 V7 H0 Z M0,11 H3 V12 H0 Z M15,6 H18 V7 H15 Z M15,11 H18 V12 H15 Z M8.4,5.6 H9.6 V10 L11.4,8.2 L12.2,9 L9,12.2 L5.8,9 L6.6,8.2 L8.4,10 Z"/>
             </ToggleButton>
             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
-            <StackPanel x:Name="ToolRail" Spacing="6"/>
+            <StackPanel x:Name="ToolRail" Spacing="4"/>
         </StackPanel>
         </ScrollViewer>
         <ToggleButton x:Name="NavSettings" Grid.Row="1" Height="40" Width="40" Padding="0" HorizontalAlignment="Left"
-            Margin="6,0,0,58" VerticalAlignment="Bottom" Click="OpenSettings" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置">
+            Margin="6,0,0,52" VerticalAlignment="Bottom" Click="OpenSettings" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置">
             <FontIcon Glyph="&#xE713;" FontSize="17"/>
         </ToggleButton>
         <ToggleButton x:Name="NavUpdate" Grid.Row="1" Height="40" Width="40" Padding="0" HorizontalAlignment="Left"
-            Margin="6,0,0,12" VerticalAlignment="Bottom" Click="OpenUpdates" AutomationProperties.Name="关于和更新"
+            Margin="6,0,0,8" VerticalAlignment="Bottom" Click="OpenUpdates" AutomationProperties.Name="关于和更新"
             ToolTipService.ToolTip="关于和更新">
             <PathIcon Width="18" Height="18" Data="F0 M9,0 A9,9 0 0 1 9,18 A9,9 0 0 1 9,0 Z
                 M9,1.5 A7.5,7.5 0 0 1 9,16.5 A7.5,7.5 0 0 1 9,1.5 Z
@@ -196,7 +275,7 @@
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
               CornerRadius="9" BorderThickness="1">
             <Grid x:Name="WorkspaceHeader" Height="52" ColumnDefinitions="Auto,Auto,*,Auto">
-                <TextBlock x:Name="Heading" Text="串口终端" FontWeight="SemiBold" FontSize="23" VerticalAlignment="Center"/>
+                <TextBlock x:Name="Heading" Text="串口终端" Style="{StaticResource PageHeading}"/>
                 <Grid Grid.ColumnSpan="3" x:Name="NetworkGrip" Visibility="Collapsed" Background="Transparent"
                       ManipulationMode="None" ToolTipService.ToolTip="拖到目标位置松开，独立显示网络调试窗口">
                     <ContentPresenter ContentTemplate="{StaticResource CommandGrip}" Content="拖动" HorizontalAlignment="Left" Margin="96,0,0,0"/>
@@ -258,10 +337,16 @@
                     </Button>
                 </Grid>
             </Grid>
-            <InfoBar Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
-            <Grid x:Name="FlashLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="48,*,Auto" RowSpacing="8" SizeChanged="ResizeFlash">
+            <InfoBar Grid.Row="1" x:Name="Notice" Severity="Error" IsOpen="False"/>
+            <StackPanel Grid.Row="2" x:Name="WindowHome" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" Spacing="14">
+                <FontIcon Glyph="&#xE8A7;" FontSize="28"/>
+                <TextBlock Text="串口终端已独立显示" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                <TextBlock Text="从左侧打开其他工具，或收回终端继续操作。" Style="{StaticResource Caption}"/>
+                <Button HorizontalAlignment="Center" Content="收回串口终端" Click="BringTerminalBack"/>
+            </StackPanel>
+            <Grid x:Name="FlashLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" RowSpacing="5" SizeChanged="ResizeFlash">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
-                    <TextBlock x:Name="FlashTitle" Text="固件烧录" VerticalAlignment="Center" FontSize="23" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="FlashTitle" Text="固件烧录" Style="{StaticResource PageHeading}"/>
                     <ComboBox Grid.Column="1" x:Name="FlashKind" VerticalAlignment="Center" Width="218" SelectionChanged="SwitchFlash" AutomationProperties.Name="烧录平台">
                         <ComboBoxItem Content="MSP430 · TI FET"/><ComboBoxItem Content="STM32 · ST-LINK"/>
                         <ComboBoxItem Content="STM32 · J-Flash"/><ComboBoxItem Content="C2000 · TI XDS"/>
@@ -605,15 +690,18 @@
                         Background="Transparent" ToolTipService.ToolTip="左右拖动调整宽度，双击复原">
                     <Border Width="3" Height="36" CornerRadius="2" Background="{ThemeResource TextFillColorTertiaryBrush}"/>
                 </Border>
-                <Grid ColumnDefinitions="*,Auto" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,0,0,7">
-                    <Button Style="{StaticResource Tool}" Click="OpenToolMenu" ToolTipService.ToolTip="切换工具" AutomationProperties.Name="切换工具">
+                <Grid ColumnDefinitions="*,Auto,Auto" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,0,0,7">
+                    <Button x:Name="ToolHeader" Style="{StaticResource Tool}" Click="OpenToolMenu" ToolTipService.ToolTip="点击切换工具，拖出以独立显示" AutomationProperties.Name="切换工具">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <FontIcon x:Name="ToolIcon" Glyph="&#xE734;" FontSize="17" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                             <TextBlock x:Name="ToolTitle" Text="指令库" FontSize="16" FontWeight="SemiBold"/>
                             <FontIcon Glyph="&#xE70D;" FontSize="11"/>
                         </StackPanel>
                     </Button>
-                    <Button Grid.Column="1" Click="CloseDock" Style="{StaticResource Tool}" AutomationProperties.Name="收起工具栏" ToolTipService.ToolTip="收起工具栏">
+                    <Button Grid.Column="1" Click="FloatDock" Style="{StaticResource Tool}" AutomationProperties.Name="独立显示工具" ToolTipService.ToolTip="独立窗口">
+                        <FontIcon Glyph="&#xE8A7;" FontSize="14"/>
+                    </Button>
+                    <Button Grid.Column="2" Click="CloseDock" Style="{StaticResource Tool}" AutomationProperties.Name="收起工具栏" ToolTipService.ToolTip="收起工具栏">
                         <FontIcon Glyph="&#xE711;" FontSize="13"/>
                     </Button>
                 </Grid>
@@ -753,80 +841,13 @@
                         <Button x:Name="MbSend" Grid.Column="2" Content="发送到串口" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="SendModbus"/>
                     </Grid>
                 </Grid>
-                <Grid x:Name="PlanPage" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="4">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <ComboBox x:Name="PlanGroup" HorizontalAlignment="Stretch" SelectionChanged="PlanGroupChanged" AutomationProperties.Name="筛选指令分组"/>
-                        <Button x:Name="PlanNew" Grid.Column="1" Content="＋ 新建指令" Click="NewPlanCommand"/>
-                    </Grid>
-                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="3">
-                        <CheckBox x:Name="PlanAll" Content="全选" MinWidth="0" Click="TogglePlanAll"/>
-                        <Button Grid.Column="2" Style="{StaticResource Tool}" Click="MovePlanUp" x:Name="PlanUp" AutomationProperties.Name="上移" ToolTipService.ToolTip="上移选中行">
-                            <FontIcon Glyph="&#xE74A;" FontSize="14"/>
-                        </Button>
-                        <Button Grid.Column="3" Style="{StaticResource Tool}" Click="MovePlanDown" x:Name="PlanDown" AutomationProperties.Name="下移" ToolTipService.ToolTip="下移选中行">
-                            <FontIcon Glyph="&#xE74B;" FontSize="14"/>
-                        </Button>
-                        <Button Grid.Column="4" Style="{StaticResource Tool}" Click="EditPlanCommand" x:Name="PlanEdit" AutomationProperties.Name="编辑" ToolTipService.ToolTip="编辑选中行">
-                            <FontIcon Glyph="&#xE70F;" FontSize="15"/>
-                        </Button>
-                        <Button Grid.Column="5" Style="{StaticResource Tool}" Click="DeletePlanCommand" x:Name="PlanDelete" AutomationProperties.Name="删除" ToolTipService.ToolTip="从指令库删除">
-                            <FontIcon Glyph="&#xE74D;" FontSize="14"/>
-                        </Button>
-                    </Grid>
-                    <Grid Grid.Row="2">
-                        <ListView x:Name="PlanList" SelectionMode="Single" SelectionChanged="PlanSelectionChanged" AutomationProperties.Name="任务列表">
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="ListViewItem">
-                                    <Setter Property="Padding" Value="8,0,14,0"/>
-                                    <Setter Property="MinHeight" Value="34"/>
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                </Style>
-                            </ListView.ItemContainerStyle>
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="local:PlanRow">
-                                    <Grid ColumnDefinitions="48,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="5"
-                                          ToolTipService.ToolTip="{Binding Preview}">
-                                        <Grid Grid.RowSpan="{Binding Span}" VerticalAlignment="Center">
-                                            <CheckBox MinWidth="0" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                                                      IsChecked="{x:Bind Enabled}" Click="SelectPlanCommand" AutomationProperties.Name="{Binding Command.Name}"/>
-                                            <TextBlock Text="{x:Bind Number}" IsHitTestVisible="False" Margin="24,0,0,2" TextAlignment="Center"
-                                                       VerticalAlignment="Center" FontSize="12" FontFamily="Consolas"/>
-                                        </Grid>
-                                        <Grid Grid.Column="1" ColumnDefinitions="4*,5*" ColumnSpacing="6" VerticalAlignment="Center">
-                                            <TextBlock Grid.ColumnSpan="{Binding Span}" Text="{x:Bind Command.Name}" Margin="0,-1,0,1" FontSize="13" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="1" Visibility="{x:Bind BatchVisibility}" Text="{x:Bind Details}" FontFamily="Cascadia Mono, Consolas"
-                                                       FontSize="12" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        </Grid>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                            <TextBlock Width="{Binding FormatWidth}" Text="{Binding Format}" Style="{StaticResource Caption}"/>
-                                            <TextBlock Width="{Binding DelayWidth}" Text="{Binding Delay}" Visibility="{x:Bind BatchVisibility}" Style="{StaticResource Caption}" TextAlignment="Right"/>
-                                            <TextBlock Width="{Binding RepeatWidth}" Text="{Binding Repeat}" Visibility="{x:Bind BatchVisibility}" Style="{StaticResource Caption}" TextAlignment="Right"/>
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="1" Grid.Row="1" Grid.ColumnSpan="2" Visibility="{x:Bind ReplyVisibility}" Margin="0,2,0,4"
-                                                   FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" Text="{x:Bind Details}" TextTrimming="CharacterEllipsis" Opacity="0.8"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-                        <TextBlock x:Name="PlanEmpty" Text="暂无指令" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
-                    </Grid>
-                    <Grid x:Name="BatchOptions" Grid.Row="3" ColumnDefinitions="Auto,6*,Auto,5*" ColumnSpacing="6" Margin="0,3">
-                        <TextBlock Text="间隔 (ms)" Style="{StaticResource Caption}"/>
-                        <NumberBox x:Name="BatchDelay" Grid.Column="1" AutomationProperties.Name="默认间隔（毫秒）" ToolTipService.ToolTip="未单独设定间隔的指令使用此值"
-                                   Minimum="0" Maximum="3600000" Value="500" SpinButtonPlacementMode="Compact"/>
-                        <TextBlock Grid.Column="2" Text="整组循环" Style="{StaticResource Caption}" Margin="6,0,0,0"/>
-                        <NumberBox Grid.Column="3" x:Name="BatchLoops" AutomationProperties.Name="整组循环次数" Minimum="1" Maximum="10000" Value="1" SpinButtonPlacementMode="Compact"/>
-                    </Grid>
-                    <NumberBox x:Name="AnswerDelay" Grid.Row="3" Header="应答延时 (ms)" Minimum="0" Maximum="3600000" Value="0" SpinButtonPlacementMode="Compact"/>
-                    <TextBlock x:Name="PlanStatus" Grid.Row="4" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                    <Button x:Name="PlanStart" Grid.Row="5" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" Click="RunPlan" Content="开始批量发送"/>
-                </Grid>
+
             </Grid>
             </Grid>
-            <Grid x:Name="PowerLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="50,*,Auto" Background="Transparent"
+            <Grid x:Name="PowerLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" Background="Transparent"
                   AllowDrop="True" DragOver="PowerDragOver" Drop="PowerDrop" SizeChanged="PowerResized">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
-                    <TextBlock Text="电源分析仪" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBlock x:Name="PowerHeading" Text="电源分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
                     <Button x:Name="PowerOpen" Grid.Column="1" Click="PickPower">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开 DLOG"/></StackPanel>
                     </Button>
@@ -903,9 +924,9 @@
                     <Button Grid.Column="2" Content="取消" Click="CancelPower"/>
                 </Grid>
             </Grid>
-            <Grid x:Name="LogicLayout" ColumnDefinitions="*,Auto" SizeChanged="SizeLogicDrawer" Grid.Row="2" Visibility="Collapsed" RowDefinitions="48,*,Auto" RowSpacing="5">
+            <Grid x:Name="LogicLayout" ColumnDefinitions="*,Auto" SizeChanged="SizeLogicDrawer" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" RowSpacing="5">
                 <Grid Grid.ColumnSpan="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
-                    <TextBlock x:Name="LogicHeading" Text="逻辑分析仪" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBlock x:Name="LogicHeading" Text="逻辑分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
                     <ToggleButton x:Name="LogicAcquire" Click="ToggleLogicPane" ToolTipService.ToolTip="连接梦源逻辑分析仪并采集">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE768;" FontSize="14"/><TextBlock Text="采集"/></StackPanel>
@@ -1827,11 +1848,11 @@
                 </Grid>
             </Grid>
         </Grid>
-        <Canvas Grid.RowSpan="3" Canvas.ZIndex="10" IsHitTestVisible="False">
+        <Canvas x:Name="DragLayer" Grid.RowSpan="4" Canvas.ZIndex="10" IsHitTestVisible="False">
             <Border x:Name="NetworkDragHint" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}" BorderThickness="1" CornerRadius="6"
                     Padding="12,7" Visibility="Collapsed">
-                <TextBlock Text="松开以独立显示网络调试" FontSize="13"/>
+                <TextBlock x:Name="ToolDragText" Text="松开以独立显示" FontSize="13"/>
             </Border>
         </Canvas>
         <TextBlock x:Name="PowerFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Keysight N6705  ·  离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>

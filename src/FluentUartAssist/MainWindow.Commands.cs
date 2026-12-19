@@ -43,14 +43,15 @@ public sealed partial class MainWindow
 
     private void ResizeDock()
     {
-        _compact = Root.ActualWidth < DockBreakpoint;
-        double limit = _compact ? Root.ActualWidth - 270 : Root.ActualWidth - 730;
+        double available = _floating.ContainsKey(TerminalLayout) ? TerminalLayout.ActualWidth + 96 : LayoutWidth;
+        _compact = available < DockBreakpoint;
+        double limit = _compact ? available - 270 : available - 730;
         Dock.Width = Math.Clamp(_toolWidth, 380, Math.Max(380, limit));
         Grid.SetColumn(Dock, _compact ? 0 : 1);
         PositionDock();
         CenterEmptyArea();
         Dock.HorizontalAlignment = _compact ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-        bool narrow = Root.ActualWidth < 710;
+        bool narrow = LayoutWidth < 710;
         Workspace.Padding = narrow ? new Thickness(8, 0, 8, 8) : new Thickness(16, 0, 16, 8);
         LineTools.Spacing = narrow ? 4 : 8;
         PlotSource.Width = narrow ? 105 : 128;
@@ -278,7 +279,7 @@ public sealed partial class MainWindow
     {
         var dialog = new ContentDialog
         {
-            XamlRoot = (owner ?? Root).XamlRoot, RequestedTheme = Root.ActualTheme, Title = title,
+            XamlRoot = (owner ?? ActiveRoot).XamlRoot, RequestedTheme = Root.ActualTheme, Title = title,
             Content = content, PrimaryButtonText = primary, CloseButtonText = "取消"
         };
         if (_appearance.Accent != null) ApplyPalette(dialog.Resources);
@@ -397,7 +398,7 @@ public sealed partial class MainWindow
             else saved = item;
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || saved == null) return;
-        if (_tool is ToolPane.Batch or ToolPane.Answer) SelectPlanRow(saved);
+        if (_tool is ToolPane.Batch or ToolPane.Answer) Editor(_tool).SelectPlanRow(saved);
         else if (!ShowingHistory && _tool == ToolPane.Library && Dock.Visibility == Visibility.Visible)
             DispatcherQueue.TryEnqueue(() => RevealCommand(saved));
     }
@@ -429,8 +430,11 @@ public sealed partial class MainWindow
             window.SynchronizePlans(copy);
             window._commands = copy;
             window.ReloadGroups(window == this ? group : null, appendStart);
-            if (window._tool is ToolPane.Batch or ToolPane.Answer)
-                window.BuildPlan(window == this ? group : null);
+            foreach (var pane in new[] { ToolPane.Batch, ToolPane.Answer })
+            {
+                var editor = window.Editor(pane);
+                if (editor.Page.Visibility == Visibility.Visible) editor.BuildPlan(window == this ? group : null);
+            }
         }
         return true;
     }

@@ -45,6 +45,9 @@ public sealed partial class MainWindow
         MbArgument.Loaded += (_, _) => GenerateModbus();
         MbHex.Click += (_, _) => GenerateModbus();
         foreach (var box in new[] { MbUnit, MbAddress, MbTx, MbArgument }) box.TextChanged += (_, _) => GenerateModbus();
+        _batchEditor = new(this, false);
+        _replyEditor = new(this, true);
+        foreach (var pane in Enum.GetValues<ToolPane>()) DefinePane(pane);
         _toolsReady = true;
         SetCrcPreset();
         GenerateModbus();
@@ -53,6 +56,7 @@ public sealed partial class MainWindow
 
     private void OpenToolMenu(object sender, RoutedEventArgs args)
     {
+        if (NetworkDragHint.Visibility == Visibility.Visible) return;
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         foreach (var pane in Enum.GetValues<ToolPane>())
         {
@@ -73,16 +77,16 @@ public sealed partial class MainWindow
 
     private void ShowTool(ToolPane pane)
     {
+        var current = DefinePane(pane);
+        if (FocusFloating(current.Page)) return;
         _tool = pane;
         (ToolTitle.Text, ToolIcon.Glyph) = Tools[(int)pane];
         Dock.Visibility = Visibility.Visible;
+        foreach (var item in _targets.Values)
+            if (item.Pane != null && !_floating.ContainsKey(item.Page))
+                item.Page.Visibility = ShowFlash(item.Page == current.Page);
+        if (pane is ToolPane.Batch or ToolPane.Answer) Editor(pane).BuildPlan();
         SyncRail();
-        LibraryPage.Visibility = pane == ToolPane.Library ? Visibility.Visible : Visibility.Collapsed;
-        ChecksumPage.Visibility = pane == ToolPane.Check ? Visibility.Visible : Visibility.Collapsed;
-        AsciiPage.Visibility = pane == ToolPane.Ascii ? Visibility.Visible : Visibility.Collapsed;
-        ModbusPage.Visibility = pane == ToolPane.Modbus ? Visibility.Visible : Visibility.Collapsed;
-        PlanPage.Visibility = pane is ToolPane.Batch or ToolPane.Answer ? Visibility.Visible : Visibility.Collapsed;
-        if (PlanPage.Visibility == Visibility.Visible) BuildPlan();
         UpdateTools();
     }
 
@@ -99,7 +103,8 @@ public sealed partial class MainWindow
         AsciiFill.IsEnabled = code != null && _job == null;
         AsciiHint.Text = code == null ? "没有匹配的字符" :
             $"{code.Symbol}   ·   DEC {code.Decimal}   ·   HEX {code.Hex}   ·   {code.Escaped}";
-        if (_tool is ToolPane.Batch or ToolPane.Answer) UpdatePlan();
+        _batchEditor.UpdatePlan();
+        _replyEditor.UpdatePlan();
     }
 
     private void CopyValue(string text)

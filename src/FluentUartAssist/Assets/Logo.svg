@@ -1,13 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="blue" x1="0" y1="0" x2=".7" y2="1">
-      <stop stop-color="#47daff"/><stop offset=".52" stop-color="#0081e9"/><stop offset="1" stop-color="#3443bf"/>
+    <linearGradient id="case" x1="0" y1="0" x2=".72" y2="1">
+      <stop stop-color="#178dff"/><stop offset=".52" stop-color="#2853df"/><stop offset="1" stop-color="#3722a6"/>
     </linearGradient>
-    <linearGradient id="wave" x1=".2" y1=".2" x2=".8" y2="1">
-      <stop stop-color="#29f1ee"/><stop offset="1" stop-color="#12aaff"/>
+    <linearGradient id="foil" x1=".25" y1="0" x2=".65" y2="1">
+      <stop stop-color="#84fffc"/><stop offset=".48" stop-color="#1cdbff"/><stop offset="1" stop-color="#018dec"/>
+    </linearGradient>
+    <linearGradient id="face" x1=".38" y1=".15" x2=".75" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#a9eaff"/>
     </linearGradient>
   </defs>
-  <rect x="1" y="2" width="30" height="28" rx="7.5" fill="url(#blue)"/>
-  <path fill="url(#wave)" d="M1 17 12 10l6 8 13-8v7l-13 8-8-7-9 6z" opacity=".67"/>
-  <path stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M5.5 17h4l2-8 4 14 3-13 2 7h6" fill="none"/>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#case)"/>
+  <path d="M2 17A15 15 0 0 1 17 2h30a15 15 0 0 1 15 15v3C44 20 22 33 2 49Z" fill="#45c9ff" opacity=".23"/>
+  <path d="M18 21q0-6 6-6h28q-1 10-10 10H28v10H18Z" fill="#11208c" opacity=".32"/>
+  <path d="M16 21a8 8 0 0 1 8-8h28c0 6-4 10-10 10H26v11H16Z" fill="url(#face)"/>
+  <path d="M16 27l10-4v13H16Z" fill="#307fdd" opacity=".40"/>
+  <path d="M16 38c0-5 3-8 8-8h13l5 8H30c-3 0-4 1-4 4v1c0 6-4 10-10 10Z" fill="url(#foil)"/>
+  <path d="M18 36c.5-3 3-4.5 6-4.5h13l5 6.5h6" fill="none" stroke="#9efffa" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="49" cy="38" r="5" fill="#7effec"/>
 </svg>

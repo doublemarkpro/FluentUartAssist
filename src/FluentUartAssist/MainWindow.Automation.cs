@@ -33,6 +33,7 @@ public sealed partial class MainWindow
         if (_closed || _exiting) return;
         _exiting = true;
         if (_networkWindow != null) _networkWindow.Surface.IsHitTestVisible = false;
+        foreach (var entry in _floating.Values) entry.Window.Surface.IsHitTestVisible = false;
         Root.IsHitTestVisible = false;
         _display.Stop();
         _devices.Stop();
@@ -75,7 +76,7 @@ public sealed partial class MainWindow
     {
         var picker = new FileOpenPicker();
         foreach (string type in types) picker.FileTypeFilter.Add(type);
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        InitializeWithWindow.Initialize(picker, ActiveHandle);
         return (await picker.PickSingleFileAsync())?.Path;
     }
 
@@ -83,7 +84,7 @@ public sealed partial class MainWindow
     {
         var picker = new FileSavePicker { SuggestedFileName = name };
         picker.FileTypeChoices.Add(description, new[] { extension });
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        InitializeWithWindow.Initialize(picker, ActiveHandle);
         return (await picker.PickSaveFileAsync())?.Path;
     }
 
@@ -123,7 +124,7 @@ public sealed partial class MainWindow
         {
             var picker = new FolderPicker();
             picker.FileTypeFilter.Add("*");
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            InitializeWithWindow.Initialize(picker, ActiveHandle);
             var folder = await picker.PickSingleFolderAsync();
             if (folder == null || _closed || _exiting) return;
             if (!Path.IsPathFullyQualified(folder.Path)) { Notify("请选择有文件系统路径的目录。"); return; }
@@ -242,7 +243,7 @@ public sealed partial class MainWindow
         await active.DisposeAsync();
         if (_closed) return;
         _runningRules = [];
-        if (_tool == ToolPane.Answer) BuildPlan();
+        if (_toolsReady) _replyEditor.BuildPlan();
         if (active.Failure != null) Notify("自动应答已停止。" + active.Failure.Message);
         UpdateSend();
     }
@@ -250,7 +251,8 @@ public sealed partial class MainWindow
     private async void CheckAutomation()
     {
         if (_job != null && Preview.Text != _progress) Preview.Text = _progress;
-        if (Dock.Visibility == Visibility.Visible && PlanRunning) ShowPlanProgress();
+        if (_toolsReady && _batchEditor.PlanRunning) _batchEditor.ShowPlanProgress();
+        if (_toolsReady && _replyEditor.PlanRunning) _replyEditor.ShowPlanProgress();
         if (_answer?.Completion.IsCompleted == true) await StopAnswer();
         if (_record?.Completion.IsCompleted == true) await StopCapture();
     }

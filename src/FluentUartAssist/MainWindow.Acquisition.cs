@@ -172,7 +172,7 @@ public sealed partial class MainWindow
     {
         var picker = new FolderPicker();
         picker.FileTypeFilter.Add("*");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        InitializeWithWindow.Initialize(picker, ActiveHandle);
         var folder = await picker.PickSingleFolderAsync();
         if (folder != null && !_closed && _sampleStop == null)
         {

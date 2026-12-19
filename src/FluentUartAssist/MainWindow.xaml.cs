@@ -122,8 +122,8 @@ public sealed partial class MainWindow : Window
             SetMinimumSize();
             ScheduleLogicDraw();
         };
-        Root.SizeChanged += (_, _) => UpdateHeader();
-        InitializeNetworkDrag();
+        Root.SizeChanged += (_, _) => { SizeRail(); UpdateHeader(); };
+        InitializeToolWindows();
         InitializeTerminal();
         InitializeLibrary();
         BuildRail();
@@ -184,6 +184,7 @@ public sealed partial class MainWindow : Window
         _projectJob?.Cancel();
         CancelLogicClick();
         EndChannelMove(false);
+        CloseToolWindows();
         CloseNetworkWindow();
         await StopSlave();
         EndReorder(false);
@@ -210,7 +211,7 @@ public sealed partial class MainWindow : Window
         {
             SessionName = _sessionName,
             CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,
-            ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),
+            IconOnly = _iconOnly, ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),
             HiddenTools = string.Join(",", _hidden),
             Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },
             Terminal = _style,
@@ -237,6 +238,7 @@ public sealed partial class MainWindow : Window
         bool dark = Root.ActualTheme == ElementTheme.Dark;
         ApplyTrafficColors(dark);
         ApplyNetworkTheme();
+        foreach (var tool in _floating.Values) ApplyFloatingTheme(tool.Window);
         ThemeIcon.Glyph = dark ? "\uE706" : "\uE708";
         var title = AppWindow.TitleBar;
         title.ButtonBackgroundColor = Colors.Transparent;
@@ -259,6 +261,11 @@ public sealed partial class MainWindow : Window
     private void Notify(string message, InfoBarSeverity severity = InfoBarSeverity.Error)
     {
         if (_closed) return;
+        if (_activeTool is { } tool && !_exiting)
+        {
+            tool.ShowMessage(message, severity);
+            return;
+        }
         Notice.Severity = severity;
         Notice.Message = message;
         Notice.IsOpen = true;
@@ -298,7 +305,7 @@ public sealed partial class MainWindow : Window
 
     private async void Configure(object sender, RoutedEventArgs args)
     {
-        var dialog = new PortDialog(_options, Root);
+        var dialog = new PortDialog(_options, ActiveRoot);
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
             _options = dialog.Result;
@@ -597,7 +604,7 @@ public sealed partial class MainWindow : Window
         {
             var picker = new FileSavePicker { SuggestedFileName = LogFileName("log") };
             picker.FileTypeChoices.Add(binary ? "原始 RX 字节" : "收发日志", new[] { binary ? ".bin" : ".txt" });
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            InitializeWithWindow.Initialize(picker, ActiveHandle);
             var file = await picker.PickSaveFileAsync();
             if (file == null || _closed) return;
             var snapshot = _vm.Log.Read();

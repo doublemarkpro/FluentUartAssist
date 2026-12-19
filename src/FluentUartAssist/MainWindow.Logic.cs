@@ -54,6 +54,7 @@ public sealed partial class MainWindow
 
     private void OpenLogic(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(LogicLayout)) { NavLogic.IsChecked = false; return; }
         HideWorkspaces();
         LogicLayout.Visibility = Visibility.Visible;
         NavLogic.IsChecked = true;

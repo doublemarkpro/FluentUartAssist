@@ -31,6 +31,7 @@ public sealed record Preferences
     public TerminalStyle Terminal { get; init; } = new();
     public bool Timestamp { get; init; } = true;
     public int Theme { get; init; }
+    public bool IconOnly { get; init; }
     public int ToolWidth { get; init; } = 380;
     public string ToolOrder { get; init; } = "";
     public string HiddenTools { get; init; } = "";

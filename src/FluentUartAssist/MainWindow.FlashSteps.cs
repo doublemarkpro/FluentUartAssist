@@ -21,13 +21,13 @@ public sealed partial class MainWindow
             var step = MspWorkflow.Order[i];
             string name = MspWorkflow.Label(step);
             var grid = new Grid { Height = 86 };
-            var icon = new FontIcon { Glyph = symbols[i], FontSize = 21 };
-            var title = new TextBlock { Text = $"{i + 1}. {name}", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
-            var status = new TextBlock { FontSize = 12 };
-            var labels = new StackPanel { Spacing = 4, Children = { title, status } };
-            var content = new StackPanel { Spacing = 10, Orientation = Orientation.Horizontal, Children = { icon, labels } };
+            var icon = new FontIcon { Glyph = symbols[i], FontSize = 19, Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center };
+            var title = new TextBlock { TextAlignment = TextAlignment.Center, Text = $"{i + 1}. {name}", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+            var status = new TextBlock { FontSize = 12, TextAlignment = TextAlignment.Center };
+            var content = new StackPanel { Spacing = 2, Children = { icon, title, status } };
             var action = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-                Padding = new Thickness(4, 12, 4, 2), Tag = step.ToString(), Content = content };
+                Padding = new Thickness(3), HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center, Tag = step.ToString(), Content = content };
             ToolTipService.SetToolTip(action, $"单独执行{name}");
             AutomationProperties.SetName(action, $"单独执行{name}");
             action.Click += FlashAction;

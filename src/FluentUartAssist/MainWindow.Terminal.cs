@@ -205,7 +205,7 @@ public sealed partial class MainWindow
             if (!args.KeyStatus.WasKeyDown) CycleSession(IsDown(VirtualKey.Shift));
             return;
         }
-        if (TerminalLayout.Visibility != Visibility.Visible) return;
+        if (TerminalLayout.Visibility != Visibility.Visible || TerminalLayout.XamlRoot != ((UIElement)sender).XamlRoot) return;
         if (args.Key == VirtualKey.F11)
         {
             if (!args.KeyStatus.WasKeyDown)

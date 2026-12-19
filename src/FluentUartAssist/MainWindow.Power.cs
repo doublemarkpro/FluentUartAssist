@@ -31,6 +31,7 @@ public sealed partial class MainWindow
 
     private void OpenPower(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(PowerLayout)) { NavPower.IsChecked = false; return; }
         HideWorkspaces();
         PowerLayout.Visibility = Visibility.Visible;
         NavPower.IsChecked = true;

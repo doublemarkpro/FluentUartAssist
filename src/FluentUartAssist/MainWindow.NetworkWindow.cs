@@ -12,54 +12,73 @@ public sealed partial class MainWindow
 {
     private NetworkWindow? _networkWindow;
     private ContentDialog? _networkDialog;
-    private sealed record NetworkDrag(UIElement Source, Pointer Pointer, Point Start);
+    private sealed record NetworkDrag(UIElement Source, Pointer Pointer, Point Start, ToolTarget Target, Grid Host, AppWindow Owner);
     private NetworkDrag? _networkDrag;
 
-    private void InitializeNetworkDrag()
+    private void WatchHandle(UIElement handle, ToolTarget? target)
     {
-        // ToggleButton handles its own pointer events. Observe them without replacing normal clicks.
-        foreach (UIElement handle in new UIElement[] { NetworkGrip, NavNetwork })
+        ToolTarget? Resolve() => target ?? (handle == ToolHeader ? DefinePane(_tool) : MainPage);
+        if (handle is FrameworkElement element)
         {
-            handle.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(NetworkPressed), true);
-            handle.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(NetworkMoved), true);
-            handle.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(NetworkReleased), true);
-            handle.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(NetworkCanceled), true);
-            handle.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(NetworkCanceled), true);
+            var menu = new MenuFlyout();
+            var detach = new MenuFlyoutItem { Text = "在独立窗口中打开", Icon = new FontIcon { Glyph = "\uE8A7" } };
+            detach.Click += (_, _) =>
+            {
+                if (Resolve() is { } current) DispatcherQueue.TryEnqueue(() => FloatTool(current, null));
+            };
+            menu.Items.Add(detach);
+            element.ContextFlyout = menu;
         }
+        handle.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((sender, e) => NetworkPressed(sender, e, Resolve())), true);
+        handle.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(NetworkMoved), true);
+        handle.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(NetworkReleased), true);
+        handle.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(NetworkCanceled), true);
+        handle.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(NetworkCanceled), true);
     }
 
-    private void NetworkPressed(object sender, PointerRoutedEventArgs e)
+    private void NetworkPressed(object sender, PointerRoutedEventArgs e, ToolTarget? target)
     {
-        if (_networkDrag != null || _networkWindow != null || _exiting || _closed) return;
-        var point = e.GetCurrentPoint(Root);
+        if (target == null || _networkDrag != null || _exiting || _closed || _floating.ContainsKey(target.Page) ||
+            target.Page == NetLayout && _networkWindow != null) return;
+        // The tool pane moves with the serial terminal when the latter is detached.
+        var terminal = ReferenceEquals(sender, ToolHeader) ? _floating.GetValueOrDefault(TerminalLayout)?.Window : null;
+        var host = terminal?.Surface ?? Root;
+        if (((UIElement)sender).XamlRoot != host.XamlRoot) return;
+        var point = e.GetCurrentPoint(host);
         if (!point.Properties.IsLeftButtonPressed) return;
         var source = (UIElement)sender;
-        if (source == NetworkGrip && !source.CapturePointer(e.Pointer)) return;
-        _networkDrag = new(source, e.Pointer, point.Position);
+        if (source is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase && !source.CapturePointer(e.Pointer)) return;
+        _networkDrag = new(source, e.Pointer, point.Position, target, host, terminal?.AppWindow ?? AppWindow);
+        if (host != Root)
+        {
+            Root.Children.Remove(DragLayer);
+            host.Children.Add(DragLayer);
+        }
+        ToolDragText.Text = $"松开以独立显示{target.Title}";
     }
 
     private void NetworkMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_networkDrag is not { } drag || drag.Pointer.PointerId != e.Pointer.PointerId) return;
-        var p = e.GetCurrentPoint(Root).Position;
+        var p = e.GetCurrentPoint(drag.Host).Position;
         if (NetworkDragHint.Visibility != Visibility.Visible &&
             Math.Abs(p.X - drag.Start.X) < 8 && Math.Abs(p.Y - drag.Start.Y) < 8) return;
         NetworkDragHint.Visibility = Visibility.Visible;
-        Canvas.SetLeft(NetworkDragHint, Math.Clamp(p.X + 12, 4, Math.Max(4, Root.ActualWidth - 190)));
-        Canvas.SetTop(NetworkDragHint, Math.Clamp(p.Y + 14, 4, Math.Max(4, Root.ActualHeight - 46)));
+        Canvas.SetLeft(NetworkDragHint, Math.Clamp(p.X + 12, 4, Math.Max(4, drag.Host.ActualWidth - 190)));
+        Canvas.SetTop(NetworkDragHint, Math.Clamp(p.Y + 14, 4, Math.Max(4, drag.Host.ActualHeight - 46)));
     }
 
     private void NetworkReleased(object sender, PointerRoutedEventArgs e)
     {
         if (_networkDrag is not { } drag || drag.Pointer.PointerId != e.Pointer.PointerId) return;
-        var p = e.GetCurrentPoint(Root).Position;
+        var p = e.GetCurrentPoint(drag.Host).Position;
         bool moved = NetworkDragHint.Visibility == Visibility.Visible;
         CancelNetworkDrag();
         if (!moved) return;
-        double scale = Root.XamlRoot.RasterizationScale;
-        var at = AppWindow.Position;
+        double scale = drag.Host.XamlRoot.RasterizationScale;
+        var at = drag.Owner.Position;
         var drop = new PointInt32(at.X + (int)(p.X * scale), at.Y + (int)(p.Y * scale));
-        DispatcherQueue.TryEnqueue(() => DetachNetwork(drop));
+        DispatcherQueue.TryEnqueue(() => FloatTool(drag.Target, drop));
     }
 
     private void NetworkCanceled(object sender, PointerRoutedEventArgs e)
@@ -74,7 +93,12 @@ public sealed partial class MainWindow
         var drag = _networkDrag;
         _networkDrag = null;
         NetworkDragHint.Visibility = Visibility.Collapsed;
-        if (drag?.Source == NetworkGrip) NetworkGrip.ReleasePointerCapture(drag.Pointer);
+        if (drag != null && drag.Host != Root)
+        {
+            drag.Host.Children.Remove(DragLayer);
+            Root.Children.Add(DragLayer);
+        }
+        if (drag != null && drag.Source is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) drag.Source.ReleasePointerCapture(drag.Pointer);
     }
 
     private void DetachNetworkClicked(object sender, RoutedEventArgs args) =>
@@ -102,7 +126,7 @@ public sealed partial class MainWindow
             // Only the visual tree changes owners. The session, receive queue and timer remain on this dispatcher.
             NetLayout.Children.Remove(NetworkBody);
             window.Host.Children.Add(NetworkBody);
-            if (NetLayout.Visibility == Visibility.Visible) OpenTerminal(this, new());
+            if (NetLayout.Visibility == Visibility.Visible) ShowFallback();
             ToolTipService.SetToolTip(NavNetwork, "切换到独立的网络调试窗口");
             window.Activate();
         }

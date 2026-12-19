@@ -25,6 +25,7 @@ public sealed partial class MainWindow
 
     private void OpenWire(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(WireLayout)) { NavWire.IsChecked = false; return; }
         HideWorkspaces();
         WireLayout.Visibility = Visibility.Visible;
         Heading.Text = "协议解析";

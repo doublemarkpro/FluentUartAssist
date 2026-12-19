@@ -20,7 +20,7 @@ public sealed partial class MainWindow
             menu.Items.Add(item);
         }
         Item("打开分析工程…", OpenProject);
-        bool power = PowerLayout.Visibility == Visibility.Visible;
+        bool power = PowerLayout.Visibility == Visibility.Visible && PowerLayout.XamlRoot == ActiveRoot.XamlRoot;
         Item(_timeline == null ? "保存当前分析为工程…" : "保存联合分析工程…", SaveProject,
             power ? _power != null : _capture != null);
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -37,7 +37,7 @@ public sealed partial class MainWindow
 
     private BenchProject CurrentProject()
     {
-        bool power = PowerLayout.Visibility == Visibility.Visible;
+        bool power = PowerLayout.Visibility == Visibility.Visible && PowerLayout.XamlRoot == ActiveRoot.XamlRoot;
         LogicSetup? logic = null;
         PowerSetup? meter = null;
         if ((!power || _timeline != null) && _capture is { } cap && _logic is { } r)

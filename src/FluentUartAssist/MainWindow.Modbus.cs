@@ -64,6 +64,7 @@ public sealed partial class MainWindow
 
     private void OpenBus(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(BusLayout)) { NavBus.IsChecked = false; return; }
         HideWorkspaces();
         NavBus.IsChecked = true;
         BusLayout.Visibility = Visibility.Visible;

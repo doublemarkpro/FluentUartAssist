@@ -32,6 +32,7 @@ public sealed partial class MainWindow
 
     private void OpenUpdates(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(UpdateLayout)) { NavUpdate.IsChecked = false; return; }
         HideWorkspaces();
         NavUpdate.IsChecked = true;
         Heading.Text = "关于和更新";
@@ -43,26 +44,31 @@ public sealed partial class MainWindow
     {
         CancelLogicClick();
         EndChannelMove(false);
-        _plotTimer.Stop();
-        _onPlot = false;
+        if (!_floating.ContainsKey(PlotLayout))
+        {
+            _plotTimer.Stop();
+            _onPlot = false;
+        }
+        WindowHome.Visibility = Visibility.Collapsed;
         NavTerminal.IsChecked = NavPlot.IsChecked = false;
-        TerminalLayout.Visibility = PlotLayout.Visibility = Visibility.Collapsed;
-        UpdateLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(TerminalLayout)) TerminalLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(PlotLayout)) PlotLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(UpdateLayout)) UpdateLayout.Visibility = Visibility.Collapsed;
         NavUpdate.IsChecked = false;
-        SettingsLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(SettingsLayout)) SettingsLayout.Visibility = Visibility.Collapsed;
         NavSettings.IsChecked = false;
-        BusLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(BusLayout)) BusLayout.Visibility = Visibility.Collapsed;
         NavBus.IsChecked = false;
         NavNetwork.IsChecked = false;
-        NetLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(NetLayout)) NetLayout.Visibility = Visibility.Collapsed;
         NavWire.IsChecked = false;
-        WireLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(WireLayout)) WireLayout.Visibility = Visibility.Collapsed;
         NavLogic.IsChecked = false;
-        LogicLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(LogicLayout)) LogicLayout.Visibility = Visibility.Collapsed;
         NavFlash.IsChecked = false;
-        FlashLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(FlashLayout)) FlashLayout.Visibility = Visibility.Collapsed;
         NavPower.IsChecked = false;
-        PowerLayout.Visibility = Visibility.Collapsed;
+        if (!_floating.ContainsKey(PowerLayout)) PowerLayout.Visibility = Visibility.Collapsed;
     }
 
     private void ShowLastCheck() => LastCheck.Text = _checks.LastSuccess is { } ok
@@ -243,7 +249,7 @@ public sealed partial class MainWindow
     private bool NeedsInstallConfirmation => _windows.Count > 1 || _vm.HasRecords || Draft.Text.Length > 0 ||
         _drafts.Any(d => d.Length > 0) || _session != null || _job != null || _sending || _record != null ||
         _slave != null || _busCancel != null || _tcp != null || _csv != null || _netCancel != null ||
-        _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null ||
+        _floating.Count > 0 || _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null ||
         _capture != null || _power != null;
 
     private bool CanExitForInstall()

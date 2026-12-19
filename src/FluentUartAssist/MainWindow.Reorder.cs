@@ -113,8 +113,8 @@ public sealed partial class MainWindow
     private void ReorderTick(object? sender, object args)
     {
         if (_reorder is not { Active: true } drag || !ReferenceEquals(sender, drag.Timer)) return;
-        if (_closed || _exiting || Dock.Visibility != Visibility.Visible || LibraryPage.Visibility != Visibility.Visible ||
-            TerminalLayout.Visibility != Visibility.Visible) { EndReorder(false); return; }
+        if (_closed || _exiting || LibraryPage.Visibility != Visibility.Visible ||
+            (!_floating.ContainsKey(LibraryPage) && (Dock.Visibility != Visibility.Visible || TerminalLayout.Visibility != Visibility.Visible))) { EndReorder(false); return; }
 
         const double edge = 36;
         double speed = drag.Y < edge ? drag.Y - edge : Math.Max(0, drag.Y - LibraryScroll.ActualHeight + edge);

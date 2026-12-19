@@ -396,7 +396,7 @@ public sealed partial class MainWindow
 
     private void DrawOverview(LogicCapture cap, SolidColorBrush brush)
     {
-        double scale = Root.XamlRoot.RasterizationScale;
+        double scale = LogicLayout.XamlRoot.RasterizationScale;
         int width = Math.Max(1, (int)Math.Round(WaveWidth * scale));
         int height = (int)Math.Round(18 * scale);
         ulong mask = 0;
@@ -511,7 +511,7 @@ public sealed partial class MainWindow
     {
         // Paint at the monitor's native resolution. No line joins, miter spikes
         // or fractional pen widths when multiple edges land on the same pixel.
-        double scale = Root.XamlRoot.RasterizationScale;
+        double scale = LogicLayout.XamlRoot.RasterizationScale;
         int stroke = Math.Max(1, (int)Math.Round(1.4 * scale));
         int x = (int)Math.Round(Axis * scale);
         double inset = Math.Min(9, Math.Floor((lane.Height - 25) / 3));

@@ -28,6 +28,7 @@ public sealed partial class MainWindow
 
     private void OpenFlash(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(FlashLayout)) { NavFlash.IsChecked = false; return; }
         HideWorkspaces();
         NavFlash.IsChecked = true;
         FlashLayout.Visibility = Visibility.Visible;
@@ -307,7 +308,7 @@ public sealed partial class MainWindow
     {
         double width = FlashLayout.ActualWidth;
         bool small = width < 795;
-        FlashTitle.Visibility = ShowFlash(width > 680);
+        FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && width > 680);
         FlashTarget.Visibility = ShowFlash(width > 870);
         FlashKind.Width = small ? 196 : 216;
         FlashFiles.Height = Math.Clamp(FlashLayout.ActualHeight * .255, 135, 228);
@@ -320,7 +321,7 @@ public sealed partial class MainWindow
         BootName.MaxWidth = AppName.MaxWidth = Math.Max(130, width / 2 - 105);
         AppDetail.MaxWidth = BootDetail.MaxWidth = Math.Max(140, width / 2 - 70);
         FlashSteps.ColumnSpacing = small ? 4 : 8;
-        foreach (var step in _stepCards.Values) step.Icon.Visibility = ShowFlash(!small);
+        foreach (var step in _stepCards.Values) step.Icon.Visibility = ShowFlash(width >= 520);
     }
 
     private void SetFlashRange(int? start, int? end)

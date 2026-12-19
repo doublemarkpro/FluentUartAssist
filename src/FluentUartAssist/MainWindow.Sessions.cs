@@ -25,6 +25,7 @@ public sealed partial class MainWindow
         ActivePort.Text = _session?.Options.PortName ?? "";
         ActivePort.Visibility = _session == null ? Visibility.Collapsed : Visibility.Visible;
         Title = $"{SessionTitle}{port}  —  FluentBench";
+        foreach (var view in _floating.Values) view.Window.Title = view.Target.Title + "  ·  " + Title;
         if (_networkWindow != null) _networkWindow.Title = $"网络调试  ·  {Title}";
         WindowCount.Text = _windows.Count > 1 ? $"({_windows.Count})" : "";
     }

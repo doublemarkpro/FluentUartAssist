@@ -20,6 +20,7 @@ public sealed partial class MainWindow
 
     private void LoadLayout(Preferences prefs)
     {
+        _iconOnly = prefs.IconOnly;
         _toolWidth = Math.Clamp(prefs.ToolWidth, 380, 720);
         _order = DefaultTools.OrderBy(p =>
         {
@@ -48,42 +49,47 @@ public sealed partial class MainWindow
 
     private void UpdateHeader()
     {
-        if (SettingsLayout.Visibility == Visibility.Visible) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
+        if (InMain(SettingsLayout)) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
         CheckedBadge.Visibility = NavUpdate.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        bool terminal = TerminalLayout.Visibility == Visibility.Visible;
+        bool terminal = InMain(TerminalLayout);
         bool focused = terminal && FocusLog.IsChecked == true;
-        WorkspaceHeader.Height = SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible ? 70 : 52;
+        WorkspaceHeader.Height = 52;
         TerminalLayout.Margin = new Thickness(0, focused ? 6 : 0, 0, 0);
         FocusIcon.Glyph = focused ? "\uE73F" : "\uE740";
-        bool bus = BusLayout.Visibility == Visibility.Visible;
-        if (bus && SlaveSelected) SlaveLink.Content = Root.ActualWidth < 730 ? "联调…" : "主站联调…";
-        bool network = NetLayout.Visibility == Visibility.Visible;
+        bool bus = InMain(BusLayout);
+        if (bus && SlaveSelected) SlaveLink.Content = LayoutWidth < 730 ? "联调…" : "主站联调…";
+        bool network = InMain(NetLayout);
         NetworkGrip.Visibility = FloatNetwork.Visibility = NetCounts.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
-        bool logic = LogicLayout.Visibility == Visibility.Visible;
-        LogicHeading.Text = Root.ActualWidth < 750 ? "逻辑" : "逻辑分析仪";
-        LogicFile.Visibility = Root.ActualWidth < 780 ? Visibility.Collapsed : Visibility.Visible;
+        PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout));
+        LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout));
+        FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && FlashLayout.ActualWidth > 680);
+        bool logic = InMain(LogicLayout);
+        double logicWidth = _floating.ContainsKey(LogicLayout) ? LogicLayout.ActualWidth + 96 : LayoutWidth;
+        LogicHeading.Text = logicWidth < 750 ? "逻辑" : "逻辑分析仪";
+        LogicFile.Visibility = logicWidth < 780 ? Visibility.Collapsed : Visibility.Visible;
         LogicFooter.Visibility = logic ? Visibility.Visible : Visibility.Collapsed;
-        bool power = PowerLayout.Visibility == Visibility.Visible;
+        bool power = InMain(PowerLayout);
         PowerFooter.Visibility = power ? Visibility.Visible : Visibility.Collapsed;
         SerialFooter.Visibility = bus || network || logic || power ? Visibility.Collapsed : Visibility.Visible;
         BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
-        TcpBar.Visibility = bus && !SlaveSelected && !PointSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-        bool config = network || (bus && PointSelected) || (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
-            || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
+        TcpBar.Visibility = BusLayout.Visibility == Visibility.Visible && !SlaveSelected && !PointSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+        bool config = WindowHome.Visibility == Visibility.Visible || network || (bus && PointSelected) || (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
+            || InMain(SettingsLayout) || InMain(UpdateLayout);
         bool compactBus = bus && config && TcpBar.Visibility == Visibility.Collapsed &&
-            (Root.ActualHeight < 730 || Root.ActualWidth < 760);
-        WorkspaceHeader.Visibility = focused || compactBus || logic || power || FlashLayout.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            (Root.ActualHeight < 730 || LayoutWidth < 760);
+        WorkspaceHeader.Visibility = focused || compactBus || logic || power || InMain(FlashLayout) ? Visibility.Collapsed : Visibility.Visible;
         BusLayout.Margin = new Thickness(0, compactBus ? 6 : 0, 0, 0);
-        SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
-        ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
-        Heading.Visibility = !config && Root.ActualWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
-        SerialBar.Margin = new Thickness(Heading.Visibility == Visibility.Visible ? 12 : 0, 0, 0, 0);
-        SerialBar.ColumnSpacing = Root.ActualWidth < 800 ? 4 : 8;
-        ParameterGlyph.Visibility = Root.ActualWidth < 710 ? Visibility.Collapsed : Visibility.Visible;
+        SerialBar.Visibility = config && !_floating.ContainsKey(TerminalLayout) ? Visibility.Collapsed : Visibility.Visible;
+        ConnectedState.Visibility = config || LayoutWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
+        Heading.Visibility = !_floating.ContainsKey(TerminalLayout) && !config && LayoutWidth < 772 ? Visibility.Collapsed : Visibility.Visible;
+        SerialBar.Margin = new Thickness(!_floating.ContainsKey(TerminalLayout) && Heading.Visibility == Visibility.Visible ? 12 : 0, 0, 0, 0);
+        SerialBar.ColumnSpacing = LayoutWidth < 800 ? 4 : 8;
+        ParameterGlyph.Visibility = LayoutWidth < 710 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OpenSettings(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(SettingsLayout)) { NavSettings.IsChecked = false; return; }
         HideWorkspaces();
         NavSettings.IsChecked = true;
         SettingsLayout.Visibility = Visibility.Visible;
@@ -143,6 +149,7 @@ public sealed partial class MainWindow
 
     private void BuildRail()
     {
+        foreach (var old in _rail.Values) _labels.Remove(old.Button);
         ToolRail.Children.Clear();
         _rail.Clear();
         foreach (var pane in _order.Where(p => !_hidden.Contains(p)))
@@ -151,9 +158,12 @@ public sealed partial class MainWindow
             var button = new ToggleButton { Width = 40, Height = 40, Padding = new Thickness(0), Content = new FontIcon { Glyph = icon, FontSize = 17 } };
             ToolTipService.SetToolTip(button, title);
             AutomationProperties.SetName(button, title);
+            var target = DefinePane(pane);
+            LabelRail(button, target);
             button.Click += (sender, args) =>
             {
-                if (TerminalLayout.Visibility == Visibility.Visible && _tool == pane && Dock.Visibility == Visibility.Visible)
+                if (FocusFloating(target.Page)) { button.IsChecked = false; return; }
+                if (InMain(TerminalLayout) && _tool == pane && Dock.Visibility == Visibility.Visible)
                     CloseDock(sender, args);
                 else { OpenTerminal(sender, args); ShowTool(pane); }
             };
@@ -163,6 +173,7 @@ public sealed partial class MainWindow
             ToolRail.Children.Add(new Grid { Children = { button, dot } });
             _rail[pane] = (button, dot);
         }
+        SizeRail();
         SyncRail();
     }
 
@@ -172,7 +183,7 @@ public sealed partial class MainWindow
         UpdateHeader();
         foreach (var (pane, (button, dot)) in _rail)
         {
-            button.IsChecked = TerminalLayout.Visibility == Visibility.Visible && Dock.Visibility == Visibility.Visible && _tool == pane;
+            button.IsChecked = InMain(TerminalLayout) && Dock.Visibility == Visibility.Visible && _tool == pane;
             bool running = pane == ToolPane.Answer && _answer != null || pane == ToolPane.Batch && _job != null && _jobName == "批量";
             dot.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         }

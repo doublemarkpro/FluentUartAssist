@@ -26,13 +26,13 @@ public sealed partial class MainWindow
 
     private void OpenTerminal(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(TerminalLayout)) { NavTerminal.IsChecked = false; return; }
         HideWorkspaces();
         NavTerminal.IsChecked = true;
         NavPlot.IsChecked = false;
         Heading.Text = "串口终端";
         TerminalLayout.Visibility = Visibility.Visible;
         SyncRail();
-        PlotLayout.Visibility = Visibility.Collapsed;
         _scrolling = false;
         FlushTerminal();
         ScrollToLatest();
@@ -40,11 +40,11 @@ public sealed partial class MainWindow
 
     private void OpenPlot(object sender, RoutedEventArgs args)
     {
+        if (FocusFloating(PlotLayout)) { NavPlot.IsChecked = false; return; }
         HideWorkspaces();
         NavTerminal.IsChecked = false;
         NavPlot.IsChecked = true;
         Heading.Text = "数据曲线";
-        TerminalLayout.Visibility = Visibility.Collapsed;
         PlotLayout.Visibility = Visibility.Visible;
         SyncRail();
         _onPlot = true;
