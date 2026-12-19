@@ -94,7 +94,8 @@ public sealed partial class MainWindow
     {
         if (_logicJob != null || _projectBusy || _closed) return;
         using var job = _logicJob = new();
-        LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = LogicSettings.IsEnabled = LogicSelect.IsEnabled = LogicAll.IsEnabled = false;
+        LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = false;
+        SetLogicToolsEnabled(false);
         LogicProgress.Visibility = Visibility.Visible;
         LogicBusy.Text = activity;
         Notice.IsOpen = false;
@@ -107,7 +108,7 @@ public sealed partial class MainWindow
             if (!_closed)
             {
                 LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = true;
-                LogicSettings.IsEnabled = LogicSelect.IsEnabled = LogicAll.IsEnabled = _capture != null;
+                SetLogicToolsEnabled(true);
                 LogicProgress.Visibility = Visibility.Collapsed;
             }
         }
@@ -170,6 +171,7 @@ public sealed partial class MainWindow
     private void SetLogicReport(LogicReport report, LogicFrame? keep = null)
     {
         _logic = report;
+        RefreshDecoderRows();
         _byPin.Clear();
         foreach (var group in report.Frames.GroupBy(x => x.Channel)) _byPin[group.Key] = group.ToArray();
         _filterPins = [-1, .. _byPin.Keys.Order()];
@@ -367,7 +369,7 @@ public sealed partial class MainWindow
     {
         _visiblePins.Add(f.Channel);
         var layout = LogicRows();
-        LogicPlot.Height = layout.Total;
+        LogicPlot.Height = Math.Max(layout.Total, Math.Floor(LogicScroll.ActualHeight));
         SetView((start + end) / 2.0, (end - start) * 1.45);
         int index = Array.IndexOf(layout.Pins, f.Channel);
         LogicScroll.UpdateLayout();
@@ -401,7 +403,6 @@ public sealed partial class MainWindow
 
     private void SizeLogic(object sender, SizeChangedEventArgs args)
     {
-        LogicMeasureText.MaxWidth = args.NewSize.Width < 680 ? 115 : 245;
         LogicFilter.Width = args.NewSize.Width < 720 ? 80 : 100;
         LogicDetailTitle.Text = args.NewSize.Width < 620 ? "详情" : "报文详情";
         LogicQuery.PlaceholderText = args.NewSize.Width < 720 ? "搜索" : "文本 / HEX / 字段";

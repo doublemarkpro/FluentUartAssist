@@ -245,6 +245,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
         RefreshChannelInk();
+        if (MeasurePane.Visibility == Visibility.Visible) BuildMeasureRows();
         if (LogicLayout.Visibility == Visibility.Visible) ScheduleLogicDraw();
         if (PowerLayout.Visibility == Visibility.Visible) RefreshPowerTheme();
         if (_offline != null && WireLayout.Visibility == Visibility.Visible) DrawWire();

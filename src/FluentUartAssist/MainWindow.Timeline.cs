@@ -39,7 +39,7 @@ public sealed partial class MainWindow
             var prev = _timeline?.Reference;
             var logic = InputBox("逻辑分析仪 (ms)", prev?.LogicMs ?? cap.Ms(_a), 26);
             var meter = InputBox("N6705 (s)", prev?.PowerSeconds ?? ((_m1 ?? 0) * power.Interval), 26);
-            var hint = new TextBlock { Text = "填写两份记录中同一事件的时间。也可先在两个页面分别放置 A 和 M1，再用游标对齐。",
+            var hint = new TextBlock { Text = "填写两份记录中同一事件的时间。可使用逻辑选区边界和电源游标对齐。",
                 TextWrapping = TextWrapping.Wrap, FontSize = 13 };
             Button Use(string title, TextBox input, double? value)
             {
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
                     FontSize = 12, TextWrapping = TextWrapping.Wrap },
                 FormLine(logic, meter),
                 FormLine(new StackPanel { Spacing = 5, Children = {
-                    FormLine(Use("取 A", logic, cap.Ms(_a)), Use("取 B", logic, cap.Ms(_b))),
+                    FormLine(Use("选区起点", logic, cap.Ms(_a)), Use("选区终点", logic, cap.Ms(_b))),
                     Use("报文起点", logic, SelectedLogic is { } f ? cap.Ms(f.Start) : null) } },
                     new StackPanel { Spacing = 5, Children = {
                     FormLine(Use("取 M1", meter, _m1 * power.Interval), Use("取 M2", meter, _m2 * power.Interval)), zero } }),
@@ -150,7 +150,7 @@ public sealed partial class MainWindow
         LogicMap.Visibility = linked && !expand && h < 570 ? Visibility.Collapsed : Visibility.Visible;
         if (linked) LinkedPanel.Height = Math.Clamp(h * (expand ? .36 : .235), 106, expand ? 360 : 235);
         double available = Math.Max(1, h - LogicDivider.Height);
-        double minimum = 190 + (linked ? LinkedPanel.Height : 0) + (_timeMarks.Items.Length > 0 ? 23 : 0)
+        double minimum = 150 + (linked ? LinkedPanel.Height : 0) + (_timeMarks.Items.Length > 0 ? 23 : 0)
             - (LogicMap.Visibility == Visibility.Visible ? 0 : 25);
         double split = _waveSplit ?? (linked ? 5d / 7 : .6);
         double maxTop = Math.Max(1, available - 124);

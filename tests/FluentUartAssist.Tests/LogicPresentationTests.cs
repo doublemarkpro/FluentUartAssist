@@ -77,6 +77,45 @@ public class LogicPresentationTests
     }
 
     [Fact]
+    public void SeveralDistancesCanShareLiveMarkersWithoutChangingIds()
+    {
+        var m = TimeMarkers.Empty.Add(130).Add(220).Add(330).SetDistance(new(1, 3));
+        Assert.Equal(new MarkerDistance[] { new(1, 2), new(2, 3), new(1, 3) }, m.Groups);
+        Assert.Equal(new long[] { 90, 110, 200 }, m.Groups.Select(m.Difference));
+        var moved = m.Move(2, 450);
+        Assert.Equal(new long[] { 320, -120, 200 }, moved.Groups.Select(moved.Difference));
+        var edited = moved.SetDistance(new(3, 2), 1);
+        Assert.Equal(new long[] { 320, 120, 200 }, edited.Groups.Select(edited.Difference));
+        Assert.Throws<ArgumentException>(() => edited.SetDistance(new(1, 3)));
+        Assert.Throws<ArgumentException>(() => edited.SetDistance(new(1, 1)));
+        Assert.Throws<ArgumentException>(() => edited.SetDistance(new(1, 9), 0));
+        var withoutRow = m.RemoveDistance(new(1, 3));
+        Assert.Equal(m.Items, withoutRow.Items);
+        Assert.Equal(2, withoutRow.Groups.Length);
+        var withoutMark = m.Remove(2);
+        Assert.Equal(new MarkerDistance(1, 3), Assert.Single(withoutMark.Groups));
+        Assert.Empty(withoutRow.Remove(2).Groups);
+        withoutMark.Validate(500);
+    }
+
+    [Fact]
+    public void LegacyPairIsRestoredOnceAndAnEmptyListStaysEmpty()
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<TimeMarkers>(
+            """{"Items":[{"Id":1,"Sample":90},{"Id":2,"Sample":230},{"Id":3,"Sample":400}],"Start":3,"End":1,"NextId":4}""")!;
+        old.Validate(500);
+        Assert.Equal(-310, old.Difference(Assert.Single(old.Groups)));
+        var cleared = old.RemoveDistance(new(3, 1));
+        var copy = System.Text.Json.JsonSerializer.Deserialize<TimeMarkers>(System.Text.Json.JsonSerializer.Serialize(cleared))!;
+        Assert.Empty(copy.Groups);
+        Assert.Equal(3, copy.Items.Length);
+        Assert.Equal(new MarkerDistance(3, 4), Assert.Single(copy.Add(490).Groups));
+        Assert.Throws<InvalidDataException>(() => (old with { Distances = [new(1, 4)] }).Validate(500));
+        Assert.Throws<InvalidDataException>(() => (old with { Distances = [new(1, 2), new(1, 2)] }).Validate(500));
+        Assert.Throws<InvalidDataException>(() => (old with { Distances = [new(3, 3)] }).Validate(500));
+    }
+
+    [Fact]
     public void OverviewUsesEqualBarHeightForOneEdgeAndDenseActivity()
     {
         LogicChannel[] channels = [new(0, "", true, [12, 81, 82, 83, 84, 85, 86]), new(1, "", true, [54])];

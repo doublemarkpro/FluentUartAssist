@@ -17,7 +17,7 @@ public sealed partial class MainWindow
 {
     private double Axis => LogicPlot.ActualWidth < 650 ? 85 : 126;
     private double WaveWidth => Math.Max(1, LogicPlot.ActualWidth - Axis - 15);
-    private enum LogicDrag { None, A, B, Select, Map, Pan, Zoom, Channel, Height, Flag }
+    private enum LogicDrag { None, Select, Map, Pan, Zoom, Channel, Height, Flag }
     private LogicDrag _dragLogic;
     private long _panLeft;
     private ulong _lastClick;
@@ -59,6 +59,8 @@ public sealed partial class MainWindow
     private void LogicPanRight(object sender, RoutedEventArgs args) => SetView(_right, _right - _left);
     private void LogicOverview(object sender, RoutedEventArgs args) => SetView(_capture!.Count / 2.0, _capture.Count);
 
+    private bool HasLogicSelection => _capture != null && (_a > 0 || _b < _capture.Count);
+
     private void ShowBounds(bool sync = true)
     {
         if (_capture is not { } cap) return;
@@ -78,7 +80,7 @@ public sealed partial class MainWindow
         long a = Sample(LogicStart), b = Sample(LogicEnd);
         if (a < 0 || b <= a || b > cap.Count)
         {
-            Notify($"请输入毫秒时间，0 ≤ A < B ≤ {cap.Ms(cap.Count):0.#########}。");
+            Notify($"请输入毫秒时间，0 ≤ 起点 < 终点 ≤ {cap.Ms(cap.Count):0.#########}。");
             return false;
         }
         _a = a; _b = b;
@@ -88,12 +90,15 @@ public sealed partial class MainWindow
 
     private void ZoomLogicSelection(object sender, RoutedEventArgs args)
     {
-        if (ReadBounds()) SetView((_a + _b) / 2.0, (_b - _a) * 1.10);
+        if (!ReadBounds()) return;
+        CloseLogicOverlay();
+        SetView((_a + _b) / 2.0, (_b - _a) * 1.10);
     }
 
     private void DecodeSelection(object sender, RoutedEventArgs args)
     {
         if (!ReadBounds()) return;
+        CloseLogicOverlay();
         _rangeStart = _a; _rangeEnd = _b;
         SetView((_a + _b) / 2.0, (_b - _a) * 1.10);
         ListLogic();
@@ -101,6 +106,7 @@ public sealed partial class MainWindow
 
     private void DecodeAll(object sender, RoutedEventArgs args)
     {
+        CloseLogicOverlay();
         _a = _rangeStart = 0; _b = _rangeEnd = _capture!.Count;
         ShowBounds();
         ListLogic();
@@ -153,7 +159,7 @@ public sealed partial class MainWindow
                 e.Handled = true;
             };
         }
-        ToolTipService.SetToolTip(LogicRuler, "拖动标尺选择 A/B。波形区滚轮缩放，左拖平移，右拖放大，双击添加时间标记。");
+        ToolTipService.SetToolTip(LogicRuler, "拖动标尺选择时间区间。波形区滚轮缩放，左拖平移，右拖放大，双击添加时间标记。");
         foreach (var input in new[] { LogicStart, LogicEnd })
             input.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) ReadBounds(); };
     }
@@ -235,9 +241,7 @@ public sealed partial class MainWindow
             e.Handled = true;
             return;
         }
-        double da = Math.Abs(x - LogicX(_a)), db = Math.Abs(x - LogicX(_b));
         _dragLogic = surface == LogicMap ? LogicDrag.Map : zoom ? LogicDrag.Zoom :
-            Math.Min(da, db) <= 8 ? da < db ? LogicDrag.A : LogicDrag.B :
             surface == LogicRuler ? LogicDrag.Select : LogicDrag.Pan;
         _anchor = _dragLogic is LogicDrag.Select or LogicDrag.Zoom ? CursorSample(x) : PickSample(x);
         if (_dragLogic == LogicDrag.Map) LogicMoved(sender, e);
@@ -282,29 +286,13 @@ public sealed partial class MainWindow
             return;
         }
         if (!click || surface == LogicMap) return;
-        if (surface == LinkedChart && action == LogicDrag.Zoom)
-        {
-            _b = Math.Max(_a + 1, CursorSample(point.Position.X));
-            ShowBounds();
-            return;
-        }
         if (action == LogicDrag.Zoom) return;
         if (DoubleLogicTap(surface, point.Position, point.Timestamp))
         {
-            if (surface == LinkedChart) LogicOverview(sender, new());
-            else AddTimeMark(CursorSample(point.Position.X));
+            AddTimeMark(CursorSample(point.Position.X));
             return;
         }
-        if (surface == LogicRuler) return;
-        if (surface == LinkedChart)
-        {
-            if (action == LogicDrag.Pan)
-            {
-                _a = Math.Min(_b - 1, CursorSample(point.Position.X));
-                ShowBounds();
-            }
-            return;
-        }
+        if (surface != LogicPlot) return;
         int index = Array.FindIndex(_listed, f => f.Channel == _snapPin && f.Start <= _anchor && f.End > _anchor);
         // Show the frame immediately. Delay recentering so a second tap can
         // place a marker at the original time, even over a decoded byte.
@@ -346,7 +334,7 @@ public sealed partial class MainWindow
         {
             if (_dragMark == 0) return;
             _timeMarks = _timeMarks.Move(_dragMark, CursorSample(LogicX(_anchor) + dx));
-            UpdateLogicMeasure();
+            UpdateLogicMeasure(_dragMark);
             return;
         }
         if (_dragLogic == LogicDrag.Map) { SetView((x - Axis) * cap.Count / WaveWidth, _right - _left); return; }
@@ -356,9 +344,7 @@ public sealed partial class MainWindow
             return;
         }
         long sample = CursorSample(x);
-        if (_dragLogic == LogicDrag.A) _a = Math.Min(sample, _b - 1);
-        else if (_dragLogic == LogicDrag.B) _b = Math.Max(sample, _a + 1);
-        else if (sample != _anchor && Math.Abs(dx) >= 2) { _a = Math.Min(_anchor, sample); _b = Math.Max(_anchor, sample); }
+        if (sample != _anchor && Math.Abs(dx) >= 2) { _a = Math.Min(_anchor, sample); _b = Math.Max(_anchor, sample); }
         ShowBounds();
     }
 
@@ -440,7 +426,7 @@ public sealed partial class MainWindow
         var ruler = LogicRuler;
         var plot = LogicPlot;
         var layout = LogicRows();
-        plot.Height = layout.Total;
+        plot.Height = Math.Max(layout.Total, Math.Floor(LogicScroll.ActualHeight));
         if (plot.ActualWidth < 180) return;
         plot.Children.Clear(); ruler.Children.Clear(); map.Children.Clear(); LogicFlags.Children.Clear();
         var ink = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.LightGray : Microsoft.UI.Colors.DimGray);
@@ -455,7 +441,12 @@ public sealed partial class MainWindow
         Band(map, blue, l, 1, r - l, 23, .14);
         Band(map, blue, l, 1, 2, 23, .95); Band(map, blue, r - 1, 1, 2, 23, .95);
         double first = LogicX(_a), last = LogicX(_b);
-        Band(plot, blue, Math.Max(Axis, first), 0, Math.Min(right, last) - Math.Max(Axis, first), plot.Height, .06);
+        if (HasLogicSelection)
+        {
+            double x = Math.Max(Axis, first), span = Math.Min(right, last) - x;
+            Band(plot, blue, x, 0, span, plot.Height, .08);
+            Band(ruler, blue, x, 23, span, 3, .75);
+        }
         double perTick = cap.Ms(_right - _left) * 90 / WaveWidth;
         double magnitude = Math.Pow(10, Math.Floor(Math.Log10(perTick)));
         double step = magnitude * new[] { 1, 2, 5, 10 }.FirstOrDefault(k => magnitude * k >= perTick, 10);
@@ -465,7 +456,7 @@ public sealed partial class MainWindow
             double x = Axis + (tick - startMs) * WaveWidth / cap.Ms(_right - _left);
             Band(plot, ink, x, 0, 1, plot.Height, .16);
             Band(ruler, ink, x, 21, 1, 5, .55);
-            if (Math.Abs(x - first) < 57 || Math.Abs(x - last) < 57 || x < Axis + 50 || x > right - 50) continue;
+            if (x < Axis + 50 || x > right - 50) continue;
             Mark(ruler, tick.ToString("0.#########"), x - 45, 2, 90, ink, true);
         }
         foreach (var previous in _logicLanes.Values) previous.Children.Clear();
@@ -510,15 +501,6 @@ public sealed partial class MainWindow
         }
         if (_channelMove is { Active: true } drag) ArrangeChannelMove(drag);
         if (_waveRows.Count > row) _waveRows.RemoveRange(row, _waveRows.Count - row);
-        foreach (var (x, label, color) in new[] { (first, "A", blue), (last, "B", violet) })
-        {
-            if (x < Axis || x > right) continue;
-            Band(plot, color, x, 0, 1.5, plot.Height, .95);
-            Band(ruler, color, x, 19, 1.5, 7, .95);
-            double flag = Math.Clamp(x - (label == "A" ? 20 : 0), Axis - 19, right - 4);
-            Band(ruler, color, flag, 1, 20, 20, .18);
-            Mark(ruler, label, flag, 2, 20, color, true);
-        }
         DrawTimeMarks(ink);
     }
 

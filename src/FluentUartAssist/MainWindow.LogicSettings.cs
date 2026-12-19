@@ -217,7 +217,7 @@ public sealed partial class MainWindow
             a.SelectionChanged += (_, _) => RefreshTitle();
             profile.SelectionChanged += (_, _) => Update();
             mixed.Click += (_, _) => Update();
-            Select(0);
+            Select(sender is Button { Tag: int index } && index >= 0 && index < drafts.Count ? index : 0);
             LogicPlan? next = null;
             PayloadField? nextField = null;
             int chosen = 0;

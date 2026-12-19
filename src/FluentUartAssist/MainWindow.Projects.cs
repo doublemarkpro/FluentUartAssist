@@ -88,7 +88,8 @@ public sealed partial class MainWindow
         using var job = _projectJob = new();
         var token = job.Token;
         LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
-            PowerLink.IsEnabled = LogicLink.IsEnabled = LogicSettings.IsEnabled = LogicSelect.IsEnabled = LogicAll.IsEnabled = false;
+            PowerLink.IsEnabled = LogicLink.IsEnabled = false;
+        SetLogicToolsEnabled(false);
         PowerProgress.Visibility = LogicProgress.Visibility = Visibility.Visible;
         PowerActivity.Text = LogicBusy.Text = "恢复分析工程";
         Notice.IsOpen = false;
@@ -157,7 +158,7 @@ public sealed partial class MainWindow
                 PowerProgress.Visibility = LogicProgress.Visibility = Visibility.Collapsed;
                 LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
                     PowerLink.IsEnabled = LogicLink.IsEnabled = true;
-                LogicSettings.IsEnabled = LogicAll.IsEnabled = LogicSelect.IsEnabled = _capture != null;
+                SetLogicToolsEnabled(true);
                 PowerExport.IsEnabled = _power != null;
                 PowerCopy.IsEnabled = HasMarkers;
             }
