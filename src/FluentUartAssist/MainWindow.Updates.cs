@@ -41,6 +41,7 @@ public sealed partial class MainWindow
 
     private void HideWorkspaces()
     {
+        EndChannelMove(false);
         _plotTimer.Stop();
         _onPlot = false;
         NavTerminal.IsChecked = NavPlot.IsChecked = false;

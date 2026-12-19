@@ -22,6 +22,8 @@ public sealed partial class MainWindow
     private int[] _filterPins = [];
     private LogicFrame[] _listed = [];
     private readonly HashSet<int> _visiblePins = [];
+    private int[] _logicOrder = [];
+    private IEnumerable<int> VisibleLogicPins => _logicOrder.Where(_visiblePins.Contains);
     private readonly Dictionary<int, LogicFrame[]> _byPin = [];
     private FrameSpec? _importedLogic;
     private int _profileIndex;
@@ -143,6 +145,8 @@ public sealed partial class MainWindow
 
     private void InstallCapture(string path, LogicCapture cap, LogicReport report)
     {
+        EndChannelMove(false);
+        _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();
         _capture = cap;
         _logicPath = path;
         _logicAuto = report.Plan.Buses.SequenceEqual(cap.Buses);
@@ -315,13 +319,17 @@ public sealed partial class MainWindow
             detail.AppendLine($"{v.Name}   {v.Text} {v.Unit}   {v.Raw}" + (v.Status == "正常" ? "" : " · " + v.Status));
         var format = LogicText.Resolve(f);
         if (f.Uart is { Readable: true } text)
-            detail.AppendLine(text.Preview(4096));
+        {
+            detail.Append(text.Raw);
+            if (text.LineEnding == "") detail.AppendLine();
+        }
         else if (f.Uart is { Mode: not LogicEncoding.Auto } failed)
             detail.AppendLine($"无法按 {LogicEncodings[(int)failed.Mode]} 显示为文本，请检查编码或串口参数。");
         if (format is not (LogicRadix.Hex or LogicRadix.Auto) && !(format == LogicRadix.Ascii && f.Uart?.Label == "ASCII"))
             detail.AppendLine(LogicText.Render(f, 4096));
         if (f.Bus == "I²C") detail.AppendLine(string.Join("  ", f.Symbols.Take(4096).Select(b => b.Nack ? "NACK" : "ACK")));
-        detail.AppendLine($"HEX · {f.Symbols.Length} B");
+        string ending = f.Uart?.LineEnding ?? "";
+        detail.AppendLine($"HEX · {f.Symbols.Length} B" + (ending == "" ? "" : $" · {ending}"));
         detail.Append(Packet.FormatHex(f.Symbols.Take(4096).Select(b => b.Value).ToArray()));
         if (f.Symbols.Length > 4096) detail.AppendLine("…（完整数据可导出 CSV）");
         LogicDetail.Text = detail.ToString();
@@ -358,7 +366,7 @@ public sealed partial class MainWindow
         _visiblePins.Add(f.Channel);
         LogicPlot.Height = LaneHeight * _visiblePins.Count;
         SetView((start + end) / 2.0, (end - start) * 1.45);
-        int index = _visiblePins.Order().ToList().IndexOf(f.Channel);
+        int index = VisibleLogicPins.ToList().IndexOf(f.Channel);
         LogicScroll.ChangeView(null, Math.Max(0, index * LaneHeight - 5), null, true);
     }
 

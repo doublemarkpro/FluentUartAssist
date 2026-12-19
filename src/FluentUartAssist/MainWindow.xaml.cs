@@ -181,6 +181,7 @@ public sealed partial class MainWindow : Window
         _logicFilterJob?.Cancel();
         _powerJob?.Cancel();
         _projectJob?.Cancel();
+        EndChannelMove(false);
         CloseNetworkWindow();
         await StopSlave();
         EndReorder(false);

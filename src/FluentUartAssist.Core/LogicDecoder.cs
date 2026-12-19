@@ -40,7 +40,7 @@ public sealed record LogicFrame(string Bus, int Channel, LogicSymbol[] Symbols, 
     public bool TimedOut { get; internal set; }
     public string Status => TimedOut ? "应答超时" : Error ?? "正常";
     public string Source => $"D{Channel} {Bus}";
-    public string Text => Uart?.Text ?? Encoding.UTF8.GetString(Bytes).Replace('\0', '·').Replace("\r", "␍").Replace("\n", "␊");
+    public string Text => Uart?.Text ?? LogicText.SingleLine(Encoding.UTF8.GetString(Bytes).Replace('\0', '·'));
 
     internal LogicFrame DecodeText(LogicEncoding mode, bool mixed)
     {

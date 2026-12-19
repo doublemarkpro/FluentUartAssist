@@ -14,17 +14,19 @@ public sealed class UartText
     public string Text { get; }
     public string Category { get; }
     public bool Readable => Label != "HEX";
-    private readonly string _raw;
+    public string Raw { get; }
+    public string LineEnding => Raw.EndsWith("\r\n", StringComparison.Ordinal) ? "CRLF" :
+        Raw.EndsWith('\r') ? "CR" : Raw.EndsWith('\n') ? "LF" : "";
     private readonly int _length, _preamble;
 
     private UartText(LogicEncoding mode, string label, string raw, int length, int preamble = 0)
     {
         Mode = mode;
         Label = label;
-        _raw = raw;
+        Raw = raw;
         _length = length;
         _preamble = preamble;
-        Text = raw.Replace("\r", "␍").Replace("\n", "␊").Replace("\t", "⇥");
+        Text = LogicText.SingleLine(raw);
         Category = raw.AsSpan().TrimStart().StartsWith("AT", StringComparison.OrdinalIgnoreCase) ? "AT" : label;
     }
 
@@ -70,7 +72,7 @@ public sealed class UartText
     public IEnumerable<(int Offset, int Length, Rune Character)> Characters()
     {
         int offset = _preamble;
-        foreach (var rune in _raw.EnumerateRunes())
+        foreach (var rune in Raw.EnumerateRunes())
         {
             int length = Label == "GBK" ? (rune.IsAscii || rune.Value == 0x20AC ? 1 : 2) : rune.Utf8SequenceLength;
             yield return (offset, length, rune);
@@ -87,6 +89,6 @@ public sealed class UartText
             if (offset + length > bytes) break;
             chars += rune.Utf16SequenceLength;
         }
-        return Text[..chars];
+        return LogicText.SingleLine(Raw[..chars]);
     }
 }

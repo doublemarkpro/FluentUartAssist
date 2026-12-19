@@ -18,7 +18,7 @@ public sealed partial class MainWindow
     private const double LaneHeight = 57;
     private double Axis => LogicPlot.ActualWidth < 650 ? 85 : 126;
     private double WaveWidth => Math.Max(1, LogicPlot.ActualWidth - Axis - 15);
-    private enum LogicDrag { None, A, B, Select, Map, Pan, Zoom }
+    private enum LogicDrag { None, A, B, Select, Map, Pan, Zoom, Channel }
     private LogicDrag _dragLogic;
     private long _panLeft;
     private ulong _lastClick;
@@ -105,6 +105,9 @@ public sealed partial class MainWindow
     private void InitLogicPointer()
     {
         LogicScroll.ViewChanged += (_, _) => ScheduleLogicDraw();
+        Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(CancelChannelKey), true);
+        LogicPlot.PointerCanceled += (_, e) => { if (e.Pointer.PointerId == _dragPointer) EndChannelMove(false); };
+        LogicPlot.Unloaded += (_, _) => EndChannelMove(false);
         foreach (var surface in new[] { LogicPlot, LogicRuler, LogicMap, LinkedChart })
         {
             surface.PointerPressed += LogicPressed;
@@ -112,7 +115,9 @@ public sealed partial class MainWindow
             surface.PointerReleased += LogicReleased;
             surface.PointerCaptureLost += (_, e) =>
             {
-                if (e.Pointer.PointerId == _dragPointer) _dragLogic = LogicDrag.None;
+                if (e.Pointer.PointerId != _dragPointer) return;
+                if (_dragLogic == LogicDrag.Channel) EndChannelMove(false);
+                else _dragLogic = LogicDrag.None;
             };
             surface.PointerWheelChanged += (_, e) =>
             {
@@ -158,12 +163,21 @@ public sealed partial class MainWindow
         var surface = (Canvas)sender;
         var point = e.GetCurrentPoint(surface);
         double x = point.Position.X;
+        if (surface == LogicPlot && x < Axis && point.Properties.IsLeftButtonPressed)
+        {
+            int index = (int)Math.Floor(point.Position.Y / LaneHeight);
+            if (_visiblePins.Count < 2 || index < 0 || index >= _visiblePins.Count || !surface.CapturePointer(e.Pointer)) return;
+            _dragPointer = e.Pointer.PointerId;
+            BeginChannelMove(index, e.GetCurrentPoint(LogicScroll).Position.Y);
+            e.Handled = true;
+            return;
+        }
         bool zoom = point.Properties.IsRightButtonPressed && surface != LogicMap;
         if (x < Axis || !(point.Properties.IsLeftButtonPressed || zoom) || !surface.CapturePointer(e.Pointer)) return;
         _dragPointer = e.Pointer.PointerId;
         _pressPoint = point.Position;
         _panLeft = _left;
-        _snapPin = surface == LogicPlot ? _visiblePins.Order().Skip((int)(point.Position.Y / LaneHeight)).FirstOrDefault(-1) :
+        _snapPin = surface == LogicPlot ? VisibleLogicPins.Skip((int)(point.Position.Y / LaneHeight)).FirstOrDefault(-1) :
             surface == LinkedChart ? -2 : -1;
         double da = Math.Abs(x - LogicX(_a)), db = Math.Abs(x - LogicX(_b));
         _dragLogic = surface == LogicMap ? LogicDrag.Map : zoom ? LogicDrag.Zoom :
@@ -177,6 +191,14 @@ public sealed partial class MainWindow
     private void LogicReleased(object sender, PointerRoutedEventArgs e)
     {
         if (_dragLogic == LogicDrag.None || _dragPointer != e.Pointer.PointerId) return;
+        if (_dragLogic == LogicDrag.Channel)
+        {
+            var at = e.GetCurrentPoint(LogicScroll).Position;
+            MoveChannel(at.Y);
+            EndChannelMove(at.X >= 0 && at.X <= LogicScroll.ActualWidth && at.Y >= 0 && at.Y <= LogicScroll.ActualHeight);
+            e.Handled = true;
+            return;
+        }
         var surface = (Canvas)sender;
         var point = e.GetCurrentPoint(surface);
         var action = _dragLogic;
@@ -224,6 +246,12 @@ public sealed partial class MainWindow
     private void LogicMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_capture is not { } cap || _dragLogic == LogicDrag.None || _dragPointer != e.Pointer.PointerId) return;
+        if (_dragLogic == LogicDrag.Channel)
+        {
+            MoveChannel(e.GetCurrentPoint(LogicScroll).Position.Y);
+            e.Handled = true;
+            return;
+        }
         double x = e.GetCurrentPoint((Canvas)sender).Position.X;
         double dx = x - _pressPoint.X;
         e.Handled = true;
@@ -357,39 +385,46 @@ public sealed partial class MainWindow
             if (Math.Abs(x - first) < 57 || Math.Abs(x - last) < 57 || x < Axis + 50 || x > right - 50) continue;
             Mark(ruler, tick.ToString("0.#########"), x - 45, 2, 90, ink, true);
         }
-        int index = 0, row = 0;
-        foreach (int pin in _visiblePins.Order())
+        foreach (var previous in _logicLanes.Values) previous.Children.Clear();
+        _logicLanes.Clear();
+        int index = -1, row = 0;
+        foreach (int pin in VisibleLogicPins)
         {
             var ch = cap.Channel(pin);
             var tone = LogicBrush(pin);
-            double y = index++ * LaneHeight;
-            if (y + 2 * LaneHeight < LogicScroll.VerticalOffset ||
-                y > LogicScroll.VerticalOffset + LogicScroll.ActualHeight + LaneHeight) continue;
-            Band(plot, ink, 0, y, right, 1, .16);
-            Mark(plot, "D" + pin, 10, y + 9, Axis - 12, tone);
+            double y = ++index * LaneHeight;
+            if (index != _channelMove?.From && (y + 2 * LaneHeight < LogicScroll.VerticalOffset ||
+                y > LogicScroll.VerticalOffset + LogicScroll.ActualHeight + LaneHeight)) continue;
+            var lane = new Canvas { Width = right, Height = LaneHeight };
+            _logicLanes.Add(index, lane);
+            Shape(plot, lane, 0, y);
+            Band(lane, ink, 0, 0, right, 1, .16);
+            Mark(lane, "D" + pin, 10, 9, Axis - 36, tone);
             string name = ch.Name == pin.ToString() || ch.Name == "" ?
                 _byPin.TryGetValue(pin, out var group) ? group[0].Bus : "数字" : ch.Name;
-            Mark(plot, name, 10, y + 28, Axis - 12, ink);
+            Mark(lane, name, 10, 28, Axis - 12, ink);
+            if (_visiblePins.Count > 1) AddChannelGrip(lane, ch.Label);
             double labelStart = 0, labelEnd = 0;
             if (SelectedLogic is { } f && f.Channel == pin)
             {
                 double from = Math.Max(Axis, LogicX(f.Start));
-                Band(plot, tone, from, y + 1, Math.Min(right, LogicX(f.End)) - from, LaneHeight - 2, .16);
+                Band(lane, tone, from, 1, Math.Min(right, LogicX(f.End)) - from, LaneHeight - 2, .16);
                 if (_highlightField is { } field)
                 {
                     double x = Math.Max(Axis, LogicX(field.Start)), end = Math.Min(right, LogicX(field.End));
-                    Band(plot, violet, x, y + 1, end - x, LaneHeight - 2, .24);
+                    Band(lane, violet, x, 1, end - x, LaneHeight - 2, .24);
                     string text = field.Value.Name + " = " + field.Value.Text + field.Value.Unit;
-                    if (end - x > 17 && Mark(plot, text, x, y + 36, end - x, ink, true, requireFit: true))
+                    if (end - x > 17 && Mark(lane, text, x, 36, end - x, ink, true, requireFit: true))
                     {
                         labelStart = x;
                         labelEnd = end;
                     }
                 }
             }
-            DrawSignal(ch, y, tone.Color, row++);
-            DrawByteLabels(pin, y, tone, labelStart, labelEnd);
+            DrawSignal(lane, ch, tone.Color, row++);
+            DrawByteLabels(lane, pin, tone, labelStart, labelEnd);
         }
+        if (_channelMove is { Active: true } drag) ArrangeChannelMove(drag);
         if (_waveRows.Count > row) _waveRows.RemoveRange(row, _waveRows.Count - row);
         foreach (var (x, label, color) in new[] { (first, "A", blue), (last, "B", violet) })
         {
@@ -405,14 +440,14 @@ public sealed partial class MainWindow
     private readonly List<Image> _waveRows = [];
     private uint[] _wavePixels = [];
 
-    private void DrawSignal(LogicChannel ch, double top, Color color, int row)
+    private void DrawSignal(Canvas lane, LogicChannel ch, Color color, int row)
     {
         // Paint at the monitor's native resolution. No line joins, miter spikes
         // or fractional pen widths when multiple edges land on the same pixel.
         double scale = Root.XamlRoot.RasterizationScale;
         int stroke = Math.Max(1, (int)Math.Round(1.4 * scale));
         int x = (int)Math.Round(Axis * scale);
-        int y = (int)Math.Round((top + 9) * scale) - stroke / 2;
+        int y = (int)Math.Round(9 * scale) - stroke / 2;
         int width = Math.Max(1, (int)Math.Round((Axis + WaveWidth) * scale) - x);
         int height = (int)Math.Round(23 * scale) + stroke;
         if (_waveRows.Count == row) _waveRows.Add(new Image { Stretch = Stretch.Fill, IsHitTestVisible = false });
@@ -427,10 +462,10 @@ public sealed partial class MainWindow
         bitmap.Invalidate();
         image.Width = width / scale;
         image.Height = height / scale;
-        Shape(LogicPlot, image, x / scale, y / scale);
+        Shape(lane, image, x / scale, y / scale);
     }
 
-    private void DrawByteLabels(int pin, double top, Brush color, double labelStart, double labelEnd)
+    private void DrawByteLabels(Canvas lane, int pin, Brush color, double labelStart, double labelEnd)
     {
         if (!_byPin.TryGetValue(pin, out var frames)) return;
         int lo = 0, hi = frames.Length;
@@ -450,8 +485,8 @@ public sealed partial class MainWindow
                 a = Math.Max(a, previous); b = Math.Min(b, limit);
                 if (b - a < 17 || a < labelEnd && b > labelStart) return;
                 var brush = error ? LogicBrush(4) : color;
-                Band(LogicPlot, brush, a, top + 36, b - a - 1, 18, .11);
-                Mark(LogicPlot, label, a, top + 36, b - a, brush, true);
+                Band(lane, brush, a, 36, b - a - 1, 18, .11);
+                Mark(lane, label, a, 36, b - a, brush, true);
                 previous = b;
             }
             var format = LogicText.Resolve(f);

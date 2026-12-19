@@ -7,6 +7,9 @@ public enum LogicRadix { Auto, Ascii, Hex, Decimal, Binary, Octal }
 
 public static class LogicText
 {
+    public static string SingleLine(string text) =>
+        text.Replace("\r", @"\r").Replace("\n", @"\n").Replace("\t", @"\t");
+
     public static string Classify(LogicSymbol[] symbols) => UartText.Decode(symbols, LogicEncoding.Auto).Category;
 
     public static LogicRadix Resolve(LogicFrame frame)
@@ -20,7 +23,7 @@ public static class LogicText
     {
         LogicRadix.Ascii or LogicRadix.Auto => b switch
         {
-            0 => "␀", 9 => "⇥", 10 => "␊", 13 => "␍", 32 => "␠",
+            0 => @"\0", 9 => @"\t", 10 => @"\n", 13 => @"\r", 32 => "SP",
             >= 33 and <= 126 => ((char)b).ToString(),
             _ => $"\\x{b:X2}"
         },

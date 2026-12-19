@@ -11,13 +11,18 @@ public sealed partial class MainWindow
     {
         if (_capture is not { } cap) return;
         var box = new StackPanel();
-        var checks = cap.Channels.Select(c => new CheckBox { Content = $"{c.Label}    ·    {c.Edges.Length:N0} 次跳变", IsChecked = _visiblePins.Contains(c.Id) }).ToArray();
+        var channels = _logicOrder.Select(cap.Channel).ToArray();
+        var checks = channels.Select(c => new CheckBox { Content = $"{c.Label}    ·    {c.Edges.Length:N0} 次跳变", IsChecked = _visiblePins.Contains(c.Id) }).ToArray();
+        box.Children.Add(new TextBlock { Text = "在波形左侧上下拖动通道名称即可调整顺序。", TextWrapping = TextWrapping.Wrap, FontSize = 13 });
         foreach (var check in checks) box.Children.Add(check);
         var dlg = Dialog("显示通道", new ScrollViewer { MaxHeight = 360, Content = box }, "应用");
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary || _closed) return;
+        if (!_logicOrder.SequenceEqual(_logicOrder.Order())) dlg.SecondaryButtonText = "按编号重排";
+        var result = await dlg.ShowAsync();
+        if (result == ContentDialogResult.None || _closed || _capture != cap) return;
         if (!checks.Any(c => c.IsChecked == true)) { Notify("至少显示一个通道。"); return; }
         _visiblePins.Clear();
-        for (int i = 0; i < checks.Length; i++) if (checks[i].IsChecked == true) _visiblePins.Add(cap.Channels[i].Id);
+        for (int i = 0; i < checks.Length; i++) if (checks[i].IsChecked == true) _visiblePins.Add(channels[i].Id);
+        if (result == ContentDialogResult.Secondary) _logicOrder = _logicOrder.Order().ToArray();
         ScheduleLogicDraw();
     }
 

@@ -770,7 +770,7 @@
                 <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,2*" RowSpacing="8" SizeChanged="SizeLogic">
                     <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Background="{ThemeResource Paper}">
                         <Grid Padding="8,3" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4">
-                            <Button x:Name="LogicChannels" Style="{StaticResource SubtleButtonStyle}" Content="通道" Click="ChooseLogicChannels"/>
+                            <Button x:Name="LogicChannels" Style="{StaticResource SubtleButtonStyle}" Content="通道" Click="ChooseLogicChannels" ToolTipService.ToolTip="显示、隐藏或恢复编号顺序。上下拖动左侧通道名称可以排序。"/>
                             <TextBlock Grid.Column="1" x:Name="LogicSummary" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
                             <Button Grid.Column="2" Style="{StaticResource LogTool}" Click="LogicPanLeft" AutomationProperties.Name="向左平移" ToolTipService.ToolTip="向左平移"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
                             <Button Grid.Column="3" Style="{StaticResource LogTool}" Click="LogicPanRight" AutomationProperties.Name="向右平移" ToolTipService.ToolTip="向右平移"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>

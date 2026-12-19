@@ -93,7 +93,7 @@ public class BenchTests
         try
         {
             var logic = Setup with { File = PathOf("input.dsl"), ProtocolFile = PathOf("local.fuaprotocol"), Mixed = true,
-                Decoders = [Setup.Decoders[0] with { TextEncoding = LogicEncoding.Gbk }] };
+                Decoders = [Setup.Decoders[0] with { TextEncoding = LogicEncoding.Gbk }], ChannelOrder = [5, 0, 2] };
             var power = new PowerSetup(PathOf("meter.dlog"), 101, .01, "test", ["hide"], 0, 100, 10, 11, 1, false, 0, null);
             var project = new BenchProject(logic, power, new(1, .1), false, true);
             var path = PathOf("review.fbproj");
@@ -107,6 +107,7 @@ public class BenchTests
             var copy = BenchProject.Read(path);
             Assert.Equal(project.Reference, copy.Reference);
             Assert.Equal(logic.Decoders, copy.Logic!.Decoders);
+            Assert.Equal(logic.ChannelOrder, copy.Logic.ChannelOrder);
             Assert.Equal(logic.ProtocolFile, copy.Logic.ProtocolFile);
             Assert.Equal(power.File, copy.Power!.File);
             Assert.True(copy.ExpandWaves);
@@ -119,6 +120,18 @@ public class BenchTests
                 Assert.Throws<InvalidDataException>(() => (project with { Logic = logic with { File = @"\\server\share\data.dsl" } }).Save(path));
         }
         finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void ChannelOrderMustMatchTheCaptureIncludingHiddenChannels()
+    {
+        var cap = new LogicCapture(Setup.Rate, Setup.Count,
+            [new(0, "", true, []), new(2, "", true, []), new(5, "", true, [])], Setup.Decoders);
+        Assert.Empty(Setup.Decode(cap, null, default).Frames);
+        Assert.Empty((Setup with { ChannelOrder = [5, 0, 2] }).Decode(cap, null, default).Frames);
+        foreach (int[] order in new int[][] { [5, 0], [5, 0, 5], [5, 0, 4] })
+            Assert.Throws<InvalidDataException>(() => (Setup with { ChannelOrder = order }).Decode(cap, null, default));
+        Assert.Throws<InvalidDataException>(() => (Setup with { Visible = [2, 2] }).Decode(cap, null, default));
     }
 
     [Fact]

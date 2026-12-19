@@ -99,8 +99,8 @@ public class LogicTests
         var report = new LogicReport(cap, plan, rows);
         Assert.Equal(new[] { "GBK", "UTF-8", "ASCII", "HEX" }, rows.Select(r => r.Uart!.Label));
         if (mixed) Assert.Equal(new[] { "GBK", "UTF-8", "AT", "HEX" }, rows.Select(r => r.Category));
-        Assert.Equal("状态 正常␍␊", LogicText.Render(rows[0], 50));
-        Assert.Equal("温度 21℃␍␊", LogicText.Render(rows[1], 50));
+        Assert.Equal("状态 正常\\r\\n", LogicText.Render(rows[0], 50));
+        Assert.Equal("温度 21℃\\r\\n", LogicText.Render(rows[1], 50));
         Assert.Equal("00 81 FF 0A", LogicText.Render(rows[3], 50));
         Assert.Equal(data, rows.SelectMany(r => r.Bytes).ToArray());
         Assert.Same(rows[0], Assert.Single(report.Filter(0, cap.Count, -1, false, "ch:D1 状态 type:GBK")));
@@ -111,6 +111,33 @@ public class LogicTests
         Assert.Contains("温度 21℃", output.ToString());
         Assert.Contains(Packet.FormatHex(legacy), output.ToString());
         Assert.DoesNotContain("�", output.ToString());
+    }
+
+    [Theory]
+    [InlineData("\r\n", @"\r\n", "CRLF")]
+    [InlineData("\r", @"\r", "CR")]
+    [InlineData("\n", @"\n", "LF")]
+    [InlineData("", "", "")]
+    public void PreserveLineBreaksInDetailsAndUsePlainEscapesInSingleLines(string ending, string escaped, string label)
+    {
+        var plan = new LogicPlan([Uart(1)], SplitLines: false);
+        string raw = "测\tA\r\nB" + ending;
+        var data = Encoding.UTF8.GetBytes(raw);
+        var cap = new LogicCapture(10000, 6000, [Serial(1, 0, data)], plan.Buses);
+        var f = Assert.Single(LogicDecoder.Decode(cap, plan));
+        Assert.Equal(raw, f.Uart!.Raw);
+        Assert.Equal(label, f.Uart.LineEnding);
+        Assert.Equal(@"测\tA\r\nB" + escaped, f.Text);
+        Assert.Equal(@"测\tA\r\n", f.Uart.Preview(7));
+        Assert.Equal(data, f.Bytes);
+        Assert.Equal(@"\r", LogicText.Symbol(13, LogicRadix.Ascii));
+        Assert.Equal(@"\n", LogicText.Symbol(10, LogicRadix.Auto));
+        var report = new LogicReport(cap, plan, [f]);
+        Assert.Same(f, Assert.Single(report.Filter(0, cap.Count, -1, false, @"A\r\nB")));
+        var output = new StringWriter();
+        report.WriteCsv(output, [f], WireDisplay.Default, default);
+        Assert.Equal(2, output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Contains(@"测\tA\r\nB" + escaped, output.ToString());
     }
 
     [Fact]
@@ -134,8 +161,8 @@ public class LogicTests
             [Serial(1, 0, [.. ambiguous, .. sample]), Serial(2, 10, ambiguous)], plan.Buses);
         var original = new LogicReport(cap, plan, LogicDecoder.Decode(cap, plan));
         var report = original.WithEncoding(1, LogicEncoding.Gbk);
-        Assert.Equal("¡␊", original.Frames[0].Text);
-        Assert.Equal("隆␊", report.Frames[0].Text);
+        Assert.Equal("¡\\n", original.Frames[0].Text);
+        Assert.Equal("隆\\n", report.Frames[0].Text);
         Assert.Equal(LogicEncoding.Gbk, report.Plan.Buses[0].TextEncoding);
         Assert.Equal(LogicEncoding.Auto, report.Plan.Buses[1].TextEncoding);
         Assert.Same(original.Frames[0].Symbols, report.Frames[0].Symbols);
@@ -143,7 +170,7 @@ public class LogicTests
         Assert.Same(original.Frames[2], report.Frames[2]);
         Assert.Null(report.Frames[2].Uart);
         Assert.True(report.Frames[2].Protocol!.Valid);
-        Assert.Equal("¡␊", report.WithEncoding(1, LogicEncoding.Auto).Frames[0].Text);
+        Assert.Equal("¡\\n", report.WithEncoding(1, LogicEncoding.Auto).Frames[0].Text);
         Assert.Throws<OperationCanceledException>(() => original.WithEncoding(1, LogicEncoding.Gbk, new(true)));
     }
 
@@ -153,7 +180,7 @@ public class LogicTests
         static UartText Decode(byte[] bytes, LogicEncoding mode = LogicEncoding.Auto) =>
             UartText.Decode(bytes.Select(b => new LogicSymbol(0, 1, b)).ToArray(), mode);
         var text = Decode([0xEF, 0xBB, 0xBF, .. "测🌡\n"u8]);
-        Assert.Equal("测🌡␊", text.Text);
+        Assert.Equal("测🌡\\n", text.Text);
         Assert.Equal(new[] { (3, 3), (6, 4), (10, 1) }, text.Characters().Select(c => (c.Offset, c.Length)));
         Assert.Equal("", text.Preview(5));
         Assert.Equal("测", text.Preview(9));
@@ -197,7 +224,7 @@ public class LogicTests
         var rows = frames.Where(f => f.Channel == 1).ToArray();
         Assert.Equal(bytes, rows.SelectMany(f => f.Bytes).ToArray());
         Assert.Equal(new[] { "AT", "协议", "协议", "ASCII", "HEX" }, rows.Select(f => f.Category));
-        Assert.Equal("AT+ID␍␊", LogicText.Render(rows[0], 20));
+        Assert.Equal("AT+ID\\r\\n", LogicText.Render(rows[0], 20));
         Assert.Equal("FF", LogicText.Render(rows[^1], 4));
         Assert.StartsWith("11000100", LogicText.Render(frames.First(f => f.Channel == 2), 1));
         Assert.All(frames.Where(f => f.Channel == 2), f => Assert.Null(f.Protocol));
@@ -266,7 +293,7 @@ public class LogicTests
         Assert.True(rows[0].TimedOut);
         Assert.Same(rows[0], Assert.Single(report.Filter(10, 210, -1, true, "51 0a")));
         Assert.Empty(report.Filter(11, 459, -1, false, ""));
-        Assert.Equal("A␊", Assert.Single(report.Filter(260, 460, 0, false, "A")).Text);
+        Assert.Equal("A\\n", Assert.Single(report.Filter(260, 460, 0, false, "A")).Text);
         Assert.Throws<OperationCanceledException>(() => LogicDecoder.Decode(cap, plan, new(true)));
     }
 

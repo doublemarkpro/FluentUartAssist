@@ -44,10 +44,10 @@ public sealed partial class MainWindow
         {
             var plan = r.Plan;
             if (_profileIndex == 2 && _protocolPath == null) throw new InvalidOperationException("请重新打开本地协议包。");
-            logic = new(_logicPath, cap.Rate, cap.Count, plan.Buses, _visiblePins.Order().ToArray(),
+            logic = new(_logicPath, cap.Rate, cap.Count, plan.Buses, VisibleLogicPins.ToArray(),
                 _left, _right, _a, _b, _rangeStart, _rangeEnd, LogicSnap.IsChecked == true, LogicFormat,
                 _profileIndex == 2 ? _protocolPath : null, _profileIndex == 1, plan.Mixed,
-                plan.Tx, plan.Rx, plan.TimeoutMs, plan.GapChars, plan.SplitLines, r.Field);
+                plan.Tx, plan.Rx, plan.TimeoutMs, plan.GapChars, plan.SplitLines, r.Field, _logicOrder);
         }
         if ((power || _timeline != null) && _power is { } log && _measuring is { } trace)
             meter = new(_powerPath, log.Count, log.Interval, trace.Key, _powerHidden.ToArray(),
@@ -117,6 +117,7 @@ public sealed partial class MainWindow
             {
                 EnsureLogic();
                 InstallCapture(s.File, data.cap!, data.report!);
+                if (s.ChannelOrder != null) _logicOrder = s.ChannelOrder;
                 _visiblePins.Clear();
                 _visiblePins.UnionWith(s.Visible);
                 _profileIndex = s.SessionRule ? 1 : s.ProtocolFile != null ? 2 : s.ManualField != null ? 3 : 0;

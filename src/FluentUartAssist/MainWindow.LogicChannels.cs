@@ -1,0 +1,127 @@
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+
+namespace FluentUartAssist;
+
+public sealed partial class MainWindow
+{
+    private readonly Dictionary<int, Canvas> _logicLanes = [];
+    private ChannelDrag? _channelMove;
+
+    private sealed class ChannelDrag(LogicChannelMove move, double y, double offset)
+    {
+        public readonly LogicChannelMove Move = move;
+        public int From => Move.From;
+        public readonly double Start = y + offset;
+        public double Y = y;
+        public bool Active;
+        public readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+        public readonly Dictionary<int, double> Positions = [];
+    }
+
+    private void AddChannelGrip(Canvas lane, string label)
+    {
+        var grip = (Border)((DataTemplate)Root.Resources["CommandGrip"]).LoadContent();
+        grip.Height = 24;
+        AutomationProperties.SetName(grip, "调整通道顺序 " + label);
+        ToolTipService.SetToolTip(grip, "上下拖动通道名称或手柄调整顺序，Esc 取消");
+        Shape(lane, grip, Axis - 27, 5);
+    }
+
+    private void BeginChannelMove(int from, double y)
+    {
+        _lastClick = 0;
+        _dragLogic = LogicDrag.Channel;
+        _channelMove = new(new(_logicOrder, _visiblePins, from, LaneHeight), y, LogicScroll.VerticalOffset);
+    }
+
+    private void CancelChannelKey(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Escape || _channelMove == null) return;
+        EndChannelMove(false);
+        args.Handled = true;
+    }
+
+    private void MoveChannel(double y)
+    {
+        if (_channelMove is not { } drag) return;
+        drag.Y = y;
+        double delta = y + LogicScroll.VerticalOffset - drag.Start;
+        if (!drag.Active)
+        {
+            if (Math.Abs(delta) < 4) return;
+            drag.Active = true;
+            drag.Timer.Tick += ChannelMoveTick;
+            drag.Timer.Start();
+        }
+        drag.Move.Update(delta);
+        ArrangeChannelMove(drag);
+    }
+
+    private void ChannelMoveTick(object? sender, object args)
+    {
+        if (_channelMove is not { Active: true } drag || !ReferenceEquals(sender, drag.Timer)) return;
+        if (_closed || _exiting || LogicLayout.Visibility != Visibility.Visible)
+        {
+            EndChannelMove(false);
+            return;
+        }
+        double edge = Math.Min(32, LogicScroll.ActualHeight / 4);
+        double speed = drag.Y < edge ? drag.Y - edge : Math.Max(0, drag.Y - LogicScroll.ActualHeight + edge);
+        if (speed != 0)
+        {
+            double offset = Math.Clamp(LogicScroll.VerticalOffset + Math.Clamp(speed / 2, -15, 15), 0, LogicScroll.ScrollableHeight);
+            if (offset != LogicScroll.VerticalOffset) LogicScroll.ChangeView(null, offset, null, true);
+        }
+        MoveChannel(drag.Y);
+    }
+
+    // Move labels, annotations and the actual signal together. Keep the ruler,
+    // time cursors and the linked N6705 chart stationary.
+    private void ArrangeChannelMove(ChannelDrag drag)
+    {
+        foreach (var (index, lane) in _logicLanes)
+        {
+            double target = drag.Move.Position(index);
+            if (index == drag.From)
+            {
+                if (Canvas.GetZIndex(lane) != 1)
+                {
+                    Canvas.SetZIndex(lane, 1);
+                    lane.Background = ((Panel)VisualTreeHelper.GetParent(LogicScroll)).Background;
+                    var accent = LogicBrush(VisibleLogicPins.ElementAt(index));
+                    Band(lane, accent, 0, 0, lane.Width, LaneHeight, .08);
+                    Band(lane, accent, 0, 0, 3, LaneHeight, 1);
+                    Band(lane, accent, 0, 0, lane.Width, 1, .7);
+                    Band(lane, accent, 0, LaneHeight - 1, lane.Width, 1, .7);
+                }
+                Canvas.SetTop(lane, target);
+            }
+            else
+            {
+                double previous = drag.Positions.GetValueOrDefault(index, index * LaneHeight);
+                double y = Math.Abs(previous - target) < .5 ? target : previous + (target - previous) * .36;
+                drag.Positions[index] = y;
+                Canvas.SetTop(lane, y);
+            }
+        }
+    }
+
+    private void EndChannelMove(bool commit)
+    {
+        if (_channelMove is not { } drag) return;
+        _channelMove = null;
+        _dragLogic = LogicDrag.None;
+        drag.Timer.Stop();
+        drag.Timer.Tick -= ChannelMoveTick;
+        LogicPlot.ReleasePointerCaptures();
+        if (!drag.Active) return;
+        if (commit && drag.From != drag.Move.To) _logicOrder = drag.Move.Result();
+        ScheduleLogicDraw();
+    }
+}
