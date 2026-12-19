@@ -59,6 +59,8 @@ public sealed partial class MainWindow
         WireLayout.Visibility = Visibility.Collapsed;
         NavLogic.IsChecked = false;
         LogicLayout.Visibility = Visibility.Collapsed;
+        NavFlash.IsChecked = false;
+        FlashLayout.Visibility = Visibility.Collapsed;
         NavPower.IsChecked = false;
         PowerLayout.Visibility = Visibility.Collapsed;
     }
@@ -250,6 +252,7 @@ public sealed partial class MainWindow
         foreach (var window in _windows.Members)
         {
             string? reason = window._saving ? "正在保存日志" :
+                window._flashTask != null ? "正在处理烧录任务" :
                 window.AnalysisBusy ? "正在处理分析文件" :
                 window._busy || window._exiting || window._closed ? "正在切换连接或关闭" :
                 window._networkDialog != null || window._commandDialogOpen ? "有未完成的对话框" :

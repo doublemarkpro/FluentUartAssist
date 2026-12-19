@@ -19,3 +19,15 @@ TestResults/
 *.dlog
 *.dlog.xz
 *.fbproj
+*.hex
+*.ihex
+*.bin
+*.elf
+*.out
+*.srec
+*.jflash
+*.ccxml
+*.ufsettings
+*.fbflash
+*.a43
+*.ti-txt

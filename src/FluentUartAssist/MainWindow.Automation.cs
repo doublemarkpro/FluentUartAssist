@@ -21,6 +21,7 @@ public sealed partial class MainWindow
 
     private void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
     {
+        if (_flashTask != null) { e.Cancel = true; Notify("请等待烧录任务结束后再关闭窗口。"); return; }
         if (_exiting) { e.Cancel = true; return; }
         if (_netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;

@@ -37,7 +37,7 @@ try {
         $mode = $Standalone.ToString().ToLowerInvariant()
         dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained $mode "-p:WindowsAppSDKSelfContained=$mode" --artifacts-path "$stage/build-$mode" -o $app -p:DebugType=None -p:DebugSymbols=false --nologo
         if ($LASTEXITCODE) { throw 'Publish failed' }
-        foreach ($file in 'FluentUartAssist.exe','FluentUartAssist.pri','MainWindow.xbf','NetworkWindow.xbf','App.xbf','Assets/Logo.ico','Assets/Logo.png','ExcelDataReader.dll','MQTTnet.dll') {
+        foreach ($file in 'FluentUartAssist.exe','FetBridge.exe','FluentUartAssist.pri','MainWindow.xbf','NetworkWindow.xbf','App.xbf','Assets/Logo.ico','Assets/Logo.png','ExcelDataReader.dll','MQTTnet.dll') {
             if (!(Test-Path -LiteralPath "$app/$file")) { throw "Missing publish file $file" }
         }
         foreach ($file in 'onnxruntime.dll','DirectML.dll','Microsoft.Windows.Search.dll','Microsoft.Windows.Widgets.dll') {
@@ -82,6 +82,14 @@ try {
     $light = Join-Path $stage 'installer'
     Publish-Package $app $true
     Publish-Package $light $false
+    foreach ($payload in $app,$light) {
+        $private = Get-ChildItem -LiteralPath $payload -File -Recurse | Where-Object {
+            $_.Extension -in '.hex','.ihex','.a43','.bin','.out','.elf','.srec','.jflash','.ccxml','.ufsettings',
+                '.fbflash','.fbproj','.fuaprotocol','.dsl','.dlog','.dpapi','.p8','.key' -or
+            $_.Name -like '*.dlog.xz' -or $_.Name -in 'MSP430.dll','MSP430-TI.dll','JFlash.exe','DSLite.exe','STM32_Programmer_CLI.exe'
+        }
+        if ($private) { throw 'Unexpected private data, firmware, or vendor tool in release payload' }
+    }
     $exe = "$app/FluentUartAssist.exe"
     $lightExe = "$light/FluentUartAssist.exe"
 
