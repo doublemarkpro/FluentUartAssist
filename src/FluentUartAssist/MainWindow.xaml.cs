@@ -174,6 +174,7 @@ public sealed partial class MainWindow : Window
 
     private async void OnClosed(object sender, WindowEventArgs args)
     {
+        SaveFlashProfiles();
         SavePreferences();
         _closed = true;
         _logicJob?.Cancel();
@@ -245,6 +246,7 @@ public sealed partial class MainWindow : Window
         title.ButtonHoverForegroundColor = title.ButtonForegroundColor;
         if (_onPlot) DrawPlot();
         RefreshChannelInk();
+        RefreshFlashInk();
         if (MeasurePane.Visibility == Visibility.Visible) BuildMeasureRows();
         if (LogicLayout.Visibility == Visibility.Visible) ScheduleLogicDraw();
         if (PowerLayout.Visibility == Visibility.Visible) RefreshPowerTheme();

@@ -39,10 +39,12 @@ public sealed class FlashTests : IDisposable
         Assert.Throws<InvalidDataException>(() => FirmwareFile.ParseHex(Encoding.ASCII.GetBytes(hex), 0x100000));
 
     [Fact]
-    public void DualSlotRequiresAddressAndRejectsOverlap()
+    public void DualSlotRequiresAddressAndRejectsConflictingOverlap()
     {
         var o = Plan(FlashBackend.Msp430, Save("app.bin", [1,2])) with
-            { Slots = 2, Boot = Save("boot.bin", [2,3]), Address = "ff00", BootAddress = "ff01" };
+            { Slots = 2, Boot = Save("boot.bin", [2,3]), Address = "ff00", BootAddress = "ff00" };
+        using (var compatible = FlashPlan.Prepare(o with { BootAddress = "ff01" }, FlashOperation.Program, true))
+            Assert.Equal(new byte[] { 1, 2, 3 }, Assert.Single(compatible.Blocks).Data);
         Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o, FlashOperation.Program, true));
         Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Address = "" }, FlashOperation.Program, true));
         using var plan = FlashPlan.Prepare(o with { Address = "9000" }, FlashOperation.Program, true);

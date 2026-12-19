@@ -31,6 +31,7 @@ public interface IMspMemory
 {
     byte[] Read(int address, int length);
     void Erase(int address, int length);
+    void EraseMain(int address, int length) => throw new NotSupportedException("不支持整主区擦除。");
     void Write(int address, byte[] bytes);
     void Reset();
 }
@@ -88,25 +89,43 @@ public static class MspProgrammer
     }
 }
 
-public sealed class FetSession : IMspMemory, IDisposable
+public sealed class FetSession : IMspMemory, IAsyncDisposable
 {
     private readonly Process _process;
     private readonly Action<string> _log;
     private bool _finished;
     public MspDevice Device { get; }
 
-    public FetSession(string dll, string port, int protocol, int supply, int speed, Action<string> log)
+    private static Process Open(string dll, params string[] args)
     {
-        _log = log;
         if (!Path.IsPathFullyQualified(dll) || !File.Exists(dll) || !dll.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
             throw new FileNotFoundException("请选择本机可信的 32 位 TI MSPDebugStack DLL。");
         var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "FetBridge.exe"))
         {
             UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
-            CreateNoWindow = true, ArgumentList = { dll, "connect", port, protocol.ToString(), supply.ToString(), speed.ToString() }
+            CreateNoWindow = true, ArgumentList = { dll }
         };
-        _process = Process.Start(info) ?? throw new IOException("无法启动 FET 驱动进程。");
+        foreach (var arg in args) info.ArgumentList.Add(arg);
+        return Process.Start(info) ?? throw new IOException("无法启动 FET 驱动进程。");
+    }
+
+    public static async Task<List<(string Port, bool Busy)>> PortsAsync(string dll)
+    {
+        using var process = Open(dll, "ports");
+        var result = new List<(string, bool)>();
+        var output = await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0) throw new IOException("枚举失败 · " + output.Trim());
+        foreach (string line in output.Split('\n'))
+            if (line.StartsWith("FREE ") || line.StartsWith("BUSY ")) result.Add((line[5..].Trim(), line.StartsWith("BUSY ")));
+        return result;
+    }
+
+    public FetSession(string dll, string port, int protocol, int supply, int speed, Action<string> log)
+    {
+        _log = log;
+        _process = Open(dll, "connect", port, protocol.ToString(), supply.ToString(), speed.ToString());
         try
         {
             var parts = Reply().Split('|');
@@ -123,7 +142,7 @@ public sealed class FetSession : IMspMemory, IDisposable
         {
             if (line.StartsWith("OK ")) return line[3..];
             if (line.StartsWith("ERR ")) throw new IOException(line[4..]);
-            _log(line);
+            _log(line.StartsWith("LOG ") ? line[4..] : line);
         }
         throw new IOException("FET 驱动进程意外结束，请检查目标状态和驱动版本。");
     }
@@ -134,6 +153,7 @@ public sealed class FetSession : IMspMemory, IDisposable
     }
     public byte[] Read(int address, int length) => Convert.FromBase64String(Request($"read {address} {length}"));
     public void Erase(int address, int length) => Request($"erase {address} {length}");
+    public void EraseMain(int address, int length) => Request($"main {address} {length}");
     public void Write(int address, byte[] bytes) => Request($"write {address} {bytes.Length} {Convert.ToBase64String(bytes)}");
     public void Reset() => Request("reset");
     public void Finish()
@@ -142,10 +162,10 @@ public sealed class FetSession : IMspMemory, IDisposable
         _finished = true;
         if (Reply() != "closed") throw new IOException("FET 会话未正常结束。");
     }
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         if (!_finished) _process.StandardInput.Close();
-        _process.WaitForExit();
+        await _process.WaitForExitAsync().ConfigureAwait(false);
         _process.Dispose();
     }
 }

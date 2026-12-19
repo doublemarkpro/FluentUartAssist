@@ -10,18 +10,30 @@
             <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
                     <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="BootTint" Color="#102563EB"/>
+                        <SolidColorBrush x:Key="AppTint" Color="#100D9488"/>
+                        <SolidColorBrush x:Key="BootInk" Color="#185EC2"/>
+                        <SolidColorBrush x:Key="AppInk" Color="#03766A"/>
                         <SolidColorBrush x:Key="Paper" Color="#FCFFFFFF"/>
                         <SolidColorBrush x:Key="DrawerSurface" Color="#FFFFFF"/>
                         <SolidColorBrush x:Key="Receive" Color="#007865"/>
                         <SolidColorBrush x:Key="Transmit" Color="#704BB8"/>
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Dark">
+                        <SolidColorBrush x:Key="BootTint" Color="#223B82F6"/>
+                        <SolidColorBrush x:Key="AppTint" Color="#202DD4BF"/>
+                        <SolidColorBrush x:Key="BootInk" Color="#89BAFF"/>
+                        <SolidColorBrush x:Key="AppInk" Color="#5FE2C8"/>
                         <SolidColorBrush x:Key="Paper" Color="#202125"/>
                         <SolidColorBrush x:Key="DrawerSurface" Color="#202125"/>
                         <SolidColorBrush x:Key="Receive" Color="#54E0C0"/>
                         <SolidColorBrush x:Key="Transmit" Color="#C1A3FF"/>
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="BootTint" Color="{ThemeResource SystemColorWindowColor}"/>
+                        <SolidColorBrush x:Key="AppTint" Color="{ThemeResource SystemColorWindowColor}"/>
+                        <SolidColorBrush x:Key="BootInk" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                        <SolidColorBrush x:Key="AppInk" Color="{ThemeResource SystemColorWindowTextColor}"/>
                         <SolidColorBrush x:Key="Paper" Color="{ThemeResource SystemColorWindowColor}"/>
                         <SolidColorBrush x:Key="DrawerSurface" Color="{ThemeResource SystemColorWindowColor}"/>
                         <SolidColorBrush x:Key="Receive" Color="{ThemeResource SystemColorWindowTextColor}"/>
@@ -247,122 +259,135 @@
                 </Grid>
             </Grid>
             <InfoBar Grid.Row="1" x:Name="Notice" Margin="0,0,0,12" Severity="Error" IsOpen="False"/>
-            <Grid x:Name="FlashLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,*,Auto" RowSpacing="10">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                    <ComboBox x:Name="FlashKind" Width="240" SelectionChanged="SwitchFlash">
-                        <ComboBoxItem Content="MSP430   ·   TI FET"/>
-                        <ComboBoxItem Content="STM32   ·   ST-LINK"/>
-                        <ComboBoxItem Content="STM32   ·   J-Flash"/>
-                        <ComboBoxItem Content="C2000   ·   TI XDS"/>
-                        <ComboBoxItem Content="STM32   ·   J-Link / Cube"/>
+            <Grid x:Name="FlashLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="48,*,Auto" RowSpacing="8" SizeChanged="ResizeFlash">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
+                    <TextBlock x:Name="FlashTitle" Text="固件烧录" VerticalAlignment="Center" FontSize="23" FontWeight="SemiBold"/>
+                    <ComboBox Grid.Column="1" x:Name="FlashKind" VerticalAlignment="Center" Width="218" SelectionChanged="SwitchFlash" AutomationProperties.Name="烧录平台">
+                        <ComboBoxItem Content="MSP430 · TI FET"/><ComboBoxItem Content="STM32 · ST-LINK"/>
+                        <ComboBoxItem Content="STM32 · J-Flash"/><ComboBoxItem Content="C2000 · TI XDS"/>
+                        <ComboBoxItem Content="STM32 · J-Link / Cube"/>
                     </ComboBox>
-                    <TextBlock x:Name="FlashStatus" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="就绪"/>
-                    <Button Grid.Column="2" Content="离线预检" x:Name="FlashPreview" Click="FlashAction" Tag="preview"/>
-                </Grid>
-                <Grid Grid.Row="1" ColumnDefinitions="3*,2*" RowDefinitions="*,Auto" x:Name="FlashBody" SizeChanged="ResizeFlash" ColumnSpacing="10">
-                    <ScrollViewer x:Name="FlashForm" Padding="0,0,4,0" HorizontalScrollMode="Disabled">
-                        <StackPanel Spacing="10">
-                            <Grid Style="{StaticResource Panel}" Padding="14,12,14,14">
-                                <StackPanel Spacing="9">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock x:Name="FlashToolTitle" FontWeight="SemiBold" VerticalAlignment="Center" Text="烧录工具"/>
-                                        <Button Grid.Column="1" x:Name="FindFlashTool" Content="查找工具" Style="{StaticResource SubtleButtonStyle}" Click="FindFlash"/>
-                                    </Grid>
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                                        <TextBox x:Name="FlashTool" PlaceholderText="选择本机已安装的厂商工具"/>
-                                        <Button Grid.Column="1" Content="浏览" Click="PickFlash" Tag="tool"/>
-                                    </Grid>
-                                    <Grid x:Name="FlashMsp" ColumnDefinitions="*,*,*" ColumnSpacing="6">
-                                        <ComboBox x:Name="FlashInterface" SelectedIndex="0" HorizontalAlignment="Stretch">
-                                            <ComboBoxItem Content="JTAG / SBW"/><ComboBoxItem Content="JTAG"/><ComboBoxItem Content="SBW"/>
-                                        </ComboBox>
-                                        <ComboBox Grid.Column="1" x:Name="FlashSupply" SelectedIndex="0" HorizontalAlignment="Stretch">
-                                            <ComboBoxItem Content="外部供电"/><ComboBoxItem Content="FET 3.3 V"/>
-                                        </ComboBox>
-                                        <ComboBox Grid.Column="2" x:Name="FlashSpeed" SelectedIndex="0" HorizontalAlignment="Stretch">
-                                            <ComboBoxItem Content="默认速率"/><ComboBoxItem Content="高速"/><ComboBoxItem Content="中速"/><ComboBoxItem Content="低速"/>
-                                        </ComboBox>
-                                    </Grid>
-                                    <Grid x:Name="FlashProbeRow" ColumnDefinitions="*,*" ColumnSpacing="6">
-                                        <TextBox x:Name="FlashProbe" PlaceholderText="端口（自动选择）"/>
-                                        <TextBox x:Name="FlashExpected" Grid.Column="1" PlaceholderText="预期型号（可选）"/>
-                                    </Grid>
-                                    <Grid x:Name="FlashConfigRow" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                                        <ComboBox x:Name="FlashDsp" SelectedIndex="0" Width="120">
-                                            <ComboBoxItem Content="F2806"/><ComboBoxItem Content="F28035"/>
-                                        </ComboBox>
-                                        <TextBox Grid.Column="1" x:Name="FlashConfig"/>
-                                        <Button Grid.Column="2" Content="浏览" Click="PickFlash" Tag="config"/>
-                                    </Grid>
-                                    <TextBlock x:Name="FlashHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
-                                </StackPanel>
-                            </Grid>
-                            <Grid Style="{StaticResource Panel}" Padding="14,12,14,14">
-                                <StackPanel Spacing="10">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock Text="固件映像" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" x:Name="FlashSlots" SelectedIndex="0" SelectionChanged="SelectFlashSlots" Width="152">
-                                            <ComboBoxItem Content="仅 APP"/><ComboBoxItem Content="仅 BOOT"/><ComboBoxItem Content="BOOT + APP"/>
-                                        </ComboBox>
-                                    </Grid>
-                                    <TextBlock x:Name="FlashBootName" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-                                    <Grid x:Name="FlashBootRow" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,-4,0,0">
-                                        <TextBox x:Name="FlashBoot" PlaceholderText="BOOT · HEX / BIN" TextChanged="FlashPathChanged"/>
-                                        <TextBox Grid.Column="1" x:Name="FlashBootAddress" PlaceholderText="BIN 基址" Width="118" ToolTipService.ToolTip="十六进制起始地址"/>
-                                        <Button Grid.Column="2" Content="浏览" Click="PickFlash" Tag="boot"/>
-                                    </Grid>
-                                    <TextBlock x:Name="FlashFileName" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-                                    <Grid x:Name="FlashFileRow" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,-4,0,0">
-                                        <TextBox x:Name="FlashFile" TextChanged="FlashPathChanged"/>
-                                        <TextBox Grid.Column="1" x:Name="FlashAddress" PlaceholderText="BIN 基址" Width="118" ToolTipService.ToolTip="十六进制起始地址"/>
-                                        <Button Grid.Column="2" Content="浏览" Click="PickFlash" Tag="image"/>
-                                    </Grid>
-                                    <CheckBox x:Name="FlashRun" Content="校验通过后运行" IsChecked="True"/>
-                                </StackPanel>
-                            </Grid>
-                            <Grid Style="{StaticResource Panel}" Padding="14,6,14,8">
-                                <StackPanel Spacing="8">
-                                    <CheckBox x:Name="FlashSerial" Content="烧录后检查串口输出" Click="ToggleFlashSerial"/>
-                                    <StackPanel x:Name="FlashSerialOptions" Visibility="Collapsed" Spacing="8">
-                                        <TextBlock Text="使用上方已连接的串口。查询留空时监听本次启动输出。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                                        <TextBox x:Name="FlashQuery" PlaceholderText="可选查询指令 · UTF-8，支持 \r\n"/>
-                                        <Grid ColumnDefinitions="*,120" ColumnSpacing="6">
-                                            <TextBox x:Name="FlashMatch" PlaceholderText="预期文本或版本号" Header="匹配内容"/>
-                                            <TextBox x:Name="FlashTimeout" Grid.Column="1" Header="超时 (秒)" Text="10"/>
-                                        </Grid>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Grid>
-                        </StackPanel>
-                    </ScrollViewer>
-                    <Grid Grid.Column="1" x:Name="FlashResult" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*">
-                        <Grid ColumnDefinitions="*,Auto,Auto" Padding="14,6,6,6" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
-                            <TextBlock Text="执行记录" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" Content="清空" Click="ClearFlash" Style="{StaticResource SubtleButtonStyle}" x:Name="FlashClear"/>
-                            <Button Grid.Column="2" Click="ExportFlash" Style="{StaticResource Tool}" ToolTipService.ToolTip="导出本地报告" AutomationProperties.Name="导出报告">
-                                <FontIcon Glyph="&#xE74E;" FontSize="15"/>
-                            </Button>
-                        </Grid>
-                        <ProgressBar Grid.Row="1" x:Name="FlashProgress" Height="3" Visibility="Collapsed"/>
-                        <ScrollViewer x:Name="FlashScroll" Grid.Row="2" Padding="14,10,16,10">
-                            <TextBlock x:Name="FlashLog" TextWrapping="Wrap" LineHeight="20" FontFamily="Consolas" FontSize="13" IsTextSelectionEnabled="True"/>
-                        </ScrollViewer>
-                        <StackPanel Grid.Row="2" x:Name="FlashEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsHitTestVisible="False">
-                            <FontIcon Glyph="&#xE9D5;" FontSize="24" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                            <TextBlock Text="先检查固件" HorizontalAlignment="Center" FontWeight="SemiBold"/>
-                            <TextBlock Text="离线预检不会连接设备" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
-                        </StackPanel>
-                    </Grid>
-                </Grid>
-                <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                    <StackPanel x:Name="FlashTools" Orientation="Horizontal" Spacing="6">
-                        <Button x:Name="FlashId" Content="识别" Tag="Identify" Click="FlashAction"/>
-                        <Button x:Name="FlashRead" Content="读回 BIN" Tag="Read" Click="FlashAction"/>
-                        <Button x:Name="FlashReset" Content="复位" Tag="Reset" Click="FlashAction"/>
-                        <Button x:Name="FlashVerify" Content="仅校验" Tag="Verify" Click="FlashAction"/>
+                    <TextBlock Grid.Column="2" x:Name="FlashTarget" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="FlashId" Content="识别" Click="FlashAction" Tag="Identify"/>
+                        <Button x:Name="FlashRead" Content="读取" Click="ShowFlashMemory"/>
+                        <DropDownButton Content="操作" x:Name="FlashOperations">
+                            <DropDownButton.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem x:Name="FlashPreview" Text="检查固件文件" Click="FlashAction" Tag="preview"/>
+                                    <MenuFlyoutItem x:Name="FlashMerge" Text="合并固件为 HEX…" Click="FlashMergeFiles"/>
+                                    <MenuFlyoutItem Text="导出执行记录…" Click="ExportFlash"/>
+                                </MenuFlyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
+                        <Button x:Name="FlashSettingsLink" Click="FlashGoSettings" AutomationProperties.Name="固件烧录设置" ToolTipService.ToolTip="系统设置 · 固件烧录">
+                            <FontIcon Glyph="&#xE713;" FontSize="15"/>
+                        </Button>
                     </StackPanel>
-                    <Button Grid.Column="1" x:Name="FlashStop" Content="停止" IsEnabled="False" Click="StopFlash"/>
-                    <Button Grid.Column="2" x:Name="FlashStart" Content="烧录并校验" Tag="Program" MinWidth="116" Style="{StaticResource AccentButtonStyle}" Click="FlashAction"/>
+                </Grid>
+                <ScrollViewer Grid.Row="1" x:Name="FlashSurface" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                    <Grid x:Name="FlashBody" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
+                        <Grid x:Name="FlashModes" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <ToggleButton x:Name="FlashBoth" Content="完整烧录" Tag="2" Click="FlashPreset" MinWidth="92"/>
+                                <ToggleButton x:Name="FlashJustBoot" Content="仅 BOOT" Tag="1" Click="FlashPreset" MinWidth="88"/>
+                                <ToggleButton x:Name="FlashJustApp" Content="仅 APP" Tag="0" Click="FlashPreset" MinWidth="88"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" x:Name="FlashSummary" Style="{StaticResource Caption}" VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                        </Grid>
+                        <Grid Grid.Row="1" x:Name="FlashFiles" ColumnDefinitions="*,*" ColumnSpacing="10" Height="178">
+                            <Grid x:Name="FlashBootCard" Grid.Column="0" Style="{StaticResource Panel}" RowDefinitions="Auto,*" RowSpacing="8" Padding="12,9,12,12" AllowDrop="True" DragOver="FlashDragOver" Drop="FlashDrop" Tag="boot">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
+                                    <CheckBox x:Name="UseBoot" MinWidth="22" Padding="0" Click="FlashOption" AutomationProperties.Name="包含 BOOT"/>
+                                    <TextBlock Grid.Column="1" x:Name="BootHeading" Text="BOOT  引导程序" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="3" x:Name="BootHexBase" FontFamily="Consolas" VerticalAlignment="Center" Margin="8,0" Visibility="Collapsed" MinWidth="88"/>
+                                    <TextBlock Grid.Column="2" x:Name="BootBaseHint" Text="起始地址" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="3" x:Name="FlashBootAddress" FontFamily="Consolas" Width="116" MaxLength="10" TextChanged="FlashBaseChanged" AutomationProperties.Name="BOOT 起始地址" ToolTipService.ToolTip="BIN 使用十六进制起始地址，HEX 使用文件内地址"/>
+                                </Grid>
+                                <Grid Grid.Row="1" Background="{ThemeResource BootTint}" CornerRadius="6">
+                                    <Rectangle StrokeDashArray="5,4" RadiusX="6" RadiusY="6" Stroke="{ThemeResource ControlStrokeColorSecondaryBrush}"/>
+                                    <Button x:Name="BootBrowse" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Style="{StaticResource SubtleButtonStyle}" Padding="12,4" Click="PickFlash" Tag="boot" AutomationProperties.Name="选择 BOOT 文件">
+                                        <StackPanel Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <FontIcon x:Name="BootIcon" Glyph="&#xE8E5;" FontSize="24" Foreground="{ThemeResource BootInk}"/>
+                                            <TextBlock x:Name="BootName" Text="浏览或拖入文件" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                            <TextBlock x:Name="BootDetail" Text="Intel HEX  /  BIN" Style="{StaticResource Caption}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BootRemove" HorizontalAlignment="Right" VerticalAlignment="Top" Click="RemoveFlashFile" Tag="boot" Style="{StaticResource Tool}" Visibility="Collapsed" ToolTipService.ToolTip="移除文件" AutomationProperties.Name="移除 BOOT 文件">
+                                        <FontIcon Glyph="&#xE711;" FontSize="12"/>
+                                    </Button>
+                                </Grid>
+                            </Grid>
+                            <Grid x:Name="FlashAppCard" Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" RowSpacing="8" Padding="12,9,12,12" AllowDrop="True" DragOver="FlashDragOver" Drop="FlashDrop" Tag="image">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
+                                    <CheckBox x:Name="UseApp" MinWidth="22" Padding="0" Click="FlashOption" AutomationProperties.Name="包含 APP"/>
+                                    <TextBlock Grid.Column="1" x:Name="AppHeading" Text="APP  应用程序" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="3" x:Name="AppHexBase" FontFamily="Consolas" VerticalAlignment="Center" Margin="8,0" Visibility="Collapsed" MinWidth="88"/>
+                                    <TextBlock Grid.Column="2" x:Name="AppBaseHint" Text="起始地址" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="3" x:Name="FlashAddress" FontFamily="Consolas" Width="116" MaxLength="10" TextChanged="FlashBaseChanged" AutomationProperties.Name="APP 起始地址" ToolTipService.ToolTip="BIN 使用十六进制起始地址，HEX 使用文件内地址"/>
+                                </Grid>
+                                <Grid Grid.Row="1" Background="{ThemeResource AppTint}" CornerRadius="6">
+                                    <Rectangle StrokeDashArray="5,4" RadiusX="6" RadiusY="6" Stroke="{ThemeResource ControlStrokeColorSecondaryBrush}"/>
+                                    <Button x:Name="AppBrowse" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Style="{StaticResource SubtleButtonStyle}" Padding="12,4" Click="PickFlash" Tag="image" AutomationProperties.Name="选择 APP 文件">
+                                        <StackPanel Spacing="5" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <FontIcon x:Name="AppIcon" Glyph="&#xE8E5;" FontSize="24" Foreground="{ThemeResource AppInk}"/>
+                                            <TextBlock x:Name="AppName" Text="浏览或拖入文件" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                            <TextBlock x:Name="AppDetail" Text="Intel HEX  /  BIN" Style="{StaticResource Caption}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="AppRemove" HorizontalAlignment="Right" VerticalAlignment="Top" Click="RemoveFlashFile" Tag="image" Style="{StaticResource Tool}" Visibility="Collapsed" ToolTipService.ToolTip="移除文件" AutomationProperties.Name="移除 APP 文件">
+                                        <FontIcon Glyph="&#xE711;" FontSize="12"/>
+                                    </Button>
+                                </Grid>
+                            </Grid>
+                        </Grid>
+                        <Grid Grid.Row="2" Style="{StaticResource Panel}" Padding="12,10,12,12" RowDefinitions="Auto,Auto" RowSpacing="10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <TextBlock x:Name="WorkflowTitle" Text="烧录流程" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel x:Name="FlashArea" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <ComboBox x:Name="FlashScope" Width="142" SelectedIndex="0" SelectionChanged="ChangeFlashScope" AutomationProperties.Name="操作范围">
+                                        <ComboBoxItem Content="固件区域"/><ComboBoxItem Content="全部主存储区"/><ComboBoxItem Content="自定义区域"/>
+                                    </ComboBox>
+                                    <TextBox x:Name="FlashFrom" Width="104" PlaceholderText="起始地址" FontFamily="Consolas" MaxLength="7" AutomationProperties.Name="起始地址" TextChanged="CustomFlashRange"/>
+                                    <TextBlock Text="—" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
+                                    <TextBox x:Name="FlashTo" Width="104" PlaceholderText="结束地址" FontFamily="Consolas" MaxLength="7" AutomationProperties.Name="结束地址（含）" TextChanged="CustomFlashRange"/>
+                                </StackPanel>
+                                <StackPanel x:Name="FlashVendor" Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                    <CheckBox x:Name="FlashRun" Content="校验后运行" IsChecked="True"/>
+                                    <Button x:Name="FlashVerify" Content="仅校验" Tag="Verify" Click="FlashAction"/>
+                                </StackPanel>
+                                <Button Grid.Column="2" x:Name="FlashStart" Click="FlashAction" Tag="Program" MinWidth="106" Style="{StaticResource AccentButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE768;" FontSize="14"/><TextBlock x:Name="FlashStartCaption" Text="开始"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <Grid Grid.Row="1" x:Name="FlashSteps" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="8"/>
+                        </Grid>
+                        <Grid Grid.Row="3" x:Name="FlashResult" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*" MinHeight="100">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" Padding="14,4,6,4" ColumnSpacing="10">
+                                <TextBlock Text="执行记录" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" x:Name="FlashActivity" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <Button Grid.Column="2" x:Name="FlashClear" Click="ClearFlash" Style="{StaticResource Tool}" ToolTipService.ToolTip="清空" AutomationProperties.Name="清空记录"><FontIcon Glyph="&#xE75C;" FontSize="15"/></Button>
+                                <Button Grid.Column="3" Click="ExportFlash" Style="{StaticResource Tool}" ToolTipService.ToolTip="导出本地报告" AutomationProperties.Name="导出报告"><FontIcon Glyph="&#xE74E;" FontSize="15"/></Button>
+                            </Grid>
+                            <Grid Grid.Row="1" ColumnDefinitions="90,62,*" Padding="14,4" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <TextBlock Text="时间" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="1" Text="状态" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="2" Text="消息" Style="{StaticResource Caption}"/>
+                            </Grid>
+                            <ScrollViewer Grid.Row="2" x:Name="FlashScroll" Padding="14,5,16,6" HorizontalScrollMode="Disabled">
+                                <StackPanel x:Name="FlashLog" Spacing="4"/>
+                            </ScrollViewer>
+                            <TextBlock Grid.Row="2" x:Name="FlashEmpty" Text="等待操作" Style="{StaticResource Caption}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Grid>
+                    </Grid>
+                </ScrollViewer>
+                <Grid Grid.Row="2" ColumnDefinitions="*,2*,Auto,Auto" ColumnSpacing="12">
+                    <TextBlock x:Name="FlashStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="就绪"/>
+                    <ProgressBar x:Name="FlashProgress" Grid.Column="1" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="FlashPercent" Grid.Column="2" Text="0%" Width="36" VerticalAlignment="Center" HorizontalTextAlignment="Right"/>
+                    <Button Grid.Column="3" x:Name="FlashStop" Content="停止" IsEnabled="False" Click="StopFlash" MinWidth="88"/>
                 </Grid>
             </Grid>
 
@@ -1553,6 +1578,71 @@
                         <TextBlock Grid.Row="2" Style="{StaticResource Caption}" TextWrapping="Wrap"
                                    Text="按会话保存设置。连接后点串口终端上方的圆点开始，点红色方块停止。选好目录后，每次开始都会新建文件。"/>
                     </Grid>
+                    <StackPanel x:Name="FlashSettings" Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Text="固件烧录" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="FlashSettingsKind" Grid.Column="1" Width="216" SelectionChanged="SelectFlashSettings" AutomationProperties.Name="配置烧录平台"/>
+                            <Button Grid.Column="2" Content="返回烧录" Click="OpenFlash"/>
+                        </Grid>
+                        <Grid Style="{StaticResource Panel}" Padding="14,12,14,14">
+                                <StackPanel Spacing="9">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock x:Name="FlashToolTitle" FontWeight="SemiBold" VerticalAlignment="Center" Text="烧录工具"/>
+                                        <Button Grid.Column="1" x:Name="FindFlashTool" Content="查找工具" Style="{StaticResource SubtleButtonStyle}" Click="FindFlash"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                        <TextBox x:Name="FlashTool" Header="厂商工具路径" PlaceholderText="选择本机已安装的厂商工具"/>
+                                        <Button Grid.Column="1" Content="浏览" VerticalAlignment="Bottom" Click="PickFlash" Tag="tool"/>
+                                    </Grid>
+                                    <Grid x:Name="FlashMsp" ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                                        <ComboBox x:Name="FlashInterface" Header="接口" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                            <ComboBoxItem Content="JTAG / SBW"/><ComboBoxItem Content="JTAG"/><ComboBoxItem Content="SBW"/>
+                                        </ComboBox>
+                                        <ComboBox Grid.Column="1" x:Name="FlashSupply" Header="供电" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                            <ComboBoxItem Content="外部供电"/><ComboBoxItem Content="FET 3.3 V"/>
+                                        </ComboBox>
+                                        <ComboBox Grid.Column="2" x:Name="FlashSpeed" Header="速率" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                            <ComboBoxItem Content="默认速率"/><ComboBoxItem Content="高速"/><ComboBoxItem Content="中速"/><ComboBoxItem Content="低速"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid x:Name="FlashProbeRow" ColumnDefinitions="*,*" ColumnSpacing="6">
+                                        <TextBox x:Name="FlashProbe" Header="端口 / 探针序列号" PlaceholderText="端口（自动选择）"/>
+                                        <TextBox x:Name="FlashExpected" Header="预期型号" Grid.Column="1" PlaceholderText="预期型号（可选）"/>
+                                    </Grid>
+                                    <StackPanel x:Name="FlashFetTools" Orientation="Horizontal" Spacing="8">
+                                        <Button x:Name="ScanFet" Click="CheckFlashConnection" Content="选择 FET 端口"/>
+                                        <Button x:Name="TestFet" Click="CheckFlashConnection" Content="连接诊断 · 20 次"/>
+                                        <Button x:Name="EndFetTest" Click="StopFlash" Content="停止" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="FetStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                    <Grid x:Name="FlashConfigRow" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                                        <ComboBox x:Name="FlashDsp" SelectedIndex="0" Width="120">
+                                            <ComboBoxItem Content="F2806"/><ComboBoxItem Content="F28035"/>
+                                        </ComboBox>
+                                        <TextBox Grid.Column="1" x:Name="FlashConfig"/>
+                                        <Button Grid.Column="2" Content="浏览" Click="PickFlash" Tag="config"/>
+                                    </Grid>
+                                    <TextBlock x:Name="FlashHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Style="{StaticResource Panel}" Padding="14,6,14,8">
+                                <StackPanel Spacing="8">
+                                    <CheckBox x:Name="FlashSerial" Content="烧录后检查串口输出" Click="ToggleFlashSerial"/>
+                                    <StackPanel x:Name="FlashSerialOptions" Visibility="Collapsed" Spacing="8">
+                                        <TextBlock Text="使用串口终端已连接的串口。查询留空时监听本次启动输出。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                                        <TextBox x:Name="FlashQuery" PlaceholderText="可选查询指令 · UTF-8，支持 \r\n"/>
+                                        <Grid ColumnDefinitions="*,120" ColumnSpacing="6">
+                                            <TextBox x:Name="FlashMatch" PlaceholderText="预期文本或版本号" Header="匹配内容"/>
+                                            <TextBox x:Name="FlashTimeout" Grid.Column="1" Header="超时 (秒)" Text="10"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="FlashSaved" Text="按当前会话保存在本机。" Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <Button Grid.Column="1" Content="保存烧录设置" Click="SaveFlashClicked" Style="{StaticResource AccentButtonStyle}"/>
+                        </Grid>
+                    </StackPanel>
                     <TextBlock Text="终端工具" Style="{StaticResource SubtitleTextBlockStyle}"/>
                     <TextBlock Text="勾选左侧显示的工具，使用箭头调整顺序。隐藏的工具仍可从右侧面板的标题菜单打开。" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                     <StackPanel x:Name="ToolSettings" Spacing="4"/>

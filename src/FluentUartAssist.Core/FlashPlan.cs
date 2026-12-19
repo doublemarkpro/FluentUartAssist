@@ -9,7 +9,17 @@ public enum FlashBackend { Msp430, CubeStLink, JFlash, C2000, CubeJLink }
 public enum FlashOperation { Program, Verify, Identify, Read, Reset }
 
 public sealed record FlashOptions(FlashBackend Backend, string Tool, string Config, string Probe, string Model,
-    string File, string Address, string Boot, string BootAddress, int Slots, int Interface, int Millivolts, int Speed, bool Run);
+    string File, string Address, string Boot, string BootAddress, int Slots, int Interface, int Millivolts, int Speed, bool Run)
+{
+    public MspStep? Steps { get; init; }
+    public MspScope Scope { get; init; }
+    public string RangeStart { get; init; } = "";
+    public string RangeEnd { get; init; } = "";
+    public bool SerialCheck { get; init; }
+    public string Query { get; init; } = "";
+    public string Match { get; init; } = "";
+    public string Timeout { get; init; } = "10";
+}
 
 public sealed class FlashPlan : IDisposable
 {
@@ -108,9 +118,10 @@ public sealed class FlashPlan : IDisposable
             Details.AddRange(file.Blocks.Take(12).Select(b => b.ToString()));
             if (file.Blocks.Length > 12) Details.Add($"… 共 {file.Blocks.Length} 段，结束地址 0x{file.Blocks[^1].End - 1:X}");
         }
+        if (msp && o.Slots is < 0 or > 2) throw new InvalidDataException("请至少勾选一个固件区。");
         if (msp && o.Slots is 1 or 2) Include("BOOT", o.Boot, o.BootAddress);
         if (!msp || o.Slots != 1) Include(msp ? "APP" : "固件", o.File, o.Address);
-        Blocks = FirmwareFile.Validate(image, limit);
+        Blocks = msp ? MspImage.Merge(image) : FirmwareFile.Validate(image, limit);
         if (msp)
         {
             Details.Add("实际主存储区与擦除粒度将在连接 FET 后复核。");

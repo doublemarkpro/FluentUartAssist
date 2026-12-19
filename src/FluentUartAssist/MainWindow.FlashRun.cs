@@ -27,121 +27,122 @@ public sealed partial class MainWindow
 
     private async void FlashAction(object sender, RoutedEventArgs args)
     {
+        string tag = (string)((FrameworkElement)sender).Tag;
+        await ExecuteFlash(tag);
+    }
+
+    private async Task ExecuteFlash(string tag, (int Start, int End)? read = null)
+    {
         if (_closed || _exiting || _flashTask != null) return;
-        if (!FlashLease.Wait(0)) { FlashLine("其他会话正在使用烧录工具。"); return; }
+        if (!FlashLease.Wait(0)) { FlashLine("其他会话正在使用烧录工具。", "错误"); return; }
         using var task = new CancellationTokenSource();
         _flashTask = task;
+        _previewStamp++;
+        ResetStepStatus();
+        EnableFlash(false);
         var timer = Stopwatch.StartNew();
-        FlashForm.IsEnabled = FlashKind.IsEnabled = FlashPreview.IsEnabled = FlashId.IsEnabled = FlashReset.IsEnabled = FlashRead.IsEnabled = FlashVerify.IsEnabled =
-            FlashStart.IsEnabled = FlashClear.IsEnabled = false;
-        FlashProgress.Visibility = Visibility.Visible;
-        FlashProgress.IsIndeterminate = true;
-        FlashStop.IsEnabled = true;
         bool verified = false;
         try
         {
-            string tag = (string)((Button)sender).Tag;
             bool offline = tag == "preview";
-            FlashOperation op = offline ? FlashOperation.Program : Enum.Parse<FlashOperation>(tag);
             var o = CurrentFlash();
-            _flashProfiles[o.Backend] = o with { Millivolts = 0 };
-            LocalFiles.Save(FlashProfilePath, _flashProfiles.Values.ToArray());
+            SaveFlashProfiles();
             var token = task.Token;
+            MspWorkflow? flow = null;
+            FlashOperation op;
+            if (IsMsp && tag is not ("preview" or "Read" or "Identify"))
+            {
+                var steps = tag == "Program" ? SelectedSteps : Enum.Parse<MspStep>(tag);
+                flow = MspWorkflow.Create(steps, o.Scope, o.RangeStart, o.RangeEnd);
+                foreach (var step in MspWorkflow.Order)
+                    ShowStep(step, "", flow.Has(step) ? "等待" : "跳过");
+                op = flow.NeedsImage ? FlashOperation.Program : FlashOperation.Identify;
+            }
+            else op = offline ? FlashOperation.Program : Enum.Parse<FlashOperation>(tag);
             FlashStatus.Text = "检查中…";
-            FlashLine($"── {FlashKind.SelectionBoxItem} · {DateTime.Now:yyyy-MM-dd} ──");
+            string verb = flow?.Description ?? (offline ? "离线预检" : op switch
+            {
+                FlashOperation.Program => "烧录并校验", FlashOperation.Verify => "仅校验",
+                FlashOperation.Read => "读取主存储区", _ => "识别芯片"
+            });
+            FlashLine($"{FlashKind.SelectionBoxItem} · {verb} · {DateTime.Now:yyyy-MM-dd}");
             using var plan = await Task.Run(() => FlashPlan.Prepare(o, op, offline), token);
+            flow?.CheckImage(plan.Blocks);
             foreach (var line in plan.Details) FlashLine(line);
             token.ThrowIfCancellationRequested();
             if (offline)
             {
+                if (IsMsp && o.Scope == MspScope.Custom)
+                    MspWorkflow.Create(MspStep.Verify, o.Scope, o.RangeStart, o.RangeEnd).CheckImage(plan.Blocks);
                 FlashStatus.Text = "离线预检通过";
-                FlashLine("文件预检通过，未访问硬件。实际器件、授权与供电仍需确认。");
+                FlashLine("文件预检通过，未访问硬件。", "成功");
+                await ShowFlashDetails(plan);
                 return;
             }
             bool msp = o.Backend == FlashBackend.Msp430;
-            bool selfTest = FlashSerial.IsChecked == true && op == FlashOperation.Program;
+            bool selfTest = o.SerialCheck && tag == "Program" && (!msp || flow!.Has(MspStep.Write));
             var serial = _session;
             int seconds = 0;
-            string expected = FlashMatch.Text, query = FlashQuery.Text;
+            string expected = o.Match, query = o.Query;
             if (selfTest)
             {
                 if (!o.Run || !CanSend || serial == null || serial.Options.IsLocal || _answer != null)
-                    throw new InvalidOperationException("串口检查需要勾选校验后运行，并连接未占用的实际串口，停止自动应答。");
-                if (string.IsNullOrWhiteSpace(expected) || !int.TryParse(FlashTimeout.Text, out seconds) || seconds is < 1 or > 120)
+                    throw new InvalidOperationException("串口检查需要勾选校验后复位，在串口终端连接未占用的实际串口并停止自动应答。");
+                if (string.IsNullOrWhiteSpace(expected) || !int.TryParse(o.Timeout, out seconds) || seconds is < 1 or > 120)
                     throw new InvalidOperationException("请输入串口预期文本及 1 – 120 秒超时。");
                 _flashPortReserved = true;
             }
-            string verb = op switch
-            {
-                FlashOperation.Program => "烧录并校验", FlashOperation.Verify => "仅校验",
-                FlashOperation.Read => "读取主存储区", FlashOperation.Reset => "复位运行", _ => "识别芯片"
-            };
-            string action = msp ? "连接 FET" : verb;
-            string? readPath = null;
-            if (op == FlashOperation.Read && (readPath = await PickSave("MSP430-Main", ".bin", "主存储区")) == null)
-                throw new OperationCanceledException();
-            string caution = msp
-                ? $"连接会复位并暂停 CPU。{(o.Millivolts == 0 ? "使用外部供电。" : "FET 将提供 3.3 V，请先确认板卡允许且没有外部供电。")}\n端口  {(o.Probe.Length == 0 ? "自动" : o.Probe)}  ·  型号  {(o.Model.Length == 0 ? "自动识别" : o.Model)}"
-                : $"请核对实际芯片与探针。{(op == FlashOperation.Program ? plan.Warning : "调试连接可能复位或暂停芯片。")}\n{o.Config}\n{o.Probe}";
             string files = op is FlashOperation.Program or FlashOperation.Verify
                 ? string.Join("\n", new[] { msp && o.Slots > 0 ? o.Boot : "", !msp || o.Slots != 1 ? o.File : "" }.Where(x => x != ""))
                 : "";
             if (!msp && plan.Blocks.Length > 0)
                 files += $"\n0x{plan.Blocks[0].Address:X8} – 0x{plan.Blocks[^1].End - 1:X8}";
             if (selfTest) files += $"\n串口  {serial!.Options.PortName}  ·  {(query == "" ? "监听" : "发送 " + query)}";
-            if (!await ConfirmFlash($"{verb} · {plan.Target}", $"{caution.Trim()}\n\n{files}\n\n工具  {o.Tool}", action))
-                throw new OperationCanceledException();
+            if (!msp || o.Millivolts != 0)
+            {
+                string caution = msp ? "FET 将提供 3.3 V，请确认板卡允许且没有外部供电。" :
+                    $"请核对实际芯片与探针。{(op == FlashOperation.Program ? plan.Warning : "调试连接可能复位或暂停芯片。")}\n{o.Config}\n{o.Probe}";
+                if (!await ConfirmFlash($"{verb} · {plan.Target}", $"{caution.Trim()}\n\n{files}\n\n工具  {o.Tool}", msp ? "连接 FET" : verb))
+                    throw new OperationCanceledException();
+            }
             token.ThrowIfCancellationRequested();
             if (selfTest && serial != _session) throw new InvalidOperationException("串口连接已变化，请重新操作。");
             FlashStatus.Text = verb + "…";
-            FlashLine(verb + " · " + o.Tool);
             void Report(string s) => DispatcherQueue.TryEnqueue(() => FlashLine(s));
             long after = _vm.Log.State.LastId;
             if (msp)
             {
-                using var fet = await Task.Run(() => new FetSession(o.Tool, o.Probe, o.Interface, o.Millivolts, o.Speed, Report), token);
+                FlashLine("正在连接 FET，识别会复位并暂停 CPU。");
+                await using var fet = await Task.Run(() => new FetSession(o.Tool, o.Probe, o.Interface, o.Millivolts, o.Speed, Report), token);
                 var d = fet.Device;
-                FlashLine(d.ToString());
+                FlashLine(d.ToString(), "成功");
+                FlashTarget.Text = $"{d.Name} · {d.Port} · {d.Millivolts} mV";
                 if (o.Model.Length > 0 && !o.Model.Equals(d.Name, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("与预期型号不一致，已停止。");
+                _lastFet = d;
+                if (SelectedArea == MspScope.Main) SetFlashRange(d.Start, d.End - 1);
                 token.ThrowIfCancellationRequested();
                 if (op == FlashOperation.Read)
                 {
-                    var data = await Task.Run(() =>
-                    {
-                        using var bytes = new MemoryStream();
-                        for (int addr = d.Start; addr < d.End; addr += 1024)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            bytes.Write(fet.Read(addr, Math.Min(1024, d.End - addr)));
-                        }
-                        return bytes.ToArray();
-                    }, token);
-                    await File.WriteAllBytesAsync(readPath!, data, token);
-                    FlashLine($"读回 {data.Length:N0} B，BIN 基址 0x{d.Start:X}，请妥善保存。");
+                    var range = read ?? (d.Start, d.End);
+                    var bytes = await Task.Run(() => MspWorkflow.Read(fet, d, range.Start, range.End, token), token);
+                    _flashReadback = new(range.Start, bytes);
+                    FlashLine($"读回 {_flashReadback}，结果仅保存在内存中。", "成功");
+                    await Task.Run(fet.Reset, token);
                 }
-                else if (op == FlashOperation.Reset) await Task.Run(fet.Reset, token);
-                else if (op != FlashOperation.Identify)
+                else if (flow != null)
                 {
-                    int[] pages = d.Pages(plan.Blocks);
-                    if (op == FlashOperation.Program)
+                    string scope = flow.Describe(d, plan.Blocks);
+                    FlashLine(scope);
+                    if (flow.Has(MspStep.Erase) && flow.Scope != MspScope.Image &&
+                        !await ConfirmFlash("确认擦除范围", $"{d}\n\n{scope}\n{files}\n\n请勿在写入期间断电。", "确认执行"))
+                        throw new OperationCanceledException();
+                    var progress = new Progress<MspProgress>(p =>
                     {
-                        var range = $"0x{pages[0]:X} – 0x{Math.Min(d.End, pages[^1] + d.PageSize) - 1:X}";
-                        string scope = $"{range} 内的 {pages.Length} 个{(d.Fram ? " FRAM 区块" : " Flash 扇区")}，共 {plan.Blocks.Sum(x => x.Data.Length):N0} B 映像数据。";
-                        FlashLine(scope);
-                        if (!await ConfirmFlash("确认实际目标", $"{d}\n\n{scope}\n{files}\n\n改写前会读取原内容。擦写期间请勿断电或拔出探针。", "开始烧录"))
-                            throw new OperationCanceledException();
-                    }
-                    await Task.Run(() =>
-                    {
-                        MspProgrammer.Apply(fet, d, plan.Blocks, op == FlashOperation.Verify, false, Report, token);
-                        if (o.Run && op == FlashOperation.Program)
-                        {
-                            after = _vm.Log.State.LastId;
-                            fet.Reset();
-                            Report("已复位运行");
-                        }
-                    }, token);
+                        if (_flashTask == task) UpdateFlashProgress(flow, p);
+                    });
+                    await Task.Run(() => flow.Execute(fet, d, plan.Blocks, ((IProgress<MspProgress>)progress).Report,
+                        token, () => after = _vm.Log.State.LastId), token);
                 }
                 await Task.Run(fet.Finish);
             }
@@ -151,9 +152,11 @@ public sealed partial class MainWindow
                 FlashLine("厂商命令执行中，请等待结束。");
                 await plan.RunAsync(o.Tool, Report);
             }
-            verified = op == FlashOperation.Program;
+            verified = !msp ? op == FlashOperation.Program : flow?.Has(MspStep.Verify) == true;
+            FlashProgress.Value = 100;
+            FlashPercent.Text = "100%";
             FlashStatus.Text = verb + "完成";
-            FlashLine($"{verb}完成 · {timer.Elapsed.TotalSeconds:F2} s");
+            FlashLine($"{verb}完成 · {timer.Elapsed.TotalSeconds:F2} s", "成功");
             if (selfTest)
             {
                 FlashStop.IsEnabled = true;
@@ -182,12 +185,14 @@ public sealed partial class MainWindow
         catch (OperationCanceledException)
         {
             FlashStatus.Text = verified ? "烧录完成，已取消串口检查" : "已停止";
+            if (_activeStep != MspStep.None) ShowStep(_activeStep, "", "已停止");
             FlashLine(FlashStatus.Text + "。已执行的写入不会回滚。");
         }
         catch (Exception ex)
         {
             FlashStatus.Text = verified ? "烧录完成，串口检查失败" : "操作未完成";
-            FlashLine(FlashStatus.Text + " · " + ex.Message);
+            if (_activeStep != MspStep.None) ShowStep(_activeStep, "错误", "失败");
+            FlashLine(FlashStatus.Text + " · " + ex.Message, "错误");
         }
         finally
         {
@@ -195,10 +200,8 @@ public sealed partial class MainWindow
             _flashPortReserved = false;
             FlashLease.Release();
             FlashProgress.IsIndeterminate = false;
-            FlashProgress.Visibility = Visibility.Collapsed;
             FlashStop.IsEnabled = false;
-            FlashForm.IsEnabled = FlashKind.IsEnabled = FlashPreview.IsEnabled = FlashId.IsEnabled = FlashReset.IsEnabled = FlashRead.IsEnabled = FlashVerify.IsEnabled =
-                FlashStart.IsEnabled = FlashClear.IsEnabled = true;
+            EnableFlash(true);
         }
     }
 }

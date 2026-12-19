@@ -72,7 +72,7 @@ public sealed partial class MainWindow
             || SettingsLayout.Visibility == Visibility.Visible || UpdateLayout.Visibility == Visibility.Visible;
         bool compactBus = bus && config && TcpBar.Visibility == Visibility.Collapsed &&
             (Root.ActualHeight < 730 || Root.ActualWidth < 760);
-        WorkspaceHeader.Visibility = focused || compactBus || logic || power ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceHeader.Visibility = focused || compactBus || logic || power || FlashLayout.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         BusLayout.Margin = new Thickness(0, compactBus ? 6 : 0, 0, 0);
         SerialBar.Visibility = config ? Visibility.Collapsed : Visibility.Visible;
         ConnectedState.Visibility = config || Root.ActualWidth < 910 ? Visibility.Collapsed : Visibility.Visible;
@@ -87,6 +87,7 @@ public sealed partial class MainWindow
         HideWorkspaces();
         NavSettings.IsChecked = true;
         SettingsLayout.Visibility = Visibility.Visible;
+        EnsureFlash();
         Heading.Text = "设置";
         ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
         BuildSettings();

@@ -56,11 +56,17 @@ internal static class FetBridge
             int busy;
             Check(Api<Probe>("GetNameOfUsbIf")(i, out ptr, out busy), "获取端口");
             string port = Marshal.PtrToStringAnsi(ptr);
+            if (requested == null)
+            {
+                Console.WriteLine((busy == 0 ? "FREE " : "BUSY ") + port);
+                continue;
+            }
             Console.WriteLine("LOG " + port + (busy == 0 ? " · 可用" : " · 已占用"));
             if (busy != 0 || (requested != "" && !requested.Equals(port, StringComparison.OrdinalIgnoreCase))) continue;
             if (selected != null) throw new IOException("有多个 FET，请指定端口。");
             selected = port;
         }
+        if (requested == null) return null;
         if (String.IsNullOrEmpty(selected)) throw new IOException("没有匹配的空闲 FET，请检查 USB 和端口。");
         return selected;
     }
@@ -113,6 +119,13 @@ internal static class FetBridge
             }
             var fields = line.Split(' ');
             int a = Int32.Parse(fields[1]), n = Int32.Parse(fields[2]);
+            if (fields[0] == "main")
+            {
+                if (fram || a != start || n != end - start) throw new IOException("主存储区不匹配。");
+                Check(erase(1, start, end - start), "主区擦除");
+                Reply("main");
+                continue;
+            }
             if (n < 1 || n > 65536 || a < start || a > end-n || ((a|n)&1)!=0)
                 throw new IOException("操作超出主存储区或未对齐。");
             switch(fields[0])
@@ -153,6 +166,7 @@ internal static class FetBridge
             Api<LastError>("Error_Number"); Api<Reason>("Error_String");
             var close = Api<One>("Close");
             if (args[1]=="check") { Reply("MSPDebugStack x86"); return 0; }
+            if (args[1]=="ports") { ProbeName(null); return 0; }
             if (args[1]!="connect" || args.Length!=6) return 2;
             string port = ProbeName(args[2]);
             try { Connect(port,Int32.Parse(args[3]),Int32.Parse(args[4]),Int32.Parse(args[5])); Session(); }

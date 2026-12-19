@@ -2,6 +2,10 @@ using System.Text.Json;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 
 namespace FluentUartAssist;
 
@@ -9,66 +13,112 @@ public sealed partial class MainWindow
 {
     private CancellationTokenSource? _flashTask;
     private FlashBackend? _flashKind;
-    private bool _flashPortReserved;
+    private bool _flashPortReserved, _flashUpdating;
     private readonly Dictionary<FlashBackend, FlashOptions> _flashProfiles = [];
     private string FlashProfilePath => Path.ChangeExtension(_settingsPath, ".fbflash");
     private static Visibility ShowFlash(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
+    private string _bootPath = "", _appPath = "", _customFrom = "", _customTo = "";
+    private int _previewStamp;
+    private MspDevice? _lastFet;
+    private bool IsMsp => _flashKind == FlashBackend.Msp430;
+    private int SelectedSlots => UseBoot.IsChecked == true ? UseApp.IsChecked == true ? 2 : 1 : UseApp.IsChecked == true ? 0 : -1;
+    private MspScope SelectedArea => (MspScope)FlashScope.SelectedIndex;
 
     private void OpenFlash(object sender, RoutedEventArgs args)
     {
         HideWorkspaces();
         NavFlash.IsChecked = true;
         FlashLayout.Visibility = Visibility.Visible;
-        Heading.Text = "固件烧录";
-        if (_flashKind == null)
-        {
-            try
-            {
-                if (File.Exists(FlashProfilePath))
-                    foreach (var item in JsonSerializer.Deserialize<FlashOptions[]>(File.ReadAllText(FlashProfilePath)) ?? [])
-                        if (item != null && Enum.IsDefined(item.Backend)) _flashProfiles[item.Backend] = item;
-            }
-            catch (Exception ex) { FlashLine("无法恢复烧录设置 · " + ex.Message); }
-            FlashLog.SizeChanged += (_, _) => FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true);
-            FlashKind.SelectedIndex = 0;
-        }
+        EnsureFlash();
+        if (_flashTask == null) { RefreshFlash(); SaveFlashProfiles(); }
         SyncRail();
     }
 
-    private void ResizeFlash(object sender, SizeChangedEventArgs e)
+    private void EnsureFlash()
     {
-        if (FlashResult == null) return;
-        bool narrow = e.NewSize.Width < 755;
-        Grid.SetRow(FlashResult, narrow ? 1 : 0);
-        Grid.SetColumn(FlashResult, narrow ? 0 : 1);
-        Grid.SetColumnSpan(FlashResult, narrow ? 2 : 1);
-        Grid.SetColumnSpan(FlashForm, narrow ? 2 : 1);
-        FlashResult.Height = narrow ? Math.Clamp(e.NewSize.Height * .32, 112, 220) : double.NaN;
-        FlashResult.Margin = new Thickness(0, narrow ? 8 : 0, 0, 0);
+        if (_flashKind != null) return;
+        try
+        {
+            if (File.Exists(FlashProfilePath))
+                foreach (var item in JsonSerializer.Deserialize<FlashOptions[]>(File.ReadAllText(FlashProfilePath)) ?? [])
+                    if (item != null && Enum.IsDefined(item.Backend)) _flashProfiles[item.Backend] = item;
+        }
+        catch (Exception ex) { FlashLine("无法恢复烧录设置 · " + ex.Message, "错误"); }
+        BuildFlashSteps();
+        FlashLog.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_closed) FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true);
+        });
+        FlashSettingsKind.ItemsSource = FlashKind.Items.Cast<ComboBoxItem>().Select(c => (string)c.Content).ToArray();
+        FlashKind.SelectedIndex = (int)_flashProfiles.Keys.FirstOrDefault();
+    }
+
+    private void FlashGoSettings(object sender, RoutedEventArgs args)
+    {
+        OpenSettings(sender, args);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed || SettingsLayout.Visibility != Visibility.Visible) return;
+            SettingsLayout.UpdateLayout();
+            var offset = FlashSettings.TransformToVisual((UIElement)SettingsLayout.Content).TransformPoint(new Windows.Foundation.Point()).Y;
+            SettingsLayout.ChangeView(null, Math.Max(0, offset - 8), null, true);
+        });
+    }
+
+    private void SelectFlashSettings(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_flashUpdating && FlashSettingsKind.SelectedIndex >= 0) FlashKind.SelectedIndex = FlashSettingsKind.SelectedIndex;
+    }
+
+    private void SaveFlashClicked(object sender, RoutedEventArgs args) => SaveFlashProfiles();
+
+    private void SaveFlashProfiles()
+    {
+        if (_flashKind is not { } kind || _flashUpdating) return;
+        try
+        {
+            _flashProfiles[kind] = CurrentFlash();
+            LocalFiles.Save(FlashProfilePath, _flashProfiles.Values.OrderByDescending(x => x.Backend == kind).ToArray());
+            FlashSaved.Text = $"已保存到本机 · {DateTime.Now:HH:mm:ss}";
+        }
+        catch (Exception ex) { FlashSaved.Text = "保存失败 · " + ex.Message; }
     }
 
     private FlashOptions CurrentFlash() => new(_flashKind!.Value, FlashTool.Text.Trim(), FlashConfig.Text.Trim(),
         FlashProbe.Text.Trim(), _flashKind == FlashBackend.C2000 ? (FlashDsp.SelectedIndex == 1 ? "F28035" : "F2806") : FlashExpected.Text.Trim(),
-        FlashFile.Text.Trim(), FlashAddress.Text.Trim(), FlashBoot.Text.Trim(), FlashBootAddress.Text.Trim(),
-        FlashSlots.SelectedIndex, FlashInterface.SelectedIndex switch { 1 => 0, 2 => 1, _ => 3 },
-        FlashSupply.SelectedIndex == 1 ? 3300 : 0, FlashSpeed.SelectedIndex - 1, FlashRun.IsChecked == true);
+        _appPath, FlashAddress.Text.Trim(), _bootPath, FlashBootAddress.Text.Trim(), IsMsp ? SelectedSlots : 0,
+        FlashInterface.SelectedIndex switch { 1 => 0, 2 => 1, _ => 3 },
+        FlashSupply.SelectedIndex == 1 ? 3300 : 0, FlashSpeed.SelectedIndex - 1, IsMsp ? SelectedSteps.HasFlag(MspStep.Reset) : FlashRun.IsChecked == true)
+    {
+        Steps = SelectedSteps, Scope = SelectedArea, RangeStart = _customFrom, RangeEnd = _customTo,
+        SerialCheck = FlashSerial.IsChecked == true, Query = FlashQuery.Text, Match = FlashMatch.Text, Timeout = FlashTimeout.Text
+    };
 
     private void SwitchFlash(object sender, SelectionChangedEventArgs e)
     {
-        if (FlashKind.SelectedIndex < 0) return;
+        if (FlashKind.SelectedIndex < 0 || _flashUpdating) return;
         if (_flashKind is { } old) _flashProfiles[old] = CurrentFlash();
+        _flashUpdating = true;
         var kind = (FlashBackend)FlashKind.SelectedIndex;
         _flashKind = kind;
-        bool msp = kind == FlashBackend.Msp430, dsp = kind == FlashBackend.C2000, j = kind == FlashBackend.JFlash;
+        FlashSettingsKind.SelectedIndex = FlashKind.SelectedIndex;
+        FlashSaved.Text = "按当前会话保存在本机。";
+        bool msp = IsMsp, dsp = kind == FlashBackend.C2000, j = kind == FlashBackend.JFlash;
         var p = _flashProfiles.GetValueOrDefault(kind);
         FlashToolTitle.Text = msp ? "TI MSPDebugStack · 32 位" : FlashPlan.Exe(kind);
         FlashTool.Text = p?.Tool ?? "";
         FlashConfig.Text = p?.Config ?? "";
         FlashConfig.PlaceholderText = j ? "本地 J-Flash 工程 (.jflash)" : "目标配置 (.ccxml)";
-        FlashMsp.Visibility = FlashSlots.Visibility = FlashExpected.Visibility =
-            FlashRead.Visibility = FlashReset.Visibility = ShowFlash(msp);
+        FlashMsp.Visibility = FlashExpected.Visibility = FlashModes.Visibility = FlashArea.Visibility =
+            FlashBootCard.Visibility = FlashSteps.Visibility = UseApp.Visibility =
+            FlashRead.Visibility = FlashMerge.Visibility = ShowFlash(msp);
+        FlashVendor.Visibility = ShowFlash(!msp);
+        Grid.SetColumn(FlashAppCard, msp ? 1 : 0);
+        Grid.SetColumnSpan(FlashAppCard, msp ? 1 : 2);
         FlashId.Visibility = ShowFlash(!dsp && !j);
-        FlashVerify.Visibility = ShowFlash(msp || dsp || j);
+        FlashVerify.Visibility = ShowFlash(dsp || j);
+        FlashFetTools.Visibility = ShowFlash(msp);
+        FetStatus.Visibility = Visibility.Collapsed;
         FlashConfigRow.Visibility = ShowFlash(j || dsp);
         FlashDsp.Visibility = ShowFlash(dsp);
         FlashDsp.SelectedIndex = p?.Model == "F28035" ? 1 : 0;
@@ -77,10 +127,9 @@ public sealed partial class MainWindow
         FlashProbe.PlaceholderText = msp ? "FET 端口（自动）" : "探针序列号（单探针可留空）";
         FlashProbe.Text = p?.Probe ?? "";
         FlashExpected.Text = msp ? p?.Model ?? "" : "";
-        FlashFile.PlaceholderText = dsp ? "C28x · OUT / ELF" : msp ? "APP · HEX / BIN" : "内部 Flash · HEX / BIN";
         FlashHint.Text = kind switch
         {
-            FlashBackend.Msp430 => "识别可能复位并暂停芯片。外部供电时请连接电压检测线。仅改写主存储区，保留映像空洞。",
+            FlashBackend.Msp430 => "识别会复位并暂停芯片。外部供电时请连接电压检测线。仅操作主存储区。",
             FlashBackend.JFlash => "使用已授权的 J-Flash。仅选可信的内部 Flash 工程，烧录前请在工程内核对擦除扇区。",
             FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。请选择匹配的单芯片配置，按 C28x 字地址检查 Flash 映像。",
             FlashBackend.CubeJLink => "CubeProgrammer · SWD。请安装 J-Link 软件并仅连接一支探针。",
@@ -88,18 +137,30 @@ public sealed partial class MainWindow
         };
         FlashInterface.SelectedIndex = p?.Interface switch { 0 => 1, 1 => 2, _ => 0 };
         FlashSpeed.SelectedIndex = Math.Clamp((p?.Speed ?? -1) + 1, 0, 3);
-        FlashSupply.SelectedIndex = 0;
-        FlashSlots.SelectedIndex = Math.Clamp(p?.Slots ?? 0, 0, 2);
-        FlashFile.Text = p?.File ?? "";
-        FlashAddress.Text = p?.Address ?? "";
-        FlashBoot.Text = p?.Boot ?? "";
-        FlashBootAddress.Text = p?.BootAddress ?? "";
+        FlashSupply.SelectedIndex = p?.Millivolts == 3300 ? 1 : 0;
+        _appPath = p?.File ?? "";
+        _bootPath = p?.Boot ?? "";
+        FlashAddress.Text = !string.IsNullOrWhiteSpace(p?.Address) ? p.Address : msp ? MspImage.AppBase : "";
+        FlashBootAddress.Text = !string.IsNullOrWhiteSpace(p?.BootAddress) ? p.BootAddress : MspImage.BootBase;
         FlashRun.IsChecked = p?.Run ?? true;
-        FlashSerial.IsChecked = false;
+        FlashSerial.IsChecked = p?.SerialCheck ?? false;
+        FlashQuery.Text = p?.Query ?? "";
+        FlashMatch.Text = p?.Match ?? "";
+        FlashTimeout.Text = p?.Timeout ?? "10";
         ToggleFlashSerial(this, new());
-        UpdateFlashRows();
-        FlashStatus.Text = "就绪";
+        if (msp)
+        {
+            UseBoot.IsChecked = p == null || p.Slots is 1 or 2;
+            UseApp.IsChecked = p == null || p.Slots is 0 or 2;
+            _customFrom = string.IsNullOrEmpty(p?.RangeStart) ? MspImage.BootBase : p.RangeStart;
+            _customTo = string.IsNullOrEmpty(p?.RangeEnd) ? "0x8BFFF" : p.RangeEnd;
+            SetSteps(p?.Steps ?? (p?.Run == false ? MspStep.All & ~MspStep.Reset : MspStep.All));
+            FlashScope.SelectedIndex = p != null && Enum.IsDefined(p.Scope) ? (int)p.Scope : 0;
+        }
+        FlashStartCaption.Text = msp ? "开始" : "烧录并校验";
         if (FlashTool.Text.Length == 0) FlashTool.Text = LocateFlashTool(kind).FirstOrDefault() ?? "";
+        _flashUpdating = false;
+        RefreshFlash();
     }
 
     private static IEnumerable<string> LocateFlashTool(FlashBackend kind)
@@ -129,8 +190,8 @@ public sealed partial class MainWindow
     private void FindFlash(object sender, RoutedEventArgs args)
     {
         var paths = LocateFlashTool(_flashKind!.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (paths.Length == 0) { FlashLine("未在默认位置找到工具，请浏览选择。"); return; }
-        if (paths.Length == 1) { FlashTool.Text = paths[0]; FlashLine("找到 " + paths[0]); return; }
+        if (paths.Length == 0) { FlashSaved.Text = "未在默认位置找到工具，请浏览选择。"; return; }
+        if (paths.Length == 1) { FlashTool.Text = paths[0]; FlashSaved.Text = "已找到本机工具。"; return; }
         var menu = new MenuFlyout();
         foreach (var path in paths)
         {
@@ -143,61 +204,248 @@ public sealed partial class MainWindow
 
     private async void PickFlash(object sender, RoutedEventArgs args)
     {
-        bool msp = _flashKind == FlashBackend.Msp430, dsp = _flashKind == FlashBackend.C2000;
-        var tag = (string)((Button)sender).Tag;
-        var field = tag switch { "tool" => FlashTool, "config" => FlashConfig, "boot" => FlashBoot, _ => FlashFile };
+        if (_flashTask != null) return;
+        var kind = _flashKind;
+        string tag = (string)((Button)sender).Tag;
         try
         {
             string[] types = tag switch
             {
-                "tool" => [msp ? ".dll" : ".exe"],
-                "config" => [dsp ? ".ccxml" : ".jflash"],
-                _ => dsp ? [".out", ".elf"] : msp ? [".hex", ".bin", ".a43", ".ihex"] : [".hex", ".bin"]
+                "tool" => [IsMsp ? ".dll" : ".exe"],
+                "config" => [kind == FlashBackend.C2000 ? ".ccxml" : ".jflash"],
+                _ => FileTypes()
             };
-            if (await PickOpen(types) is { } path && !_closed) field.Text = path;
+            if (await PickOpen(types) is not string path || _closed || _flashTask != null || kind != _flashKind) return;
+            if (tag == "tool") FlashTool.Text = path;
+            else if (tag == "config") FlashConfig.Text = path;
+            else ImportFlash(tag == "boot", path);
         }
-        catch (Exception ex) { FlashLine(ex.Message); }
+        catch (Exception ex) { Notify(ex.Message); }
     }
 
-    private void FlashPathChanged(object sender, TextChangedEventArgs args) => UpdateFlashRows();
-    private void SelectFlashSlots(object sender, SelectionChangedEventArgs args) => UpdateFlashRows();
-    private void UpdateFlashRows()
+    private string[] FileTypes() => _flashKind == FlashBackend.C2000 ? [".out", ".elf"] :
+        IsMsp ? [".hex", ".bin", ".a43", ".ihex"] : [".hex", ".bin"];
+
+    private void FlashDragOver(object sender, DragEventArgs args)
     {
-        if (_flashKind == null || FlashAddress == null) return;
-        bool msp = _flashKind == FlashBackend.Msp430;
-        FlashBootRow.Visibility = ShowFlash(msp && FlashSlots.SelectedIndex > 0);
-        FlashFileRow.Visibility = ShowFlash(!msp || FlashSlots.SelectedIndex != 1);
-        FlashBootName.Visibility = FlashBootRow.Visibility;
-        FlashFileName.Visibility = FlashFileRow.Visibility;
-        string Caption(string role, TextBox field)
+        if (_flashTask != null || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        args.AcceptedOperation = DataPackageOperation.Copy;
+        args.DragUIOverride.Caption = ReferenceEquals(sender, FlashBootCard) ? "载入 BOOT" : IsMsp ? "载入 APP" : "载入固件";
+        args.Handled = true;
+    }
+
+    private async void FlashDrop(object sender, DragEventArgs args)
+    {
+        if (_flashTask != null || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var pending = args.GetDeferral();
+        args.Handled = true;
+        var kind = _flashKind;
+        try
         {
-            var path = field.Text.Trim();
-            return role + (path.Length == 0 ? "  ·  未选择" : "  ·  " + Path.GetFileName(path)) +
-                (path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) ? "  ·  基址 (HEX)" : "");
+            var items = await args.DataView.GetStorageItemsAsync();
+            if (_flashTask != null || _closed || kind != _flashKind) return;
+            if (items is [StorageFile file]) ImportFlash(ReferenceEquals(sender, FlashBootCard), file.Path);
+            else FlashLine("每个区域一次只接受一个文件。", "错误");
         }
-        FlashBootName.Text = Caption("BOOT", FlashBoot);
-        FlashFileName.Text = Caption(msp ? "APP" : "文件", FlashFile);
-        FlashAddress.Visibility = ShowFlash(FlashFile.Text.Trim().EndsWith(".bin", StringComparison.OrdinalIgnoreCase));
-        FlashBootAddress.Visibility = ShowFlash(FlashBoot.Text.Trim().EndsWith(".bin", StringComparison.OrdinalIgnoreCase));
-        foreach (var field in new[] { FlashFile, FlashBoot })
-            ToolTipService.SetToolTip(field, field.Text.Length > 0 ? field.Text : field.PlaceholderText);
+        catch (Exception ex) { FlashLine(ex.Message, "错误"); }
+        finally { pending.Complete(); }
+    }
+
+    private void ImportFlash(bool boot, string path)
+    {
+        if (_flashTask != null || (boot && !IsMsp)) return;
+        if (!FileTypes().Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) || !File.Exists(path))
+        {
+            FlashLine("请选择一个有效文件 · " + string.Join(" / ", FileTypes()), "错误");
+            return;
+        }
+        if (boot) { _bootPath = path; UseBoot.IsChecked = true; }
+        else { _appPath = path; UseApp.IsChecked = true; }
+        FlashLine($"{(boot ? "BOOT" : IsMsp ? "APP" : "固件")}  ·  {path}");
+        RefreshFlash();
+    }
+
+    private void RemoveFlashFile(object sender, RoutedEventArgs args)
+    {
+        if (ReferenceEquals(sender, BootRemove)) { _bootPath = ""; UseBoot.IsChecked = false; }
+        else { _appPath = ""; UseApp.IsChecked = false; }
+        RefreshFlash();
+    }
+
+    private void FlashPreset(object sender, RoutedEventArgs args)
+    {
+        _flashUpdating = true;
+        UseBoot.IsChecked = !ReferenceEquals(sender, FlashJustApp);
+        UseApp.IsChecked = !ReferenceEquals(sender, FlashJustBoot);
+        FlashScope.SelectedIndex = 0;
+        SetSteps(MspStep.All);
+        _flashUpdating = false;
+        RefreshFlash();
+    }
+
+    private void FlashOption(object sender, RoutedEventArgs args) => RefreshFlash();
+    private void FlashBaseChanged(object sender, TextChangedEventArgs args) => RefreshFlash();
+    private void ChangeFlashScope(object sender, SelectionChangedEventArgs e) => RefreshFlash();
+    private void CustomFlashRange(object sender, TextChangedEventArgs e)
+    {
+        if (_flashUpdating || !IsMsp || SelectedArea != MspScope.Custom) return;
+        _customFrom = FlashFrom.Text;
+        _customTo = FlashTo.Text;
+        ResetStepStatus();
+    }
+
+    private void ResizeFlash(object sender, SizeChangedEventArgs args)
+    {
+        if (FlashBody != null) LayoutFlash();
+    }
+
+    private void LayoutFlash()
+    {
+        double width = FlashLayout.ActualWidth;
+        bool small = width < 795;
+        FlashTitle.Visibility = ShowFlash(width > 680);
+        FlashTarget.Visibility = ShowFlash(width > 870);
+        FlashKind.Width = small ? 196 : 216;
+        FlashFiles.Height = Math.Clamp(FlashLayout.ActualHeight * .255, 135, 228);
+        FlashBody.Height = Math.Max(FlashLayout.ActualHeight - 96, (IsMsp ? 315 : 200) + FlashFiles.Height);
+        BootHeading.Text = small ? "BOOT" : "BOOT  引导程序";
+        AppHeading.Text = !IsMsp ? "固件映像" : small ? "APP" : "APP  应用程序";
+        BootBaseHint.Visibility = ShowFlash(!small);
+        AppBaseHint.Visibility = ShowFlash(!small && _flashKind != FlashBackend.C2000);
+        WorkflowTitle.Visibility = ShowFlash(!small);
+        BootName.MaxWidth = AppName.MaxWidth = Math.Max(130, width / 2 - 105);
+        AppDetail.MaxWidth = BootDetail.MaxWidth = Math.Max(140, width / 2 - 70);
+        FlashSteps.ColumnSpacing = small ? 4 : 8;
+        foreach (var step in _stepCards.Values) step.Icon.Visibility = ShowFlash(!small);
+    }
+
+    private void SetFlashRange(int? start, int? end)
+    {
+        _flashUpdating = true;
+        bool custom = SelectedArea == MspScope.Custom;
+        FlashFrom.IsReadOnly = FlashTo.IsReadOnly = !custom;
+        FlashFrom.Text = custom ? _customFrom : start == null ? "" : $"0x{start:X5}";
+        FlashTo.Text = custom ? _customTo : end == null ? "" : $"0x{end:X5}";
+        _flashUpdating = false;
+    }
+
+    private async void RefreshFlash()
+    {
+        if (_flashUpdating || _flashKind == null || _flashTask != null) return;
+        LayoutFlash();
+        ResetStepStatus();
+        var o = CurrentFlash();
+        FlashTarget.Text = IsMsp ? $"{((ComboBoxItem)FlashInterface.SelectedItem).Content}  ·  {((ComboBoxItem)FlashSupply.SelectedItem).Content}" :
+            o.Config.Length > 0 ? Path.GetFileName(o.Config) : o.Tool.Length == 0 ? "请配置工具" : "SWD";
+        bool standard = SelectedArea == MspScope.Image && SelectedSteps == MspStep.All;
+        FlashBoth.IsChecked = standard && o.Slots == 2;
+        FlashJustBoot.IsChecked = standard && o.Slots == 1;
+        FlashJustApp.IsChecked = standard && o.Slots == 0;
+        FlashSummary.Text = $"{(standard && o.Slots >= 0 ? "" : "自定义  ·  ")}勾选后按顺序执行，点击卡片单独执行";
+        FlashActivity.Text = "";
+        FlashStatus.Text = "就绪";
+        if (IsMsp)
+        {
+            var device = SelectedArea == MspScope.Main ? _lastFet : null;
+            SetFlashRange(device?.Start, device?.End - 1);
+        }
+        bool dsp = o.Backend == FlashBackend.C2000;
+        FlashAddress.Visibility = ShowFlash(!dsp);
+        void FileCard(bool boot, string path, TextBox address, TextBlock caption, TextBlock name, TextBlock detail,
+            Button remove, Button browse, FontIcon icon, bool included)
+        {
+            bool empty = path.Length == 0;
+            bool hex = !empty && !path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
+            name.Text = empty ? "浏览或拖入文件" : Path.GetFileName(path);
+            detail.Text = empty ? dsp ? "C28x OUT  /  ELF" : "Intel HEX  /  BIN" : "正在检查文件…";
+            icon.Glyph = empty ? "\uE8E5" : "\uE8A5";
+            remove.Visibility = ShowFlash(!empty);
+            browse.Opacity = included ? 1 : .55;
+            var embedded = boot ? BootHexBase : AppHexBase;
+            embedded.Visibility = ShowFlash(hex && !dsp);
+            embedded.Text = "—";
+            address.Visibility = ShowFlash(!hex && !dsp);
+            address.IsEnabled = included;
+            caption.Text = hex ? "文件地址" : "起始地址";
+            ToolTipService.SetToolTip(browse, empty ? "点击选择，或拖入一个文件" : path);
+            ToolTipService.SetToolTip(address, hex ? "HEX 使用文件内地址，忽略 BIN 基址" : "十六进制 BIN 基址");
+        }
+        FileCard(true, o.Boot, FlashBootAddress, BootBaseHint, BootName, BootDetail, BootRemove, BootBrowse, BootIcon, o.Slots is 1 or 2);
+        FileCard(false, o.File, FlashAddress, AppBaseHint, AppName, AppDetail, AppRemove, AppBrowse, AppIcon, !IsMsp || o.Slots is 0 or 2);
+        int request = ++_previewStamp;
+        await Task.Delay(175);
+        if (_closed || request != _previewStamp || _flashTask != null) return;
+        var list = new List<FlashBlock>();
+        bool valid = true;
+        foreach (bool boot in IsMsp ? new[] { true, false } : new[] { false })
+        {
+            string path = boot ? o.Boot : o.File;
+            bool use = boot ? o.Slots is 1 or 2 : o.Slots is 0 or 2;
+            if (path.Length == 0) { if (use) valid = false; continue; }
+            var detail = boot ? BootDetail : AppDetail;
+            try
+            {
+                var data = await Task.Run(() => dsp ? null : FirmwareFile.Load(path, boot ? o.BootAddress : o.Address,
+                    o.Backend == FlashBackend.Msp430 ? MspImage.Limit : 0x09000000));
+                if (_closed || request != _previewStamp || _flashTask != null) return;
+                if (data == null) detail.Text = $"{o.Model}  ·  {Path.GetExtension(path).TrimStart('.').ToUpperInvariant()}";
+                else
+                {
+                    var blocks = data.Blocks;
+                    (boot ? BootHexBase : AppHexBase).Text = $"0x{blocks[0].Address:X}";
+                    detail.Text = $"0x{blocks[0].Address:X} – 0x{blocks[^1].End - 1:X}   ·   {blocks.Sum(b => b.Data.Length):N0} B";
+                    if (use) list.AddRange(blocks);
+                }
+                ToolTipService.SetToolTip(detail, detail.Text);
+            }
+            catch (Exception ex)
+            {
+                if (_closed || request != _previewStamp || _flashTask != null) return;
+                detail.Text = ex.Message;
+                ToolTipService.SetToolTip(detail, ex.Message);
+                if (use) { valid = false; FlashActivity.Text = ex.Message; }
+            }
+        }
+        if (valid && IsMsp && list.Count > 0)
+        {
+            try
+            {
+                var blocks = MspImage.Merge(list);
+                if (SelectedArea == MspScope.Image) SetFlashRange(blocks[0].Address, blocks[^1].End - 1);
+                FlashActivity.Text = $"映像  ·  {blocks.Sum(b => b.Data.Length):N0} B";
+            }
+            catch (Exception ex) { FlashActivity.Text = ex.Message; }
+        }
     }
 
     private void ToggleFlashSerial(object sender, RoutedEventArgs args) =>
         FlashSerialOptions.Visibility = ShowFlash(FlashSerial.IsChecked == true);
 
-    private void FlashLine(string message)
+    private void FlashLine(string message, string level = "信息")
     {
         if (_closed) return;
         FlashEmpty.Visibility = Visibility.Collapsed;
-        string line = $"{DateTime.Now:HH:mm:ss}  {message.TrimEnd()}\n";
-        _flashReport.Append(line);
+        string stamp = DateTime.Now.ToString("HH:mm:ss");
+        _flashReport.AppendLine($"{stamp}\t{level}\t{message.TrimEnd()}");
         if (_flashReport.Length > 2_000_000) _flashReport.Remove(0, 100_000);
-        int hash = line.IndexOf("\nSHA-256  ", StringComparison.Ordinal);
-        if (hash >= 0 && line.Length >= hash + 22) line = line[..(hash + 22)] + "…\n";
-        string text = FlashLog.Text + line;
-        FlashLog.Text = text.Length > 64000 ? text[^60000..] : text;
-        DispatcherQueue.TryEnqueue(() => FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true));
+        int hash = message.IndexOf("\nSHA-256  ", StringComparison.Ordinal);
+        if (hash >= 0 && message.Length >= hash + 22) message = message[..hash] + "  ·  SHA-256 " + message.Substring(hash + 10, 12) + "…";
+        var row = new Grid();
+        foreach (int width in new[] { 90, 62, 0 })
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = width == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(width) });
+        void Cell(int col, string value)
+        {
+            var text = new TextBlock { Text = value, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = col == 2, VerticalAlignment = VerticalAlignment.Top };
+            if (col == 0) { text.Opacity = .72; text.FontFamily = new FontFamily("Consolas"); }
+            if (col == 1) text.Foreground = FlashInk(level);
+            Grid.SetColumn(text, col);
+            row.Children.Add(text);
+        }
+        Cell(0, stamp); Cell(1, level); Cell(2, message.TrimEnd());
+        if (FlashLog.Children.Count >= 300) FlashLog.Children.RemoveAt(0);
+        FlashLog.Children.Add(row);
+        ToolTipService.SetToolTip(row, message);
     }
 
     private readonly System.Text.StringBuilder _flashReport = new();
@@ -205,7 +453,7 @@ public sealed partial class MainWindow
     private void ClearFlash(object sender, RoutedEventArgs args)
     {
         _flashReport.Clear();
-        FlashLog.Text = "";
+        FlashLog.Children.Clear();
         FlashEmpty.Visibility = Visibility.Visible;
     }
 
