@@ -40,10 +40,20 @@ public sealed partial class MainWindow
             int Pin(ComboBox box) => box.SelectedIndex <= 0 ? -1 : pins[box.SelectedIndex - 1].Id;
             int Index(int id) => Array.FindIndex(pins, p => p.Id == id) + 1;
             ComboBox Line(string label, int id = -1) => OptionsBox(label, ["无", .. pins.Select(c => c.Label)], Index(id));
-            var mode = OptionsBox("解码方式", ["使用采集文件中的全部解码器", "UART", "SPI", "I²C", "Modbus RTU"],
-                _logicAuto ? 0 : (int)plan.Buses[0].Kind + 1);
-            var auto = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Text = cap.Buses.Length == 0 ?
-                "文件没有可识别的解码配置，请手动指定总线。" : string.Join("\n", cap.Buses.Select(b => b.Label)) };
+            var drafts = plan.Buses.ToList();
+            var decoder = OptionsBox("当前解码器", [], -1);
+            var add = new Button { Content = "添加", VerticalAlignment = VerticalAlignment.Bottom };
+            var remove = new Button { Content = "移除", VerticalAlignment = VerticalAlignment.Bottom };
+            var reset = new Button { Content = "还原", IsEnabled = cap.Buses.Length > 0, VerticalAlignment = VerticalAlignment.Bottom };
+            ToolTipService.SetToolTip(reset, "还原文件中的解码器列表");
+            var selector = FormLine(decoder, add, remove, reset);
+            for (int i = 1; i < selector.ColumnDefinitions.Count; i++) selector.ColumnDefinitions[i].Width = GridLength.Auto;
+            string[] busTypes = ["UART", "SPI", "I²C", "Modbus RTU"];
+            var mode = OptionsBox("总线", busTypes, 0);
+            var format = OptionsBox("显示格式", ["自动", "ASCII", "HEX", "DEC", "BIN", "OCT"], 0);
+            var use = new CheckBox { Content = "此解码器使用下方协议", MinWidth = 0 };
+            var mixed = new CheckBox { Content = "UART 混合解析 · AT / ASCII / 协议 / HEX",
+                IsChecked = _profileIndex is not (1 or 2) || plan.Mixed, MinWidth = 0 };
             ComboBox a = Line("信号"), b = Line("信号"), c = Line("MISO"), cs = Line("CS");
             var baud = InputBox("波特率", 115200);
             var parity = OptionsBox("校验", ["无", "偶", "奇"], 0);
@@ -53,7 +63,8 @@ public sealed partial class MainWindow
             var reverse = new CheckBox { Content = "高位先发", MinWidth = 0 };
             var reject = new CheckBox { Content = "过滤起始毛刺", MinWidth = 0 };
             ToolTipService.SetToolTip(reject, "忽略空闲高电平不足 0.35 位的起始沿，保留原始波形");
-            var lineBreak = new CheckBox { Content = "按 LF 分行", IsChecked = plan.SplitLines, MinWidth = 0 };
+            var lineBreak = new CheckBox { Content = "按 LF 分行", IsChecked = plan.SplitLines, MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Bottom };
             var gap = InputBox("分帧空闲 (字符)", plan.GapChars);
             var spi = OptionsBox("SPI 模式 · 8 位", ["0 · CPOL 0 / CPHA 0", "1 · CPOL 0 / CPHA 1", "2 · CPOL 1 / CPHA 0", "3 · CPOL 1 / CPHA 1"], 0);
             var tx = Line("请求通道", plan.Tx);
@@ -74,6 +85,7 @@ public sealed partial class MainWindow
             var profile = OptionsBox("自定义解析", ["仅总线解码", "使用本会话「协议解析」规则", "打开本地 .fuaprotocol…", "自定义字段"],
                 _profileIndex);
             var keep = new CheckBox { Content = "继续使用已打开的本地协议包", IsChecked = _importedLogic != null };
+            var kindRow = FormLine(mode, format);
             var manual = FormLine(a, b);
             var extra = FormLine(c, cs);
             var serial = FormLine(baud, bits, parity, stops);
@@ -85,32 +97,67 @@ public sealed partial class MainWindow
             var values = FormLine(offset, scale);
             var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .8 };
             var validation = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
-            var stack = new StackPanel { Spacing = 8, Children = { mode, auto, manual, extra, spi, serial, options, split, profile, keep,
-                fields, values, response, note, validation } };
+            var stack = new StackPanel { Spacing = 8, Children = { selector, kindRow, manual, extra, spi, serial, options, use,
+                new Border { Height = 1, Background = LogicBrush(0), Opacity = .25 },
+                new TextBlock { Text = "共用解析规则", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                profile, keep, mixed, fields, values, split, response, note, validation } };
             var scroll = new ScrollViewer { MaxHeight = Math.Max(220, Math.Min(540, Root.ActualHeight - 235)), Content = stack, Padding = new Thickness(0, 0, 14, 0) };
             static void Show(UIElement e, bool yes) => e.Visibility = yes ? Visibility.Visible : Visibility.Collapsed;
+            int current = 0;
+            bool filling = false;
             void Update()
             {
-                int m = mode.SelectedIndex;
-                bool uart = m is 1 or 4;
-                bool hasSerial = uart || m == 0 && cap.Buses.Any(x => x.Kind == LogicKind.Uart);
-                Show(auto, m == 0); Show(manual, m != 0); Show(extra, m == 2);
-                Show(spi, m == 2); Show(serial, uart); Show(options, m is 1 or 2 or 4);
-                Show(reject, uart); Show(lineBreak, m != 4);
-                Show(profile, m != 4);
-                Show(keep, m != 4 && profile.SelectedIndex == 2 && _importedLogic != null);
-                Show(fields, m != 4 && profile.SelectedIndex == 3); Show(values, fields.Visibility == Visibility.Visible);
-                Show(split, hasSerial && (m == 4 || profile.SelectedIndex is 0 or 3));
-                Show(response, hasSerial);
-                a.Header = m switch { 2 => "CLK", 3 => "SCL", _ => "串口 A" };
-                b.Header = m switch { 2 => "MOSI", 3 => "SDA", _ => "串口 B (可选)" };
-                invert.Content = m == 2 ? "CS 高有效" : "反相";
-                reverse.Content = m == 2 ? "低位先发" : "高位先发";
-                note.Text = hasSerial ? "可选两路串口测量请求结束到首帧应答的间隔。连续请求按最后一帧计，不按指令配对。" : "";
-                if (profile.SelectedIndex is 1 or 2 && m != 4) note.Text += " 协议按各数据线独立匹配完整帧，替代串口分行。";
+                var kind = (LogicKind)mode.SelectedIndex;
+                bool uart = kind is LogicKind.Uart or LogicKind.Modbus;
+                bool Any(LogicKind k) => kind == k || drafts.Where((_, i) => i != current).Any(d => d.Kind == k);
+                bool hasUart = Any(LogicKind.Uart), hasSerial = hasUart || Any(LogicKind.Modbus);
+                bool protocol = profile.SelectedIndex is 1 or 2;
+                Show(extra, kind == LogicKind.Spi); Show(b, !uart);
+                manual.ColumnDefinitions[1].Width = uart ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+                Show(spi, kind == LogicKind.Spi); Show(serial, uart); Show(options, kind != LogicKind.I2c);
+                Show(reject, uart); Show(lineBreak, hasUart);
+                Show(keep, profile.SelectedIndex == 2 && _importedLogic != null);
+                Show(mixed, protocol && hasUart);
+                Show(use, protocol && kind != LogicKind.Modbus && (kind == LogicKind.Uart || !hasUart || mixed.IsChecked != true));
+                Show(fields, profile.SelectedIndex == 3); Show(values, profile.SelectedIndex == 3);
+                Show(split, hasSerial); Show(response, hasSerial);
+                a.Header = kind switch { LogicKind.Spi => "CLK", LogicKind.I2c => "SCL", _ => "串口通道" };
+                b.Header = kind == LogicKind.Spi ? "MOSI" : "SDA";
+                invert.Content = kind == LogicKind.Spi ? "CS 高有效" : "反相";
+                reverse.Content = kind == LogicKind.Spi ? "低位先发" : "高位先发";
+                note.Text = protocol ? hasUart && mixed.IsChecked == true
+                    ? "先识别 UART 协议帧，余下数据按行和空闲间隔分组。其他总线保留原始解码。"
+                    : "勾选使用协议的解码器只列出协议候选帧。Modbus RTU 独立解码。"
+                    : "切换解码器保留编辑，应用时一起生效。";
+                if (hasSerial) note.Text += " 可指定两路串口测量首应答间隔。";
             }
-            void Fill(LogicBus bus)
+            void SaveDraft()
             {
+                int.TryParse(baud.Text, out int rate);
+                var kind = (LogicKind)mode.SelectedIndex;
+                LogicBus value = kind switch
+                {
+                    LogicKind.Spi => new(kind, Pin(a), Pin(b), Pin(c), Pin(cs),
+                        Mode: spi.SelectedIndex, Invert: invert.IsChecked == true, Reverse: reverse.IsChecked == true),
+                    LogicKind.I2c => new(kind, Pin(a), Pin(b)),
+                    _ => new(kind, Pin(a), Baud: rate, Invert: invert.IsChecked == true, Reverse: reverse.IsChecked == true,
+                        Bits: bits.SelectedIndex + 7, Parity: parity.SelectedIndex, Stops: stops.SelectedIndex + 1,
+                        RejectGlitches: reject.IsChecked == true)
+                };
+                drafts[current] = value with { Format = (LogicRadix)format.SelectedIndex, UseProtocol = use.IsChecked == true };
+            }
+            void Select(int index)
+            {
+                filling = true;
+                current = index;
+                var bus = drafts[index];
+                decoder.ItemsSource = drafts.Select((d, i) => DecoderTitle(i, d.Kind, d.A)).ToArray();
+                decoder.SelectedIndex = current;
+                remove.IsEnabled = drafts.Count > 1;
+                add.IsEnabled = drafts.Count < 64;
+                mode.SelectedIndex = (int)bus.Kind;
+                format.SelectedIndex = (int)bus.Format;
+                use.IsChecked = bus.UseProtocol;
                 a.SelectedIndex = Index(bus.A);
                 b.SelectedIndex = Index(bus.B);
                 c.SelectedIndex = Index(bus.C); cs.SelectedIndex = Index(bus.Select);
@@ -120,25 +167,45 @@ public sealed partial class MainWindow
                 stops.SelectedIndex = bus.Stops == 2 ? 1 : 0;
                 invert.IsChecked = bus.Invert; reverse.IsChecked = bus.Reverse; reject.IsChecked = bus.RejectGlitches;
                 spi.SelectedIndex = Math.Clamp(bus.Mode, 0, 3);
-                if (bus.Kind is LogicKind.Uart or LogicKind.Modbus)
-                {
-                    var pair = plan.Buses.FirstOrDefault(x => x.Kind == bus.Kind && x.A != bus.A && x.Baud == bus.Baud);
-                    b.SelectedIndex = pair == null ? 0 : Index(pair.A);
-                }
-            }
-            Fill(plan.Buses[0]);
-            mode.SelectionChanged += (_, _) =>
-            {
-                if (mode.SelectedIndex > 0)
-                {
-                    var kind = (LogicKind)(mode.SelectedIndex - 1);
-                    Fill(cap.Buses.FirstOrDefault(x => x.Kind == kind) ?? new LogicBus(kind, pins[0].Id));
-                }
-                tx.SelectedIndex = rx.SelectedIndex = 0;
+                filling = false;
                 Update();
+            }
+            string DecoderTitle(int index, LogicKind kind, int pin) =>
+                $"{index + 1} · {busTypes[(int)kind]} · {(pin < 0 ? "未选择" : $"D{pin}")}";
+            void RefreshTitle()
+            {
+                if (filling || mode.SelectedIndex < 0) return;
+                filling = true;
+                var labels = drafts.Select((d, i) => DecoderTitle(i, d.Kind, d.A)).ToArray();
+                labels[current] = DecoderTitle(current, (LogicKind)mode.SelectedIndex, Pin(a));
+                decoder.ItemsSource = labels;
+                decoder.SelectedIndex = current;
+                filling = false;
+            }
+            decoder.SelectionChanged += (_, _) =>
+            {
+                if (filling || decoder.SelectedIndex < 0 || current == decoder.SelectedIndex) return;
+                SaveDraft();
+                Select(decoder.SelectedIndex);
             };
+            add.Click += (_, _) =>
+            {
+                SaveDraft();
+                int pin = pins.FirstOrDefault(p => !drafts.Any(d => d.Pins.Contains(p.Id)))?.Id ?? pins[0].Id;
+                var template = drafts[current].Kind == LogicKind.Uart ? drafts[current] :
+                    drafts.FirstOrDefault(d => d.Kind == LogicKind.Uart) ?? new LogicBus(LogicKind.Uart, pin);
+                int rate = template.Baud > 0 && template.Baud <= cap.Rate / 4
+                    ? template.Baud : (int)Math.Clamp(cap.Rate / 4, 1, 115200);
+                drafts.Add(template with { A = pin, Baud = rate });
+                Select(drafts.Count - 1);
+            };
+            remove.Click += (_, _) => { drafts.RemoveAt(current); Select(Math.Min(current, drafts.Count - 1)); };
+            reset.Click += (_, _) => { drafts = cap.Buses.ToList(); Select(0); };
+            mode.SelectionChanged += (_, _) => { if (!filling) { RefreshTitle(); Update(); } };
+            a.SelectionChanged += (_, _) => RefreshTitle();
             profile.SelectionChanged += (_, _) => Update();
-            Update();
+            mixed.Click += (_, _) => Update();
+            Select(0);
             LogicPlan? next = null;
             PayloadField? nextField = null;
             int chosen = 0;
@@ -147,34 +214,37 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    int m = mode.SelectedIndex;
-                    int pinA = Pin(a), pinB = Pin(b);
-                    if (m != 0 && pinA < 0) throw new ArgumentException("请选择第一路信号。");
-                    LogicBus[] buses;
-                    if (m == 0) buses = cap.Buses;
-                    else if (m == 2) buses = [new(LogicKind.Spi, pinA, pinB, Pin(c), Pin(cs),
-                        Mode: spi.SelectedIndex, Invert: invert.IsChecked == true, Reverse: reverse.IsChecked == true)];
-                    else if (m == 3) buses = [new(LogicKind.I2c, pinA, pinB)];
-                    else
+                    SaveDraft();
+                    var buses = drafts.ToArray();
+                    for (int i = 0; i < buses.Length; i++)
                     {
-                        var first = new LogicBus(m == 4 ? LogicKind.Modbus : LogicKind.Uart, pinA, Baud: int.Parse(baud.Text),
-                            Invert: invert.IsChecked == true, Reverse: reverse.IsChecked == true, Bits: bits.SelectedIndex + 7,
-                            Parity: parity.SelectedIndex, Stops: stops.SelectedIndex + 1, RejectGlitches: reject.IsChecked == true);
-                        if (pinA == pinB) throw new ArgumentException("请选择不同的串口通道。");
-                        buses = pinB < 0 ? [first] : [first, first with { A = pinB }];
+                        var d = buses[i];
+                        if (d.A < 0 || d.Kind == LogicKind.I2c && d.B < 0 ||
+                            d.Kind == LogicKind.Spi && d.B < 0 && d.C < 0 ||
+                            d.Pins.Distinct().Count() != d.Pins.Length ||
+                            d.Kind is LogicKind.Uart or LogicKind.Modbus && (d.Baud < 1 || d.Baud > cap.Rate / 4))
+                        {
+                            Select(i);
+                            throw new ArgumentException($"请检查解码器 {i + 1} 的信号、波特率和重复通道。");
+                        }
+                        if (buses.Take(i).Any(prev => prev.Kind == d.Kind && prev.Pins.SequenceEqual(d.Pins)))
+                            throw new ArgumentException($"解码器 {i + 1} 的总线重复，请更换通道。");
                     }
-                    if (buses.Length == 0) throw new ArgumentException("未识别到文件配置，请手动指定。");
-                    int request = Pin(tx), reply = Pin(rx);
+                    int request = response.Visibility == Visibility.Visible ? Pin(tx) : -1;
+                    int reply = response.Visibility == Visibility.Visible ? Pin(rx) : -1;
                     bool HasSerial(int pin) => buses.Any(x => x.A == pin && x.Kind is LogicKind.Uart or LogicKind.Modbus);
                     if ((request >= 0 || reply >= 0) && (request == reply || !HasSerial(request) || !HasSerial(reply)))
                         throw new ArgumentException("请选择已启用的两路不同串口，或同时设为「无」。");
-                    chosen = m == 4 ? 0 : profile.SelectedIndex;
+                    chosen = profile.SelectedIndex;
+                    bool combine = chosen is 1 or 2 && mixed.IsChecked == true && buses.Any(d => d.Kind == LogicKind.Uart);
+                    if (chosen is 1 or 2 && !buses.Any(d => d.UseProtocol && d.Kind != LogicKind.Modbus && (!combine || d.Kind == LogicKind.Uart)))
+                        throw new ArgumentException("请至少为一个适用的解码器勾选使用协议。");
                     nextField = chosen == 3 ? new PayloadField { Name = "字段值", Type = typeOptions[type.SelectedIndex], Order = (string)order.SelectedItem,
                         ByteOffset = int.Parse(offset.Text), Scale = double.Parse(scale.Text) } : null;
                     nextField?.Validate(FrameSpec.MaxSize);
                     next = new(buses, chosen == 1 ? SessionProtocol() : null, request, reply,
                         response.Visibility == Visibility.Visible ? int.Parse(timeout.Text) : 1000,
-                        split.Visibility == Visibility.Visible ? double.Parse(gap.Text) : 3.5, lineBreak.IsChecked == true);
+                        split.Visibility == Visibility.Visible ? double.Parse(gap.Text) : 3.5, lineBreak.IsChecked == true, combine);
                 }
                 catch (Exception ex)
                 {
@@ -201,7 +271,7 @@ public sealed partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 if (chosen == 2) _importedLogic = next.Protocol;
                 _profileIndex = chosen;
-                _logicAuto = mode.SelectedIndex == 0;
+                _logicAuto = next.Buses.SequenceEqual(cap.Buses);
                 foreach (var bus in next.Buses) foreach (var pin in bus.Pins) _visiblePins.Add(pin);
                 SetLogicReport(new(cap, next, decoded, nextField));
             });

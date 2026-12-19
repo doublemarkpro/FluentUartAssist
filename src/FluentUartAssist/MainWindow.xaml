@@ -5,7 +5,7 @@
     xmlns:core="using:FluentUartAssist.Core"
     Title="FluentUartAssist">
     <Window.SystemBackdrop><MicaBackdrop/></Window.SystemBackdrop>
-    <Grid x:Name="Root" RowDefinitions="44,*,38" Loaded="OnLoaded" ActualThemeChanged="ThemeChanged">
+    <Grid x:Name="Root" RowDefinitions="32,*,38" Loaded="OnLoaded" ActualThemeChanged="ThemeChanged">
         <Grid.Resources>
             <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
@@ -74,7 +74,7 @@
                     <TextBlock x:Name="VersionLabel" Style="{StaticResource Caption}"/>
                 </StackPanel>
             </Grid>
-            <Button x:Name="Sessions" Grid.Column="1" Style="{StaticResource Tool}"
+            <Button x:Name="Sessions" Grid.Column="1" Style="{StaticResource Tool}" FocusVisualMargin="0"
                     ToolTipService.ToolTip="查看会话和收发计数，Ctrl+Tab 切换窗口" AutomationProperties.Name="会话列表">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <PathIcon Width="16" Height="16" Data="M1,4 L12,4 12,15 1,15 Z M2.3,5.3 L2.3,13.7 10.7,13.7 10.7,5.3 Z M4,1 H15 V12 H13.7 V2.3 H4 Z"/>
@@ -108,14 +108,14 @@
                     </Flyout>
                 </Button.Flyout>
             </Button>
-            <Button Grid.Column="2" Style="{StaticResource Tool}" Click="NewSession" AutomationProperties.Name="新建会话"
+            <Button Grid.Column="2" Style="{StaticResource Tool}" Click="NewSession" AutomationProperties.Name="新建会话" FocusVisualMargin="0"
                     ToolTipService.ToolTip="新建会话窗口 (Ctrl+N)">
                 <Button.KeyboardAccelerators>
                     <KeyboardAccelerator Key="N" Modifiers="Control"/>
                 </Button.KeyboardAccelerators>
                 <FontIcon Glyph="&#xE710;" FontSize="15"/>
             </Button>
-            <Button x:Name="ThemeButton" Grid.Column="3" Style="{StaticResource Tool}" Click="ToggleTheme"
+            <Button x:Name="ThemeButton" Grid.Column="3" Style="{StaticResource Tool}" Click="ToggleTheme" FocusVisualMargin="0"
                     AutomationProperties.Name="切换深浅色" ToolTipService.ToolTip="切换深浅色">
                 <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16"/>
             </Button>
@@ -779,22 +779,26 @@
                         <ScrollViewer Grid.Row="3" x:Name="LogicScroll" HorizontalScrollMode="Disabled">
                             <Canvas x:Name="LogicPlot" Background="Transparent" SizeChanged="ResizeLogicPlot"/>
                         </ScrollViewer>
-                        <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,*,*,Auto" ColumnSpacing="6" Padding="10,4">
+                        <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,*,*,Auto,Auto" ColumnSpacing="6" Padding="10,4">
                             <TextBlock Text="A" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                             <TextBox x:Name="LogicStart" Grid.Column="1" MaxLength="20" AutomationProperties.Name="起点毫秒" ToolTipService.ToolTip="A 起点 (ms)" MinWidth="72" Padding="6,5" FontSize="12"/>
                             <TextBlock Grid.Column="2" Text="B" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{ThemeResource Transmit}"/>
                             <TextBox Grid.Column="3" x:Name="LogicEnd" MaxLength="20" AutomationProperties.Name="终点毫秒" ToolTipService.ToolTip="B 终点 (ms)" MinWidth="72" Padding="6,5" FontSize="12"/>
                             <TextBlock Grid.Column="4" x:Name="LogicSpan" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-                            <Button Grid.Column="5" Content="放大选区" Click="ZoomLogicSelection"/>
+                            <ToggleButton x:Name="LogicSnap" Grid.Column="5" Content="吸附" IsChecked="True" Padding="8,4" ToolTipService.ToolTip="拖动游标时吸附附近的信号边沿，按 Alt 临时关闭"/>
+                            <Button Grid.Column="6" Content="放大选区" Click="ZoomLogicSelection"/>
                         </Grid>
                     </Grid>
                     <Grid Grid.Row="1" ColumnDefinitions="3*,2*" ColumnSpacing="8">
                         <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
-                            <Grid Padding="6,4" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4">
+                            <Grid Padding="6,4" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="3">
                                 <ComboBox x:Name="LogicFilter" Width="100" FontSize="12" AutomationProperties.Name="筛选通道"/>
-                                <TextBox Grid.Column="1" x:Name="LogicQuery" MaxLength="160" PlaceholderText="文本 / HEX / 字段" FontSize="12" AutomationProperties.Name="搜索报文"/>
-                                <ToggleButton x:Name="LogicErrors" Grid.Column="2" Content="异常" Padding="7,4" ToolTipService.ToolTip="只看异常与应答超时"/>
-                                <Button Grid.Column="3" x:Name="LogicExport" Style="{StaticResource LogTool}" Click="ExportLogic" AutomationProperties.Name="导出筛选结果 CSV" ToolTipService.ToolTip="导出当前筛选结果到 CSV"><FontIcon Glyph="&#xE74E;" FontSize="15"/></Button>
+                                <TextBox Grid.Column="1" x:Name="LogicQuery" MaxLength="160" PlaceholderText="文本 / HEX / 字段" FontSize="12" AutomationProperties.Name="搜索报文" KeyDown="LogicQueryKey"
+                                         ToolTipService.ToolTip="空格组合条件，例如 ch:D1 type:AT 或 type:协议 温度=25。Enter 下一条，Shift+Enter 上一条"/>
+                                <Button Grid.Column="2" x:Name="LogicPrev" Style="{StaticResource LogTool}" Click="StepLogic" AutomationProperties.Name="上一条" ToolTipService.ToolTip="上一条 (Shift+Enter)"><FontIcon Glyph="&#xE70E;" FontSize="12"/></Button>
+                                <Button Grid.Column="3" x:Name="LogicNext" Style="{StaticResource LogTool}" Click="StepLogic" AutomationProperties.Name="下一条" ToolTipService.ToolTip="下一条 (Enter)"><FontIcon Glyph="&#xE70D;" FontSize="12"/></Button>
+                                <ToggleButton x:Name="LogicErrors" Grid.Column="4" Content="异常" Padding="6,4" ToolTipService.ToolTip="只看异常与应答超时"/>
+                                <Button Grid.Column="5" x:Name="LogicExport" Style="{StaticResource LogTool}" Click="ExportLogic" AutomationProperties.Name="导出筛选结果 CSV" ToolTipService.ToolTip="导出当前筛选结果到 CSV"><FontIcon Glyph="&#xE74E;" FontSize="15"/></Button>
                             </Grid>
                             <ListView x:Name="LogicList" Grid.Row="1" SelectionMode="Single" SelectionChanged="SelectLogicFrame" IsItemClickEnabled="True" ItemClick="LogicRowClicked">
                                 <ListView.Header>
@@ -823,12 +827,14 @@
                             </ListView>
                             <TextBlock Grid.Row="1" x:Name="LogicNoRows" HorizontalAlignment="Center" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="8"/>
                         </Grid>
-                        <Grid Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
+                        <Grid Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*" Background="{ThemeResource Paper}">
                             <Grid ColumnDefinitions="*,Auto" Padding="9,4">
-                                <TextBlock Text="报文详情" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
+                                <TextBlock x:Name="LogicDetailTitle" Text="报文详情" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
                                 <ComboBox Grid.Column="1" x:Name="LogicView" Width="108" FontSize="12" AutomationProperties.Name="字段显示格式"/>
                             </Grid>
-                            <ScrollViewer Grid.Row="1" Padding="10,0,14,6">
+                            <ComboBox Grid.Row="1" Margin="9,0,9,5" x:Name="LogicFieldChoice" HorizontalAlignment="Stretch" FontSize="12"
+                                      Visibility="Collapsed" SelectionChanged="SelectLogicField" AutomationProperties.Name="定位字段" ToolTipService.ToolTip="按字段定位对应的原始波形"/>
+                            <ScrollViewer x:Name="LogicDetailsScroll" Grid.Row="2" Padding="10,0,14,6">
                                 <TextBlock x:Name="LogicDetail" IsTextSelectionEnabled="True" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" TextWrapping="Wrap"/>
                             </ScrollViewer>
                         </Grid>

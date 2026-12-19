@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
         _sessionName = saved.SessionName;
         _launchFrom = source?.AppWindow.Id;
         ExtendsContentIntoTitleBar = true;
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         SetTitleBar(TitleDrag);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo.ico"));
         VersionLabel.Text = "v" + Assembly.GetExecutingAssembly()
@@ -145,6 +146,9 @@ public sealed partial class MainWindow : Window
     {
         if (_closed || Root.XamlRoot is null || AppWindow.Presenter is not OverlappedPresenter presenter) return;
         double scale = Root.XamlRoot.RasterizationScale;
+        double height = AppWindow.TitleBar.Height / scale;
+        if (height > 0 && Math.Abs(Root.RowDefinitions[0].Height.Value - height) > .01)
+            Root.RowDefinitions[0].Height = new GridLength(height);
         presenter.PreferredMinimumWidth = (int)(MinimumWidth * scale);
         presenter.PreferredMinimumHeight = (int)(645 * scale);
     }
@@ -162,6 +166,8 @@ public sealed partial class MainWindow : Window
         SavePreferences();
         _closed = true;
         _logicJob?.Cancel();
+        _logicSearch.Stop();
+        _logicFilterJob?.Cancel();
         _powerJob?.Cancel();
         CloseNetworkWindow();
         await StopSlave();

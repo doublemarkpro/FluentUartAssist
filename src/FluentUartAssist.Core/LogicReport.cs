@@ -2,6 +2,11 @@ using System.Globalization;
 
 namespace FluentUartAssist.Core;
 
+public sealed record LogicField(DecodedValue Value, long Start, long End)
+{
+    public bool Located => End > Start;
+}
+
 public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame[] frames, PayloadField? field = null)
 {
     public LogicFrame[] Frames => frames;
@@ -25,17 +30,85 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
         }
     }
 
-    public IEnumerable<LogicFrame> Filter(long start, long end, int pin, bool errors, string search)
+    public IEnumerable<LogicField> LocateFields(LogicFrame frame, WireDisplay display)
     {
-        string query = search.Trim();
+        PayloadField[] layout;
+        int[]? wire = null;
+        if (frame.Protocol is { Valid: true } packet && plan.Protocol is { } spec)
+        {
+            layout = [.. spec.Fields, .. packet.Layout?.Fields ?? []];
+            if (spec.Escaped)
+            {
+                // Map decoded boundaries back to captured bytes, including escape prefixes.
+                wire = new int[packet.Bytes.Length + 1];
+                for (int i = 0; i < packet.Bytes.Length; i++)
+                {
+                    int index = wire[i];
+                    wire[i + 1] = index + (i >= spec.Header.Length && frame.Symbols[index].Value == 0x7D ? 2 : 1);
+                }
+            }
+        }
+        else if (field != null) layout = [field];
+        else yield break;
+        int n = 0;
+        foreach (var value in Fields(frame, display))
+        {
+            var f = layout[n++];
+            int from = f.ByteOffset, to = from + f.Size;
+            if (to > (wire?.Length - 1 ?? frame.Symbols.Length) || value.Status == "长度不足")
+            {
+                yield return new(value, 0, 0);
+                continue;
+            }
+            if (wire != null) (from, to) = (wire[from], wire[to]);
+            yield return new(value, frame.Symbols[from].Start, frame.Symbols[to - 1].End);
+        }
+    }
+
+    public IEnumerable<LogicFrame> Filter(long start, long end, int pin, bool errors, string search,
+        CancellationToken token = default, WireDisplay display = WireDisplay.Default)
+    {
+        var terms = search.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // Keep runs of space-separated hex bytes contiguous, even in combined queries.
+        var queries = new List<string>();
+        bool wasByte = false;
+        foreach (string term in terms)
+        {
+            bool isByte = term.Length == 2 && term.All(Uri.IsHexDigit);
+            if (isByte && wasByte) queries[^1] += " " + term;
+            else queries.Add(term);
+            wasByte = isByte;
+        }
+        var patterns = new Dictionary<string, byte[]>();
+        foreach (string term in queries)
+        {
+            string digits = term.Replace(" ", "");
+            if (digits.Length % 2 == 0 && digits.All(Uri.IsHexDigit))
+                patterns[term] = Convert.FromHexString(digits);
+        }
         foreach (var f in frames)
         {
+            token.ThrowIfCancellationRequested();
             if (f.Start >= end) yield break;
             if (f.Start < start || f.End > end || pin >= 0 && pin != f.Channel || errors && f.Status == "正常") continue;
-            bool Match(string text) => text.Contains(query, StringComparison.OrdinalIgnoreCase);
-            if (query.Length == 0 || Match(f.Meaning) || Match(f.Text) || Match(f.Status) || Match(f.Source)
-                || Match(Packet.FormatHex(f.Bytes)) || Match(Convert.ToHexString(f.Bytes))
-                || Fields(f, WireDisplay.Default).Any(v => Match(v.Name) || Match(v.Text))) yield return f;
+            if (queries.Count == 0) { yield return f; continue; }
+            string? text = null, shown = null;
+            byte[]? bytes = null;
+            DecodedValue[]? values = null;
+            bool Matches(string term)
+            {
+                const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+                if (term.StartsWith("ch:", comparison)) return term[3..].Equals($"D{f.Channel}", comparison);
+                if (term.StartsWith("type:", comparison))
+                    return term[5..].Equals(f.Category, comparison) || term[5..].Equals(f.Bus, comparison);
+                bool Match(string s) => s.Contains(term, comparison);
+                if (Match(f.Meaning) || Match(f.Status) || Match(f.Source) || Match(f.Category) || Match(text ??= f.Text)) return true;
+                if (patterns.TryGetValue(term, out var pattern) && (bytes ??= f.Bytes).AsSpan().IndexOf(pattern) >= 0)
+                    return true;
+                if (f.Format != LogicRadix.Auto && Match(shown ??= LogicText.Render(f, f.Symbols.Length))) return true;
+                return (values ??= Fields(f, display).ToArray()).Any(v => Match(v.Name) || Match(v.Text) || Match(v.Name + "=" + v.Text));
+            }
+            if (queries.All(Matches)) yield return f;
         }
     }
 
@@ -47,14 +120,15 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
             return "\"" + text.Replace("\"", "\"\"") + "\"";
         }
         static string Number(double? ms) => ms?.ToString("0.######", CultureInfo.InvariantCulture) ?? "";
-        output.WriteLine("起始(ms),结束(ms),通道,协议,状态,首应答(ms),原始HEX,文本,含义,字段");
+        output.WriteLine("起始(ms),结束(ms),通道,协议,状态,首应答(ms),原始HEX,文本,含义,字段,类型,显示内容");
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
             string fields = string.Join(" | ", Fields(row, display).Select(v => $"{v.Name}={v.Text}{v.Unit} ({v.Status})"));
             output.WriteLine(string.Join(",", Number(capture.Ms(row.Start)), Number(capture.Ms(row.End)),
                 Cell(capture.Channel(row.Channel).Label), row.Bus, row.Status, Number(row.ResponseMs),
-                Cell(Packet.FormatHex(row.Bytes)), Cell(row.Text), Cell(row.Meaning), Cell(fields)));
+                Cell(Packet.FormatHex(row.Bytes)), Cell(row.Text), Cell(row.Meaning), Cell(fields),
+                Cell(row.Category), Cell(LogicText.Render(row, row.Symbols.Length))));
         }
     }
 }

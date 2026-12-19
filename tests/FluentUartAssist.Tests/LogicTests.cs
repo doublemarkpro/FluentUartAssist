@@ -87,6 +87,73 @@ public class LogicTests
     private static LogicBus Uart(int pin) => new(LogicKind.Uart, pin, Baud: 1000);
 
     [Fact]
+    public void WheelZoomKeepsPointerAndCursorsSnapOnlyToVisibleEdges()
+    {
+        var view = new LogicViewport(0, 1200);
+        var zoom = view.Zoom(1200, .25, 120);
+        Assert.Equal(new LogicViewport(100, 900), zoom);
+        Assert.Equal(view, zoom.Zoom(1200, .25, -120));
+        Assert.Equal(16, LogicViewport.Fit(1200, 1180, 3).Width);
+        Assert.Equal(new LogicViewport(0, 8), LogicViewport.Fit(8, -50, 12));
+        LogicChannel ch = new(0, "", true, [99, 140, 160, 902]);
+        Assert.Equal(140, zoom.Snap(145, 6, [ch]));
+        Assert.Equal(153, zoom.Snap(153, 6, [ch]));
+        Assert.Equal(100, zoom.Snap(100, 5, [ch]));
+        Assert.Equal(900, zoom.Snap(900, 5, [ch]));
+    }
+
+    [Fact]
+    public void MixedSerialRetainsLinesAndBinaryAndUsesPerDecoderOptions()
+    {
+        byte[] payload = [0xC4, 0x36, 13, 10, 1];
+        byte[] packet = [.. payload, .. Checksums.Calculate(payload, Checksum.Modbus)];
+        byte[] bytes = [.. "AT+ID\r\n"u8, .. packet, .. packet, .. "OK\r\n"u8, 0xFF];
+        FrameSpec spec = new() { Header = [0xC4, 0x36], FixedLength = packet.Length,
+            Fields = [new() { Name = "计数", ByteOffset = 2, Type = ValueTypeCode.UInt8 }] };
+        var plan = new LogicPlan([Uart(1), Uart(2) with { UseProtocol = false, Format = LogicRadix.Binary }], spec, Mixed: true);
+        var cap = new LogicCapture(10000, 5000, [Serial(1, 10, bytes), Serial(2, 20, packet)], []);
+        var frames = LogicDecoder.Decode(cap, plan);
+        var rows = frames.Where(f => f.Channel == 1).ToArray();
+        Assert.Equal(bytes, rows.SelectMany(f => f.Bytes).ToArray());
+        Assert.Equal(new[] { "AT", "协议", "协议", "ASCII", "HEX" }, rows.Select(f => f.Category));
+        Assert.Equal("AT+ID␍␊", LogicText.Render(rows[0], 20));
+        Assert.Equal("FF", LogicText.Render(rows[^1], 4));
+        Assert.StartsWith("11000100", LogicText.Render(frames.First(f => f.Channel == 2), 1));
+        Assert.All(frames.Where(f => f.Channel == 2), f => Assert.Null(f.Protocol));
+        var report = new LogicReport(cap, plan, frames);
+        Assert.Equal(2, report.Filter(0, cap.Count, -1, false, "ch:D1 type:协议 计数=13 C4 36").Count());
+        Assert.Empty(report.Filter(0, cap.Count, -1, false, "C4 0D"));
+        Assert.Empty(report.Filter(0, cap.Count, -1, false, "43 60"));
+        Assert.Single(report.Filter(0, cap.Count, -1, false, "type:at ID"));
+        Assert.Throws<OperationCanceledException>(() => report.Filter(0, cap.Count, -1, false, "", new(true)).ToArray());
+    }
+
+    [Fact]
+    public void MixedRejectsCorruptionAndFindsEmbeddedFramesWithoutDoubleCounting()
+    {
+        var spec = new FrameSpec { Header = [0xCF], LengthOffset = 1, Adjustment = 4, Fields = [] };
+        byte[] good = [0xCF, 1, 2];
+        byte[] bytes = [0xCF, 6, 1, 0xCF, 70, .. good, .. Checksums.Calculate(good, Checksum.Modbus), .. "AT\n"u8, 0xCF];
+        var plan = new LogicPlan([Uart(0)], spec, Mixed: true);
+        var cap = new LogicCapture(10000, 5000, [Serial(0, 10, bytes)], []);
+        var rows = LogicDecoder.Decode(cap, plan);
+        Assert.Equal(bytes, rows.SelectMany(f => f.Bytes).ToArray());
+        Assert.Equal(510, Assert.Single(rows, f => f.Protocol?.Valid == true).Start);
+        Assert.Contains(rows, f => f.Status == "校验失败");
+        Assert.Contains(rows, f => f.Category == "AT");
+        Assert.Equal("帧不完整", rows[^1].Status);
+    }
+
+    [Theory]
+    [InlineData(LogicRadix.Decimal, "65")]
+    [InlineData(LogicRadix.Ascii, "A")]
+    [InlineData(LogicRadix.Binary, "01000001")]
+    [InlineData(LogicRadix.Octal, "101")]
+    [InlineData(LogicRadix.Hex, "41")]
+    public void DisplayFormats(LogicRadix format, string expected) =>
+        Assert.Equal(expected, LogicText.Symbol(65, format));
+
+    [Fact]
     public void RejectShortIdleWithoutAlteringOriginalEdges()
     {
         var noise = new LogicChannel(1, "", false, [30, 31, 200]);
@@ -136,6 +203,9 @@ public class LogicTests
         Assert.Equal(550, frames[1].Start);
         var report = new LogicReport(cap, plan, frames);
         Assert.Equal("0x017D", Assert.Single(report.Fields(frames[0], WireDisplay.Hex)).Text);
+        var location = Assert.Single(report.LocateFields(frames[0], WireDisplay.Hex));
+        Assert.Equal(250, location.Start);
+        Assert.Equal(550, location.End);
         Assert.Equal(2, report.Filter(0, 1500, 0, false, "采样").Count());
     }
 

@@ -107,7 +107,8 @@ public sealed class WireParser
         => FeedLocated(input, time, (frame, _, _) => emit(frame));
 
     // Offsets refer to the original wire bytes (pending prefix plus input), before unescaping.
-    internal void FeedLocated(ReadOnlySpan<byte> input, DateTime time, Action<WireFrame, int, int> emit)
+    internal void FeedLocated(ReadOnlySpan<byte> input, DateTime time, Action<WireFrame, int, int> emit,
+        bool endOfCapture = false)
     {
         var s = _spec;
         int trailer = (_check?.Width ?? 0) / 8;
@@ -150,7 +151,15 @@ public sealed class WireParser
                     total - trailer <= s.Skip || s.WordCheck is { } w && total < w.Offset + 2)
                 { total = -1; break; }
             }
-            if (count < total) break;
+            if (count < total)
+            {
+                if (!endOfCapture) break;
+                // A bad length near EOF must not hide another complete packet. Only
+                // claim the header here, leaving the unknown tail to the mixed decoder.
+                emit(new(time, [.. s.Header], "帧不完整", []), pos, s.Header.Length);
+                pos++;
+                continue;
+            }
             var data = _frame[..count];
             int end = count - trailer;
             string status = "正常";

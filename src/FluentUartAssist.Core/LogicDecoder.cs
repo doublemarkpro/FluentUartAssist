@@ -7,7 +7,8 @@ public enum LogicKind { Uart, Spi, I2c, Modbus }
 
 public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int Select = -1,
     int Baud = 115200, int Mode = 0, bool Invert = false, bool Reverse = false,
-    int Bits = 8, int Parity = 0, int Stops = 1, bool RejectGlitches = true)
+    int Bits = 8, int Parity = 0, int Stops = 1, bool RejectGlitches = true,
+    LogicRadix Format = LogicRadix.Auto, bool UseProtocol = true)
 {
     public int[] Pins => new[] { A, B, C, Select }.Where(x => x >= 0).ToArray();
     public string Label => Kind switch
@@ -26,6 +27,8 @@ public sealed record LogicFrame(string Bus, int Channel, LogicSymbol[] Symbols, 
 {
     public long Start => Symbols[0].Start;
     public long End => Symbols[^1].End;
+    public LogicRadix Format { get; init; }
+    public string Category { get; init; } = "";
     public byte[] Bytes => Symbols.Select(c => c.Value).ToArray();
     public double? ResponseMs { get; internal set; }
     public bool TimedOut { get; internal set; }
@@ -35,7 +38,8 @@ public sealed record LogicFrame(string Bus, int Channel, LogicSymbol[] Symbols, 
 }
 
 public sealed record LogicPlan(LogicBus[] Buses, FrameSpec? Protocol = null,
-    int Tx = -1, int Rx = -1, int TimeoutMs = 1000, double GapChars = 3.5, bool SplitLines = true);
+    int Tx = -1, int Rx = -1, int TimeoutMs = 1000, double GapChars = 3.5, bool SplitLines = true,
+    bool Mixed = false);
 
 public static class LogicDecoder
 {
@@ -61,31 +65,78 @@ public static class LogicDecoder
             if (bus.Pins.Distinct().Count() != bus.Pins.Length)
                 throw new ArgumentException("同一总线的信号线不能重复。");
             foreach (var pin in bus.Pins) capture.Channel(pin);
+            bool mixed = plan.Mixed && bus.Kind == LogicKind.Uart;
+            bool useProtocol = parser != null && bus.UseProtocol && bus.Kind != LogicKind.Modbus &&
+                (!plan.Mixed || mixed);
+            void Raw(string name, int pin, List<LogicSymbol> data, string meaning, string? issue)
+            {
+                var part = data.ToArray();
+                Append(new(name, pin, part, meaning, issue ?? FirstError(part))
+                {
+                    Format = bus.Format,
+                    Category = mixed ? LogicText.Classify(part) : ""
+                });
+            }
             void Stream(string name, int pin, List<LogicSymbol> data, string meaning, string? issue)
             {
                 if (data.Count == 0) return;
                 if ((budget -= data.Count) < 0) throw Limit();
-                if (parser != null && plan.Protocol != null && bus.Kind != LogicKind.Modbus)
+                if (useProtocol && parser != null && plan.Protocol != null)
                 {
                     // Each wire or transaction is isolated. Reuse validated layouts for short SPI transfers.
                     parser.ResetPending();
+                    int cursor = 0;
+                    WireFrame? rejected = null;
+                    int rejectedEnd = 0;
+                    void Protocol(WireFrame frame, int offset, int length)
+                    {
+                        var part = data.GetRange(offset, length).ToArray();
+                        Append(new(name, pin, part, frame.Layout?.Name ?? plan.Protocol.Name,
+                            issue ?? FirstError(part) ?? (frame.Valid ? null : frame.Status), frame)
+                            { Format = bus.Format, Category = "协议" });
+                    }
+                    void FlushUntil(int offset)
+                    {
+                        // The wire parser can report overlapping failed candidates. Clip
+                        // their ranges so every original UART symbol is emitted once.
+                        if (rejected != null)
+                        {
+                            int end = Math.Min(offset, rejectedEnd);
+                            Protocol(rejected, cursor, end - cursor);
+                            cursor = end;
+                            rejected = null;
+                        }
+                        if (cursor < offset)
+                            GroupSerial(capture, bus, plan, data.GetRange(cursor, offset - cursor), Raw, token);
+                        cursor = offset;
+                    }
                     parser.FeedLocated(data.Select(b => b.Value).ToArray(), DateTime.UnixEpoch, (frame, offset, length) =>
                     {
                         token.ThrowIfCancellationRequested();
-                        var part = data.GetRange(offset, length).ToArray();
-                        Append(new(name, pin, part, frame.Layout?.Name ?? plan.Protocol.Name,
-                            issue ?? FirstError(part) ?? (frame.Valid ? null : frame.Status), frame));
-                    });
+                        if (!mixed) { Protocol(frame, offset, length); return; }
+                        FlushUntil(offset);
+                        if (frame.Valid)
+                        {
+                            Protocol(frame, offset, length);
+                            cursor = offset + length;
+                        }
+                        else
+                        {
+                            rejected = frame;
+                            rejectedEnd = offset + length;
+                        }
+                    }, endOfCapture: mixed);
+                    if (mixed) FlushUntil(data.Count);
                     return;
                 }
-                Append(new(name, pin, data.ToArray(), meaning, issue ?? FirstError(data)));
+                Raw(name, pin, data, meaning, issue);
             }
             switch (bus.Kind)
             {
                 case LogicKind.Uart:
                 case LogicKind.Modbus:
                     var uart = Serial(capture, bus, token);
-                    if (bus.Kind == LogicKind.Uart && plan.Protocol != null)
+                    if (bus.Kind == LogicKind.Uart && useProtocol)
                         Stream("UART", bus.A, uart, "", null);
                     else
                         GroupSerial(capture, bus, plan, uart, Stream, token);
