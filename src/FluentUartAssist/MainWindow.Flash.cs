@@ -321,7 +321,6 @@ public sealed partial class MainWindow
         BootName.MaxWidth = AppName.MaxWidth = Math.Max(130, width / 2 - 105);
         AppDetail.MaxWidth = BootDetail.MaxWidth = Math.Max(140, width / 2 - 70);
         FlashSteps.ColumnSpacing = small ? 4 : 8;
-        foreach (var step in _stepCards.Values) step.Icon.Visibility = ShowFlash(width >= 520);
     }
 
     private void SetFlashRange(int? start, int? end)
@@ -341,7 +340,8 @@ public sealed partial class MainWindow
         ResetStepStatus();
         var o = CurrentFlash();
         FlashTarget.Text = IsMsp ? $"{((ComboBoxItem)FlashInterface.SelectedItem).Content}  ·  {((ComboBoxItem)FlashSupply.SelectedItem).Content}" :
-            o.Config.Length > 0 ? Path.GetFileName(o.Config) : o.Tool.Length == 0 ? "请配置工具" : "SWD";
+            o.Config.Length > 0 ? Path.GetFileName(o.Config) : o.Tool.Length == 0 ? "请配置工具" :
+            IsDsp ? "请选择目标配置 (.ccxml)" : "SWD";
         bool standard = SelectedArea == MspScope.Image && SelectedSteps == MspStep.All;
         FlashBoth.IsChecked = standard && o.Slots == 2;
         FlashJustBoot.IsChecked = standard && o.Slots == 1;

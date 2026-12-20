@@ -63,6 +63,10 @@
                 <DataTemplate x:Key="WrappedRow">
                     <TextBlock Text="{Binding}" FontSize="13" TextWrapping="Wrap" Margin="0,3"/>
                 </DataTemplate>
+                <DataTemplate x:Key="FlashStepTile">
+                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="8"
+                            Width="42" Height="42" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                </DataTemplate>
                 <DataTemplate x:Key="CommandGrip">
                     <Border Width="24" Background="Transparent" VerticalAlignment="Stretch" ManipulationMode="None">
                         <PathIcon Width="9" Height="15" Opacity="0.58" Data="M0,0 h3 v3 h-3 Z M6,0 h3 v3 h-3 Z M0,6 h3 v3 h-3 Z M6,6 h3 v3 h-3 Z M0,12 h3 v3 h-3 Z M6,12 h3 v3 h-3 Z"/>
@@ -1254,7 +1258,7 @@
                     </Button>
                 </StackPanel>
                 <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,Auto,2*" SizeChanged="SizeLogic">
-                    <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{ThemeResource Paper}">
+                    <local:LogicTimeSurface x:Name="TimeSurface" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{ThemeResource Paper}">
                         <Grid Padding="8,3" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="3">
                             <Button x:Name="LogicChannels" Style="{StaticResource SubtleButtonStyle}" Content="通道" Click="ChooseLogicChannels" ToolTipService.ToolTip="显示、隐藏或恢复编号顺序。上下拖动左侧通道名称可以排序。"/>
                             <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Content="适配高度" Click="FitLogicHeight" ToolTipService.ToolTip="均分可见通道高度，尽量在一屏内显示全部通道"/>
@@ -1271,7 +1275,7 @@
                         <Grid Grid.Row="2" RowDefinitions="26,Auto">
                             <Canvas x:Name="LogicRuler" Background="Transparent"/>
                             <Canvas Grid.Row="1" x:Name="LogicFlags" Height="23" Visibility="Collapsed" Background="Transparent"
-                                    ToolTipService.ToolTip="拖动编号微调位置，双击空白处添加标记"/>
+                                    ToolTipService.ToolTip="拖动编号或竖线微调时间，双击空白处添加标记"/>
                         </Grid>
                         <ScrollViewer Grid.Row="3" x:Name="LogicScroll" SizeChanged="ResizeLogicPlot" HorizontalScrollMode="Disabled">
                             <Canvas x:Name="LogicPlot" Background="Transparent" SizeChanged="ResizeLogicPlot"/>
@@ -1287,7 +1291,7 @@
                             </Grid>
                             <Canvas Grid.Row="1" x:Name="LinkedChart" Background="Transparent" ManipulationMode="None" SizeChanged="ResizeLogicPlot"/>
                         </Grid>
-                    </Grid>
+                    </local:LogicTimeSurface>
                     <local:LogicHeightGrip Grid.Row="1" x:Name="LogicDivider" Height="10" Background="Transparent" ManipulationMode="None"
                                           ToolTipService.ToolTip="上下拖动分配波形与解析区高度，双击恢复默认" AutomationProperties.Name="调整波形与解析区高度">
                         <Border Background="{ThemeResource TextFillColorSecondaryBrush}" Opacity="0.6" Width="46" Height="3" CornerRadius="2"/>
@@ -1437,6 +1441,12 @@
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Text="解码器" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <Button x:Name="LogicSettings" Grid.Column="1" Click="ConfigureLogic" Content="解码设置" IsEnabled="False"/>
+                            </Grid>
+                            <Grid x:Name="DecoderShortcuts" ColumnDefinitions="*,*,*,*" ColumnSpacing="4">
+                                <Button Tag="Uart" Content="+ UART" Click="ConfigureLogic" ToolTipService.ToolTip="添加 UART 解码器" Padding="2,4" FontSize="13" HorizontalAlignment="Stretch"/>
+                                <Button Grid.Column="1" Tag="Spi" Content="+ SPI" Click="ConfigureLogic" ToolTipService.ToolTip="添加 SPI 解码器" Padding="2,4" FontSize="13" HorizontalAlignment="Stretch"/>
+                                <Button Grid.Column="2" Tag="I2c" Content="+ I²C" Click="ConfigureLogic" ToolTipService.ToolTip="添加 I²C 解码器" Padding="2,4" FontSize="13" HorizontalAlignment="Stretch"/>
+                                <Button Grid.Column="3" Tag="Modbus" Content="+ RTU" Click="ConfigureLogic" ToolTipService.ToolTip="添加 Modbus RTU 解码器" Padding="2,4" FontSize="13" HorizontalAlignment="Stretch"/>
                             </Grid>
                             <StackPanel x:Name="DecoderRows" Spacing="4"/>
                             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4"/>

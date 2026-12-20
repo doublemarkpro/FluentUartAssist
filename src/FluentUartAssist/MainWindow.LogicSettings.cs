@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace FluentUartAssist;
 
@@ -37,7 +38,7 @@ public sealed partial class MainWindow
 
     private async void ConfigureLogic(object sender, RoutedEventArgs args)
     {
-        if (_capture is not { } cap || _logic == null || _logicJob != null) return;
+        if (_capture is not { } cap || _logic == null || _logicJob != null || _sampleStop != null) return;
         try
         {
             var plan = _logic.Plan;
@@ -93,6 +94,7 @@ public sealed partial class MainWindow
                 _profileIndex);
             var keep = new CheckBox { Content = "继续使用已打开的本地协议包", IsChecked = _importedLogic != null };
             var kindRow = FormLine(mode, format);
+            var pinHint = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = .8 };
             var manual = FormLine(a, b);
             Grid.SetColumn(encoding, 1);
             manual.Children.Add(encoding);
@@ -106,7 +108,7 @@ public sealed partial class MainWindow
             var values = FormLine(offset, scale);
             var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .8 };
             var validation = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
-            var stack = new StackPanel { Spacing = 8, Children = { selector, kindRow, manual, extra, spi, serial, options, use,
+            var stack = new StackPanel { Spacing = 8, Children = { selector, kindRow, pinHint, manual, extra, spi, serial, options, use,
                 new Border { Height = 1, Background = LogicBrush(0), Opacity = .25 },
                 new TextBlock { Text = "共用解析规则", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 profile, keep, mixed, fields, values, split, response, note, validation } };
@@ -121,6 +123,9 @@ public sealed partial class MainWindow
                 bool Any(LogicKind k) => kind == k || drafts.Where((_, i) => i != current).Any(d => d.Kind == k);
                 bool hasUart = Any(LogicKind.Uart), hasSerial = hasUart || Any(LogicKind.Modbus);
                 bool protocol = profile.SelectedIndex is 1 or 2;
+                Show(pinHint, !uart);
+                pinHint.Text = kind == LogicKind.Spi ? "核对时钟和数据线。MOSI、MISO 至少选择一路，CS 可选。" :
+                    "核对 SCL 时钟和 SDA 数据线，解析地址、读写方向和应答。";
                 Show(extra, kind == LogicKind.Spi); Show(b, !uart);
                 Show(encoding, kind == LogicKind.Uart);
                 manual.ColumnDefinitions[1].Width = kind == LogicKind.Modbus ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
@@ -200,17 +205,27 @@ public sealed partial class MainWindow
                 SaveDraft();
                 Select(decoder.SelectedIndex);
             };
-            add.Click += (_, _) =>
+            void AddDecoder(LogicKind kind)
             {
+                if (drafts.Count >= 64) { validation.Text = "最多可配置 64 个解码器。"; return; }
                 SaveDraft();
-                int pin = pins.FirstOrDefault(p => !drafts.Any(d => d.Pins.Contains(p.Id)))?.Id ?? pins[0].Id;
-                var template = drafts[current].Kind == LogicKind.Uart ? drafts[current] :
-                    drafts.FirstOrDefault(d => d.Kind == LogicKind.Uart) ?? new LogicBus(LogicKind.Uart, pin);
-                int rate = template.Baud > 0 && template.Baud <= cap.Rate / 4
-                    ? template.Baud : (int)Math.Clamp(cap.Rate / 4, 1, 115200);
-                drafts.Add(template with { A = pin, Baud = rate });
+                drafts.Add(LogicBus.Draft(kind, cap, drafts, ChannelName));
                 Select(drafts.Count - 1);
-            };
+                validation.Text = "";
+                scroll.ChangeView(null, 0, null, true);
+            }
+            var choices = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+            foreach (var kind in Enum.GetValues<LogicKind>())
+            {
+                var item = new MenuFlyoutItem
+                {
+                    Text = busTypes[(int)kind],
+                    IsEnabled = pins.Length >= 2 || kind is LogicKind.Uart or LogicKind.Modbus
+                };
+                item.Click += (_, _) => AddDecoder(kind);
+                choices.Items.Add(item);
+            }
+            add.Flyout = choices;
             remove.Click += (_, _) => { drafts.RemoveAt(current); Select(Math.Min(current, drafts.Count - 1)); };
             reset.Click += (_, _) => { drafts = cap.Buses.ToList(); Select(0); };
             mode.SelectionChanged += (_, _) => { if (!filling) { RefreshTitle(); Update(); } };
@@ -218,10 +233,12 @@ public sealed partial class MainWindow
             profile.SelectionChanged += (_, _) => Update();
             mixed.Click += (_, _) => Update();
             Select(sender is Button { Tag: int index } && index >= 0 && index < drafts.Count ? index : 0);
+            if (sender is Button { Tag: string name } && Enum.TryParse<LogicKind>(name, out var requested))
+                AddDecoder(requested);
             LogicPlan? next = null;
             PayloadField? nextField = null;
             int chosen = 0;
-            var dialog = Dialog("解码设置", scroll, "应用并解析");
+            var dialog = Dialog("解码设置", scroll, "应用并解析", LogicLayout);
             dialog.PrimaryButtonClick += (_, e) =>
             {
                 try
@@ -237,7 +254,13 @@ public sealed partial class MainWindow
                             d.Kind is LogicKind.Uart or LogicKind.Modbus && (d.Baud < 1 || d.Baud > cap.Rate / 4))
                         {
                             Select(i);
-                            throw new ArgumentException($"请检查解码器 {i + 1} 的信号、波特率和重复通道。");
+                            string tip = d.Kind switch
+                            {
+                                LogicKind.Spi => "请选择 CLK 和至少一路 MOSI / MISO，各信号通道不能重复。",
+                                LogicKind.I2c => "请选择不同通道的 SCL 和 SDA。",
+                                _ => "请检查串口通道和波特率，采样率至少为波特率的 4 倍。"
+                            };
+                            throw new ArgumentException($"解码器 {i + 1} · {tip}");
                         }
                         if (buses.Take(i).Any(prev => prev.Kind == d.Kind && prev.Pins.SequenceEqual(d.Pins)))
                             throw new ArgumentException($"解码器 {i + 1} 的总线重复，请更换通道。");

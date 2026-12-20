@@ -21,13 +21,23 @@ public sealed partial class MainWindow
             var step = MspWorkflow.Order[i];
             string name = MspWorkflow.Label(step);
             var grid = new Grid { Height = 86 };
-            var icon = new FontIcon { Glyph = symbols[i], FontSize = 19, Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center };
-            var title = new TextBlock { TextAlignment = TextAlignment.Center, Text = $"{i + 1}. {name}", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
-            var status = new TextBlock { FontSize = 12, TextAlignment = TextAlignment.Center };
-            var content = new StackPanel { Spacing = 2, Children = { icon, title, status } };
+            var icon = new FontIcon { Glyph = symbols[i], FontSize = 21,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var tile = (Border)((DataTemplate)Root.Resources["FlashStepTile"]).LoadContent();
+            tile.Child = icon;
+            var title = new TextBlock { TextAlignment = TextAlignment.Center, Text = $"{i + 1}. {name}",
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+            var status = new TextBlock { FontSize = 12, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+            var labels = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { title, status } };
+            Grid.SetColumn(labels, 1);
+            var content = new Grid
+            {
+                ColumnDefinitions = { new() { Width = GridLength.Auto }, new() },
+                Children = { tile, labels }
+            };
             var action = new Button { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-                Padding = new Thickness(3), HorizontalContentAlignment = HorizontalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center, Tag = step.ToString(), Content = content };
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+                Padding = new Thickness(0), Tag = step.ToString(), Content = content };
             ToolTipService.SetToolTip(action, $"单独执行{name}");
             AutomationProperties.SetName(action, $"单独执行{name}");
             action.Click += FlashAction;
@@ -36,6 +46,17 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(check, $"自动流程包含{name}");
             ToolTipService.SetToolTip(check, "勾选后加入自动流程");
             check.Click += FlashOption;
+            grid.SizeChanged += (_, e) =>
+            {
+                double width = e.NewSize.Width;
+                bool tight = width < 148;
+                tile.Width = tile.Height = width < 118 ? 25 : tight ? 32 : 42;
+                tile.Margin = new Thickness(tight ? 4 : 10, 0, 0, 0);
+                icon.FontSize = tight ? 17 : 21;
+                title.FontSize = tight ? 13 : 14;
+                labels.Margin = new Thickness(0, 0, tight ? 3 : 26, 0);
+                check.Margin = new Thickness(0, tight ? -3 : 0, 4, 0);
+            };
             var bar = new ProgressBar { Height = 4, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed,
                 Margin = new Thickness(5, 0, 5, 1), IsHitTestVisible = false };
             grid.Children.Add(action); grid.Children.Add(check); grid.Children.Add(bar);
@@ -116,6 +137,7 @@ public sealed partial class MainWindow
     {
         var card = _stepCards[step];
         card.Caption.Text = label;
+        ToolTipService.SetToolTip(card.Caption, label);
         card.Caption.Foreground = card.Icon.Foreground = FlashInk(state);
         card.Bar.Visibility = ShowFlash(percent >= 0);
         card.Bar.Value = Math.Max(0, percent);

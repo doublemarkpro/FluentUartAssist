@@ -11,6 +11,41 @@ public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int
     LogicRadix Format = LogicRadix.Auto, bool UseProtocol = true, LogicEncoding TextEncoding = LogicEncoding.Auto)
 {
     public int[] Pins => new[] { A, B, C, Select }.Where(x => x >= 0).ToArray();
+
+    public static LogicBus Draft(LogicKind kind, LogicCapture capture, IReadOnlyList<LogicBus> existing,
+        Func<LogicChannel, string>? channelName = null)
+    {
+        if (capture.Channels.Length == 0) throw new ArgumentException("采集文件没有通道。");
+        var used = existing.SelectMany(b => b.Pins).ToHashSet();
+        var lines = capture.Channels.OrderBy(ch => used.Contains(ch.Id)).ToArray();
+        if (kind is LogicKind.Uart or LogicKind.Modbus)
+        {
+            var template = existing.LastOrDefault(d => d.Kind == kind) ?? new LogicBus(kind, lines[0].Id);
+            int baud = template.Baud > 0 && template.Baud <= capture.Rate / 4
+                ? template.Baud : (int)Math.Clamp(capture.Rate / 4, 1, 115200);
+            return template with { A = lines[0].Id, Baud = baud };
+        }
+        if (lines.Length < 2) throw new ArgumentException("SPI 和 I²C 至少需要两路信号，请检查采集通道。");
+
+        // Prefer explicit signal names over guesses. Leave optional, unlabeled lines disconnected.
+        int Named(params string[] labels) => lines.FirstOrDefault(ch =>
+            (channelName?.Invoke(ch) ?? ch.Name).Split([' ', '_', '-', '.', '/', '#'], StringSplitOptions.RemoveEmptyEntries)
+                .Any(word => labels.Contains(word, StringComparer.OrdinalIgnoreCase)))?.Id ?? -1;
+        int Free(params int[] reserved) => lines.FirstOrDefault(ch => !reserved.Contains(ch.Id))?.Id ?? -1;
+
+        if (kind == LogicKind.I2c)
+        {
+            int scl = Named("SCL"), sda = Named("SDA");
+            if (scl < 0) scl = Free(sda);
+            if (sda < 0 || sda == scl) sda = Free(scl);
+            return new(kind, scl, sda, Format: LogicRadix.Hex);
+        }
+        int clk = Named("CLK", "SCK", "SCLK"), mosi = Named("MOSI", "COPI"),
+            miso = Named("MISO", "CIPO"), select = Named("CS", "NCS", "SS", "CSN");
+        if (clk < 0) clk = Free(mosi, miso, select);
+        if (mosi < 0 && miso < 0) mosi = Free(clk, select);
+        return new(kind, clk, mosi, miso, select, Format: LogicRadix.Hex);
+    }
     public string Label => Kind switch
     {
         LogicKind.Spi => $"SPI · 模式 {Mode} · CLK CH{A}" + (B >= 0 ? $" / MOSI CH{B}" : "") +

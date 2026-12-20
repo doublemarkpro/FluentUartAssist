@@ -30,6 +30,21 @@ public sealed record TimeMarkers(TimeMark[] Items, int Start, int End, int NextI
     public const int Limit = 512;
     public static TimeMarkers Empty { get; } = new([], 0, 0, 1);
     public long Sample(int id) => Items.First(m => m.Id == id).Sample;
+
+    // Use screen distance so a line stays equally easy to grab at every zoom level.
+    public int HitLine(long left, long right, double width, double x)
+    {
+        if (right <= left || width <= 0 || x < 0 || x > width + 5) return 0;
+        double best = 5;
+        int id = 0;
+        foreach (var mark in Items)
+        {
+            if (mark.Sample < left || mark.Sample > right) continue;
+            double distance = Math.Abs(x - (mark.Sample - left) * width / (right - left));
+            if (distance <= best) (best, id) = (distance, mark.Id);
+        }
+        return id;
+    }
     [System.Text.Json.Serialization.JsonIgnore]
     public long Delta => Items.Length == 0 ? 0 : Sample(End) - Sample(Start);
 

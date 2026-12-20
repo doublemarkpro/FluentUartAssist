@@ -6,6 +6,20 @@ using Microsoft.UI.Xaml.Media;
 
 namespace FluentUartAssist;
 
+public sealed partial class LogicTimeSurface : Grid
+{
+    private readonly InputSystemCursor _horizontal = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
+
+    private bool _movingMarker;
+
+    internal void ShowMarkerCursor(bool active)
+    {
+        if (active == _movingMarker) return;
+        _movingMarker = active;
+        ProtectedCursor = active ? _horizontal : null;
+    }
+}
+
 public sealed partial class LogicHeightGrip : Grid
 {
     public LogicHeightGrip() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNorthSouth);

@@ -129,9 +129,11 @@ public sealed partial class MainWindow
         };
         Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(CancelChannelKey), true);
         LogicPlot.PointerCanceled += (_, e) => { if (e.Pointer.PointerId == _dragPointer) EndChannelMove(false); };
-        LogicPlot.Unloaded += (_, _) => EndChannelMove(false);
+        LogicPlot.Unloaded += (_, _) => { EndChannelMove(false); TimeSurface.ShowMarkerCursor(false); };
         foreach (var surface in new[] { LogicPlot, LogicRuler, LogicFlags, LogicMap, LinkedChart })
         {
+            surface.PointerEntered += UpdateMarkerCursor;
+            surface.PointerExited += (_, _) => TimeSurface.ShowMarkerCursor(false);
             surface.PointerPressed += LogicPressed;
             surface.PointerMoved += LogicMoved;
             surface.PointerReleased += LogicReleased;
@@ -139,7 +141,12 @@ public sealed partial class MainWindow
             {
                 if (e.Pointer.PointerId != _dragPointer) return;
                 if (_dragLogic == LogicDrag.Channel) EndChannelMove(false);
-                else _dragLogic = LogicDrag.None;
+                else if (_dragLogic != LogicDrag.None)
+                {
+                    _dragLogic = LogicDrag.None;
+                    _dragMark = 0;
+                    TimeSurface.ShowMarkerCursor(false);
+                }
             };
             surface.PointerWheelChanged += (_, e) =>
             {
@@ -200,6 +207,23 @@ public sealed partial class MainWindow
         return false;
     }
 
+    private int HitTimeMark(Canvas surface, double x)
+    {
+        if (_capture == null || _timeMarks.Items.Length == 0 || x < Axis) return 0;
+        if (surface == LogicFlags) return _flagHits.FirstOrDefault(h => x >= h.Left && x <= h.Right).Id;
+        if (surface == LogicPlot || surface == LinkedChart && _timeline != null)
+            return _timeMarks.HitLine(_left, _right, WaveWidth, x - Axis);
+        return 0;
+    }
+
+    private void UpdateMarkerCursor(object sender, PointerRoutedEventArgs e)
+    {
+        var surface = (Canvas)sender;
+        bool hit = _dragLogic == LogicDrag.None ? HitTimeMark(surface, e.GetCurrentPoint(surface).Position.X) != 0
+            : _dragLogic == LogicDrag.Flag && _dragMark != 0;
+        TimeSurface.ShowMarkerCursor(hit);
+    }
+
     private void LogicPressed(object sender, PointerRoutedEventArgs e)
     {
         if (_capture == null || _dragLogic != LogicDrag.None) return;
@@ -233,9 +257,10 @@ public sealed partial class MainWindow
         _timeDragging = false;
         _panLeft = _left;
         _snapPin = row >= 0 ? layout.Pins[row] : surface == LinkedChart ? -2 : -1;
-        if (surface == LogicFlags)
+        _dragMark = zoom ? 0 : HitTimeMark(surface, x);
+        TimeSurface.ShowMarkerCursor(_dragMark != 0);
+        if (!zoom && (surface == LogicFlags || _dragMark != 0))
         {
-            _dragMark = _flagHits.FirstOrDefault(h => x >= h.Left && x <= h.Right).Id;
             _dragLogic = LogicDrag.Flag;
             _anchor = _dragMark == 0 ? PickSample(x) : _timeMarks.Sample(_dragMark);
             e.Handled = true;
@@ -269,6 +294,7 @@ public sealed partial class MainWindow
         if (!click || action == LogicDrag.Height) LogicMoved(sender, e);
         _dragLogic = LogicDrag.None;
         surface.ReleasePointerCapture(e.Pointer);
+        UpdateMarkerCursor(sender, e);
         e.Handled = true;
         if (action == LogicDrag.Height) return;
         if (action == LogicDrag.Flag)
@@ -311,7 +337,12 @@ public sealed partial class MainWindow
 
     private void LogicMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_capture is not { } cap || _dragLogic == LogicDrag.None || _dragPointer != e.Pointer.PointerId) return;
+        if (_dragLogic == LogicDrag.None)
+        {
+            UpdateMarkerCursor(sender, e);
+            return;
+        }
+        if (_capture is not { } cap || _dragPointer != e.Pointer.PointerId) return;
         if (_dragLogic == LogicDrag.Channel)
         {
             MoveChannel(e.GetCurrentPoint(LogicScroll).Position.Y);

@@ -35,6 +35,7 @@ public sealed partial class MainWindow
 
     private void UpdateLogicMeasure(int moved = 0)
     {
+        if (moved == 0) TimeSurface.ShowMarkerCursor(false);
         var visibility = _timeMarks.Items.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (LogicFlags.Visibility != visibility)
         {

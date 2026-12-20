@@ -66,6 +66,11 @@ public sealed partial class MainWindow
     {
         if (_logic == null || DecodePane.Visibility != Visibility.Visible) return;
         DecoderRows.Children.Clear();
+        foreach (var shortcut in DecoderShortcuts.Children.OfType<Button>())
+        {
+            bool needsPair = shortcut.Tag is "Spi" or "I2c";
+            shortcut.IsEnabled = _logic.Plan.Buses.Length < 64 && (!needsPair || _capture?.Channels.Length >= 2);
+        }
         foreach (var bus in _logic.Plan.Buses)
         {
             var label = new TextBlock { Text = bus.Label, FontSize = 12, TextWrapping = TextWrapping.Wrap };
