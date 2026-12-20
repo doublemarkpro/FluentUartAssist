@@ -250,7 +250,7 @@ public sealed partial class MainWindow
         JointView(state.Start, state.End - state.Start, false);
         _cursorMs = Math.Clamp(state.Cursor, _fullStart, _fullEnd);
         FilterReplay();
-        FocusLog.IsChecked = false;
+        _focusLog = false;
         ShowSerial(false);
         if (Enum.TryParse<ToolPane>(state.Pane, out var pane) && Enum.IsDefined(pane)) ShowTool(pane);
         if (state.Plot) ShowSerial(true);

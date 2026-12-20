@@ -1,6 +1,6 @@
 # FluentBench
 
-面向 Windows 的嵌入式调试工作台，原名 FluentUartAssist，使用 C#、WinUI 3 和 .NET 10。当前版本为 **2.9.2**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
+面向 Windows 的嵌入式调试工作台，原名 FluentUartAssist，使用 C#、WinUI 3 和 .NET 10。当前版本为 **2.9.3**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
 
 **数据文件**　在「文件解析」里拖入二进制记录文件，定位记录或导出 CSV。在「文件生成」里预览并生成模拟记录。同名时可确认覆盖或取消，成功后自动切回解析页回读。首次信任本地扩展后，下次打开数据文件页会自动连接，可在「引擎」菜单中关闭。定长格式可用 `.fbdata` 模板自定义，已有解析库可通过本地扩展接入。详见 [模板示例与接口说明](docs/数据文件扩展.md)。
 
@@ -8,7 +8,7 @@
 
 **联合调试**　在同一会话中记录串口与网络，载入逻辑采集和电源记录，点击「对时」将四路数据对齐。支持缩放、双向游标同步、报文检索与只读回放。详见 [联合调试操作步骤](docs/发布说明-2.8.0.md)。
 
-**工具导航**　左侧选择工作区。在「串口终端」顶部切换收发和数据曲线，右上方「…」列出全部串口工具。在主窗口按 Ctrl+K 搜索工具，Enter 打开，Ctrl+Enter 独立显示。
+**工具导航**　左栏顶部的放大镜用于查找工具。点上下箭头进入排序，拖动页面名称或点行尾箭头调整。点对号保存到当前会话，按 Esc 取消。末两项固定在底部。在「串口终端」顶部切换收发和数据曲线，右上方「…」列出全部串口工具。在主窗口按 Ctrl+K 搜索工具，Enter 打开，Ctrl+Enter 独立显示。
 
 **独立窗口**　拖出左侧工具或右键选择「在独立窗口中打开」，可将串口终端、逻辑分析仪、固件烧录等放在不同屏幕上。关闭子窗口会收回原工具。点左上角菜单按钮可切换文字和纯图标导航。详见 [多窗口操作](docs/发布说明-2.6.0.md)。
 
@@ -26,7 +26,7 @@
 
 **联合分析**　在逻辑分析仪或电源分析仪点「联动」（窄窗口用「文件 → 设置同步参考点」），用同一事件的毫秒和秒数对齐 DSL 与 N6705 DLOG。上下波形共用时间轴，支持缩放、平移、框选和编号标记。右上角文件夹菜单可保存和打开本地 `.fbproj` 工程。工程包含路径和设置，请保留采集文件与协议包，分享前检查敏感路径。
 
-[2.9.2 发布说明](docs/发布说明-2.9.2.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[2.9.3 发布说明](docs/发布说明-2.9.3.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
@@ -49,7 +49,7 @@
 17. 打开「网络调试」，在两次独立会话中分别选择 TCP 服务端和客户端，使用同一本机端口联调。MQTT 支持 3.1.1、QoS 0 和可选 TLS。
 18. 拖出左侧网络图标或「网络调试」页标题，也可点「独立窗口」。点「与串口并排」可让终端在左、网络在右。关闭独立窗口或点「收回主窗口」保留连接和收发记录。要停止网络通信，请点「断开」。
 
-## 2.9.2 的使用边界
+## 2.9.3 的使用边界
 
 - 数据文件的通用模板适用于固定前缀和定长记录，单次生成上限 2 GiB。本地扩展以当前用户权限运行，仅加载可信程序。
 
@@ -69,7 +69,7 @@
 - Modbus 工作区支持串口 RTU、ASCII 和独立 TCP 连接。报文生成器仍通过终端串口发送。批量发送和自动应答收起后继续运行，可从发送区停止。
 - TCP 从站默认仅限本机，必须手动启动监听。串口从站与串口主站请分别使用不同会话和相互连接的串口。每个会话单独保存从站配置，停止时保留写入数据。
 - 通用协议解析按解转义后整帧的字节偏移取值，最多 4096 字节。网络调试台的 TCP 日志按接收块显示，可把最近一个 RX 块送入协议解析框。
-- 2.9.2 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
+- 2.9.3 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -78,7 +78,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.9.2-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.9.3-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

@@ -30,7 +30,12 @@ public sealed partial class MainWindow
     private int _inputLines = 1;
     private bool _draftExpanded;
 
-    private void FocusLogClicked(object sender, RoutedEventArgs args) => UpdateHeader();
+    private bool _focusLog;
+    private void FocusLogClicked(object sender, RoutedEventArgs args)
+    {
+        _focusLog = !_focusLog;
+        UpdateHeader();
+    }
 
     private void ResizeInput()
     {
@@ -187,6 +192,12 @@ public sealed partial class MainWindow
 
     private void TerminalShortcuts(object sender, KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Escape && _editingRail && ReferenceEquals(sender, Root))
+        {
+            FinishRailEdit(false);
+            args.Handled = true;
+            return;
+        }
         if (args.Key == VirtualKey.Escape && _networkDrag != null)
         {
             CancelNetworkDrag();
@@ -202,7 +213,7 @@ public sealed partial class MainWindow
         if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.K && ReferenceEquals(sender, Root))
         {
             args.Handled = true;
-            if (!args.KeyStatus.WasKeyDown) ToolFinder.ShowAt(_expanded ? FindToolButton : RailSwitch);
+            if (!args.KeyStatus.WasKeyDown) ToolFinder.ShowAt(_editingRail ? SortPages : FindToolButton);
             return;
         }
         if (IsDown(VirtualKey.Control) && args.Key == VirtualKey.Tab)
@@ -216,8 +227,7 @@ public sealed partial class MainWindow
         {
             if (!args.KeyStatus.WasKeyDown)
             {
-                FocusLog.IsChecked = FocusLog.IsChecked != true;
-                UpdateHeader();
+                FocusLogClicked(sender, args);
             }
         }
         else if (args.Key == VirtualKey.F && IsDown(VirtualKey.Control)) OpenSearch(sender, args);

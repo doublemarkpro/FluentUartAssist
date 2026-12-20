@@ -87,7 +87,7 @@ public sealed partial class MainWindow
         var current = DefinePane(pane);
         if (FocusFloating(current.Page)) return;
         ShowSerial(false);
-        FocusLog.IsChecked = false;
+        _focusLog = false;
         _tool = pane;
         (ToolTitle.Text, ToolIcon.Glyph) = Tools[(int)pane];
         Dock.Visibility = Visibility.Visible;

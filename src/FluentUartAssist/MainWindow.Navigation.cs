@@ -59,12 +59,13 @@ public sealed partial class MainWindow
         if (InMain(SettingsLayout)) ThemeChoice.SelectedIndex = (int)Root.RequestedTheme;
         CheckedBadge.Visibility = NavUpdate.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         bool terminal = InMain(SerialWorkspace) && !_serialPlot;
-        bool focused = terminal && FocusLog.IsChecked == true;
+        bool focused = terminal && _focusLog;
         WorkspaceHeader.Height = 52;
-        bool fullLog = !_serialPlot && FocusLog.IsChecked == true;
+        bool fullLog = !_serialPlot && _focusLog;
         SerialStrip.Visibility = ShowFlash(!fullLog);
         SerialWorkspace.Margin = new Thickness(0, focused ? 6 : 0, 0, 0);
-        FocusIcon.Glyph = focused ? "\uE73F" : "\uE740";
+        FocusIcon.Glyph = fullLog ? "\uE73F" : "\uE740";
+        AutomationProperties.SetName(FocusLog, fullLog ? "退出专注模式" : "进入专注模式");
         bool bus = InMain(BusLayout);
         if (bus && SlaveSelected) SlaveLink.Content = LayoutWidth < 730 ? "联调…" : "主站联调…";
         bool network = InMain(NetLayout);

@@ -213,94 +213,116 @@
                 <FontIcon x:Name="ThemeIcon" Glyph="&#xE708;" FontSize="16"/>
             </Button>
         </Grid>
-        <Button Grid.Row="1" x:Name="RailSwitch" Margin="6,6,0,0" Width="40" Height="36" VerticalAlignment="Top"
-                HorizontalAlignment="Left" Style="{StaticResource SubtleButtonStyle}" Padding="0" Click="ToggleRail">
-            <FontIcon Glyph="&#xE700;" FontSize="17"/>
-        </Button>
-        <Button Grid.Row="1" x:Name="FindToolButton" Margin="46,6,0,0" Height="36" Width="96" VerticalAlignment="Top"
-                HorizontalAlignment="Left" Style="{StaticResource SubtleButtonStyle}" Padding="0"
-                ToolTipService.ToolTip="查找工具 (Ctrl+K)" AutomationProperties.Name="查找工具">
-            <Button.Flyout>
-                <Flyout x:Name="ToolFinder" Placement="BottomEdgeAlignedLeft" Opened="FinderOpened">
-                    <StackPanel Spacing="8" Width="312">
-                        <TextBox x:Name="ToolQuery" PlaceholderText="工具名称或关键词，如 UART、CRC、烧录"
-                                 AutomationProperties.Name="查找工具" TextChanged="FilterTools" PreviewKeyDown="FinderKeyDown"/>
-                        <ListView x:Name="ToolResults" MaxHeight="320" IsItemClickEnabled="True" SelectionMode="Single"
-                                  AutomationProperties.Name="工具列表" ItemClick="PickTool"/>
-                        <TextBlock x:Name="NoTools" Text="没有匹配的工具" Margin="8,12" Visibility="Collapsed"/>
-                        <TextBlock Text="↑ ↓ 选择    ·    Enter 打开    ·    Ctrl + Enter 独立显示" Style="{StaticResource Caption}"/>
-                    </StackPanel>
-                </Flyout>
-            </Button.Flyout>
-            <StackPanel Orientation="Horizontal" Spacing="7">
-                <FontIcon Glyph="&#xE721;" FontSize="14"/>
-                <TextBlock Text="查找工具" FontSize="13"/>
+        <Grid x:Name="RailHost" Grid.Row="1" Width="52" HorizontalAlignment="Left" RowDefinitions="Auto,*,Auto" Canvas.ZIndex="1">
+            <Border x:Name="RailEditSurface" Grid.RowSpan="3" CornerRadius="8" Visibility="Collapsed"
+                    Background="{ThemeResource DrawerSurface}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"/>
+            <StackPanel x:Name="RailHeader" Orientation="Horizontal" Spacing="8" Margin="6,6,6,2">
+                <Button x:Name="RailSwitch" Width="40" Height="36" Style="{StaticResource SubtleButtonStyle}" Padding="0" Click="ToggleRail">
+                    <FontIcon Glyph="&#xE700;" FontSize="17"/>
+                </Button>
+                <Button x:Name="FindToolButton" Height="36" Width="40" Style="{StaticResource SubtleButtonStyle}" Padding="0"
+                        ToolTipService.ToolTip="查找工具 (Ctrl+K)" AutomationProperties.Name="查找工具">
+                    <Button.Flyout>
+                        <Flyout x:Name="ToolFinder" Placement="BottomEdgeAlignedLeft" Opened="FinderOpened">
+                            <StackPanel Spacing="8" Width="312">
+                                <TextBox x:Name="ToolQuery" PlaceholderText="工具名称或关键词，如 UART、CRC、烧录"
+                                         AutomationProperties.Name="查找工具" TextChanged="FilterTools" PreviewKeyDown="FinderKeyDown"/>
+                                <ListView x:Name="ToolResults" MaxHeight="320" IsItemClickEnabled="True" SelectionMode="Single"
+                                          AutomationProperties.Name="工具列表" ItemClick="PickTool"/>
+                                <TextBlock x:Name="NoTools" Text="没有匹配的工具" Margin="8,12" Visibility="Collapsed"/>
+                                <TextBlock Text="↑ ↓ 选择    ·    Enter 打开    ·    Ctrl + Enter 独立显示" Style="{StaticResource Caption}"/>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                    <FontIcon Glyph="&#xE721;" FontSize="16"/>
+                </Button>
+                <Button x:Name="CancelPages" Visibility="Collapsed" Width="40" Height="36" Style="{StaticResource SubtleButtonStyle}" Padding="0"
+                        Click="CancelPageOrder" ToolTipService.ToolTip="取消调整 (Esc)" AutomationProperties.Name="取消调整">
+                    <FontIcon Glyph="&#xE711;" FontSize="15"/>
+                </Button>
+                <Button x:Name="ResetPages" Visibility="Collapsed" Width="40" Height="36" Style="{StaticResource SubtleButtonStyle}" Padding="0"
+                        Click="ResetPageOrder" ToolTipService.ToolTip="恢复默认顺序，点击对号后生效" AutomationProperties.Name="恢复默认顺序">
+                    <FontIcon Glyph="&#xE72C;" FontSize="16"/>
+                </Button>
+                <Button x:Name="SortPages" Width="40" Height="36" Style="{StaticResource SubtleButtonStyle}" Padding="0"
+                        Click="TogglePageOrder" ToolTipService.ToolTip="调整页面顺序" AutomationProperties.Name="调整页面顺序">
+                    <FontIcon x:Name="SortGlyph" Glyph="&#xE8CB;" FontSize="17"/>
+                </Button>
             </StackPanel>
-        </Button>
-        <ScrollViewer x:Name="RailScroll" Grid.Row="1" Width="52" HorizontalAlignment="Left" Margin="0,44,0,98" VerticalScrollBarVisibility="Hidden">
-        <StackPanel Spacing="4" Padding="6,4">
-            <Grid>
-                <ToggleButton x:Name="NavTerminal" Width="40" Height="40" Padding="0" IsChecked="True" Click="OpenSerial" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
-                    <PathIcon Width="18" Height="15" Data="F0 M2.5,0 H15.5 Q18,0 18,2.5 V12.5 Q18,15 15.5,15 H2.5 Q0,15 0,12.5 V2.5 Q0,0 2.5,0 Z
-                        M2.5,1.15 Q1.15,1.15 1.15,2.5 V12.5 Q1.15,13.85 2.5,13.85 H15.5 Q16.85,13.85 16.85,12.5 V2.5 Q16.85,1.15 15.5,1.15 Z
-                        M4.2,4 L8.2,7.5 L4.2,11 L3.4,10.1 L6.4,7.5 L3.4,4.9 Z M9,9.8 H14.3 V11 H9 Z"/>
+            <ScrollViewer x:Name="RailScroll" Grid.Row="1" VerticalScrollBarVisibility="Hidden">
+                <StackPanel x:Name="RailPages" Spacing="4" Padding="6,4">
+                    <Grid>
+                        <ToggleButton x:Name="NavTerminal" Width="40" Height="40" Padding="0" IsChecked="True" Click="OpenSerial" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
+                            <PathIcon Width="18" Height="15" Data="F0 M2.5,0 H15.5 Q18,0 18,2.5 V12.5 Q18,15 15.5,15 H2.5 Q0,15 0,12.5 V2.5 Q0,0 2.5,0 Z
+                                M2.5,1.15 Q1.15,1.15 1.15,2.5 V12.5 Q1.15,13.85 2.5,13.85 H15.5 Q16.85,13.85 16.85,12.5 V2.5 Q16.85,1.15 15.5,1.15 Z
+                                M4.2,4 L8.2,7.5 L4.2,11 L3.4,10.1 L6.4,7.5 L3.4,4.9 Z M9,9.8 H14.3 V11 H9 Z"/>
+                        </ToggleButton>
+                        <Ellipse x:Name="SerialActivity" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                 Visibility="Collapsed" IsHitTestVisible="False"/>
+                    </Grid>
+                    <Grid>
+                        <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试 · 拖动可独立显示">
+                            <FontIcon Glyph="&#xE774;" FontSize="17"/>
+                        </ToggleButton>
+                        <Ellipse x:Name="NetworkDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+                    </Grid>
+                    <Grid>
+                        <ToggleButton x:Name="NavBus" Width="40" Height="40" Padding="0" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
+                            <PathIcon Width="17" Height="15" Data="F0 M6,1 Q6,0 7,0 H10 Q11,0 11,1 V4 Q11,5 10,5 H9 V7 H14 Q15,7 15,8 V10 H16 Q17,10 17,11 V14 Q17,15 16,15 H13 Q12,15 12,14 V11 Q12,10 13,10 H14 V8 H9 V10 H10 Q11,10 11,11 V14 Q11,15 10,15 H7 Q6,15 6,14 V11 Q6,10 7,10 H8 V8 H3 V10 H4 Q5,10 5,11 V14 Q5,15 4,15 H1 Q0,15 0,14 V11 Q0,10 1,10 H2 V8 Q2,7 3,7 H8 V5 H7 Q6,5 6,4 Z
+                                M7,1 H10 V4 H7 Z M1,11 H4 V14 H1 Z M7,11 H10 V14 H7 Z M13,11 H16 V14 H13 Z"/>
+                        </ToggleButton>
+                        <Ellipse x:Name="BusDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+                    </Grid>
+                    <ToggleButton x:Name="NavWire" Width="40" Height="40" Padding="0" Click="OpenWire" AutomationProperties.Name="协议解析" ToolTipService.ToolTip="协议解析">
+                        <PathIcon Width="17" Height="13" Data="M4.5,2 L0,6.5 L4.5,11 L5.3,10.2 L1.6,6.5 L5.3,2.8 Z
+                            M12.5,2 L17,6.5 L12.5,11 L11.7,10.2 L15.4,6.5 L11.7,2.8 Z M9.6,0 H10.7 L7.4,13 H6.3 Z"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="NavDataFiles" Width="40" Height="40" Padding="0" Click="OpenDataFiles" AutomationProperties.Name="数据文件" ToolTipService.ToolTip="数据文件">
+                        <PathIcon Width="15" Height="17" Data="F0 M2,0 H9 L15,6 V15 Q15,17 13,17 H2 Q0,17 0,15 V2 Q0,0 2,0 Z M2,1 H8 V5 Q8,7 10,7 H14 V15 Q14,16 13,16 H2 Q1,16 1,15 V2 Q1,1 2,1 Z M9,1.4 L13.6,6 H10 Q9,6 9,5 Z M3,9 H6 V10 H3 Z M8,9 H12 V10 H8 Z M3,12 H6 V13 H3 Z M8,12 H12 V13 H8 Z"/>
+                    </ToggleButton>
+                    <Border x:Name="PageDivider" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
+                    <Grid>
+                        <ToggleButton x:Name="NavJoint" Click="OpenJoint" Width="40" Height="40" Padding="0" AutomationProperties.Name="联合调试">
+                            <PathIcon Width="18" Height="16" Data="M8,0 H10 V16 H8 Z M0,2 H6 V4 H0 Z M12,2 H18 V4 H12 Z M3,7 H7 V9 H3 Z M11,7 H16 V9 H11 Z M0,12 H5 V14 H0 Z M11,12 H18 V14 H11 Z"/>
+                        </ToggleButton>
+                        <Ellipse x:Name="JointDot" Width="9" Height="9" Fill="#EB5040" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+                    </Grid>
+                    <ToggleButton x:Name="NavLogic" Width="40" Height="40" Padding="0" Click="OpenLogic" AutomationProperties.Name="逻辑分析仪" ToolTipService.ToolTip="逻辑分析仪">
+                        <PathIcon Width="18" Height="11" Data="M0,9.7 H4 V0 H10 V9.7 H14 V0 H18 V1.3 H15.3 V11 H8.7 V1.3 H5.3 V11 H0 Z"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="NavPower" Width="40" Height="40" Padding="0" Click="OpenPower" AutomationProperties.Name="电源分析仪" ToolTipService.ToolTip="电源分析仪 · Keysight N6705">
+                        <PathIcon Width="14" Height="18" Data="F0 M7,0 L0,10 H5.8 L3.5,18 L14,6.5 H9 L12,0 Z M7.6,1.2 H10.1 L7.1,7.7 H11.3 L6.2,13.3 L7.4,8.8 H2.3 Z"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="NavFlash" Width="40" Height="40" Padding="0" Click="OpenFlash" AutomationProperties.Name="固件烧录" ToolTipService.ToolTip="固件烧录">
+                        <PathIcon Width="18" Height="18" Data="F0 M3,3 H15 V15 H3 Z M4,4 H14 V14 H4 Z M6,0 H7 V3 H6 Z M11,0 H12 V3 H11 Z M6,15 H7 V18 H6 Z M11,15 H12 V18 H11 Z M0,6 H3 V7 H0 Z M0,11 H3 V12 H0 Z M15,6 H18 V7 H15 Z M15,11 H18 V12 H15 Z M8.4,5.6 H9.6 V10 L11.4,8.2 L12.2,9 L9,12.2 L5.8,9 L6.6,8.2 L8.4,10 Z"/>
+                    </ToggleButton>
+                </StackPanel>
+            </ScrollViewer>
+            <StackPanel x:Name="RailFoot" Grid.Row="2" Spacing="8" Margin="6,8">
+                <ToggleButton x:Name="NavSettings" Height="40" Width="40" Padding="0" Click="OpenSettings"
+                              AutomationProperties.Name="设置" ToolTipService.ToolTip="设置">
+                    <FontIcon Glyph="&#xE713;" FontSize="17"/>
                 </ToggleButton>
-                <Ellipse x:Name="SerialActivity" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top"
-                         Visibility="Collapsed" IsHitTestVisible="False"/>
-            </Grid>
-            <Grid>
-                <ToggleButton x:Name="NavNetwork" Width="40" Height="40" Padding="0" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试 · 拖动可独立显示">
-                    <FontIcon Glyph="&#xE774;" FontSize="17"/>
-                </ToggleButton>
-                <Ellipse x:Name="NetworkDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
-            </Grid>
-            <Grid>
-                <ToggleButton x:Name="NavBus" Width="40" Height="40" Padding="0" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
-                    <PathIcon Width="17" Height="15" Data="F0 M6,1 Q6,0 7,0 H10 Q11,0 11,1 V4 Q11,5 10,5 H9 V7 H14 Q15,7 15,8 V10 H16 Q17,10 17,11 V14 Q17,15 16,15 H13 Q12,15 12,14 V11 Q12,10 13,10 H14 V8 H9 V10 H10 Q11,10 11,11 V14 Q11,15 10,15 H7 Q6,15 6,14 V11 Q6,10 7,10 H8 V8 H3 V10 H4 Q5,10 5,11 V14 Q5,15 4,15 H1 Q0,15 0,14 V11 Q0,10 1,10 H2 V8 Q2,7 3,7 H8 V5 H7 Q6,5 6,4 Z
-                        M7,1 H10 V4 H7 Z M1,11 H4 V14 H1 Z M7,11 H10 V14 H7 Z M13,11 H16 V14 H13 Z"/>
-                </ToggleButton>
-                <Ellipse x:Name="BusDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
-            </Grid>
-            <ToggleButton x:Name="NavWire" Width="40" Height="40" Padding="0" Click="OpenWire" AutomationProperties.Name="协议解析" ToolTipService.ToolTip="协议解析">
-                <PathIcon Width="17" Height="13" Data="M4.5,2 L0,6.5 L4.5,11 L5.3,10.2 L1.6,6.5 L5.3,2.8 Z
-                    M12.5,2 L17,6.5 L12.5,11 L11.7,10.2 L15.4,6.5 L11.7,2.8 Z M9.6,0 H10.7 L7.4,13 H6.3 Z"/>
-            </ToggleButton>
-            <ToggleButton x:Name="NavDataFiles" Width="40" Height="40" Padding="0" Click="OpenDataFiles" AutomationProperties.Name="数据文件" ToolTipService.ToolTip="数据文件">
-                <PathIcon Width="15" Height="17" Data="F0 M2,0 H9 L15,6 V15 Q15,17 13,17 H2 Q0,17 0,15 V2 Q0,0 2,0 Z M2,1 H8 V5 Q8,7 10,7 H14 V15 Q14,16 13,16 H2 Q1,16 1,15 V2 Q1,1 2,1 Z M9,1.4 L13.6,6 H10 Q9,6 9,5 Z M3,9 H6 V10 H3 Z M8,9 H12 V10 H8 Z M3,12 H6 V13 H3 Z M8,12 H12 V13 H8 Z"/>
-            </ToggleButton>
-            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
-            <Grid>
-                <ToggleButton x:Name="NavJoint" Click="OpenJoint" Width="40" Height="40" Padding="0" AutomationProperties.Name="联合调试">
-                    <PathIcon Width="18" Height="16" Data="M8,0 H10 V16 H8 Z M0,2 H6 V4 H0 Z M12,2 H18 V4 H12 Z M3,7 H7 V9 H3 Z M11,7 H16 V9 H11 Z M0,12 H5 V14 H0 Z M11,12 H18 V14 H11 Z"/>
-                </ToggleButton>
-                <Ellipse x:Name="JointDot" Width="9" Height="9" Fill="#EB5040" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
-            </Grid>
-            <ToggleButton x:Name="NavLogic" Width="40" Height="40" Padding="0" Click="OpenLogic" AutomationProperties.Name="逻辑分析仪" ToolTipService.ToolTip="逻辑分析仪">
-                <PathIcon Width="18" Height="11" Data="M0,9.7 H4 V0 H10 V9.7 H14 V0 H18 V1.3 H15.3 V11 H8.7 V1.3 H5.3 V11 H0 Z"/>
-            </ToggleButton>
-            <ToggleButton x:Name="NavPower" Width="40" Height="40" Padding="0" Click="OpenPower" AutomationProperties.Name="电源分析仪" ToolTipService.ToolTip="电源分析仪 · Keysight N6705">
-                <PathIcon Width="14" Height="18" Data="F0 M7,0 L0,10 H5.8 L3.5,18 L14,6.5 H9 L12,0 Z M7.6,1.2 H10.1 L7.1,7.7 H11.3 L6.2,13.3 L7.4,8.8 H2.3 Z"/>
-            </ToggleButton>
-            <ToggleButton x:Name="NavFlash" Width="40" Height="40" Padding="0" Click="OpenFlash" AutomationProperties.Name="固件烧录" ToolTipService.ToolTip="固件烧录">
-                <PathIcon Width="18" Height="18" Data="F0 M3,3 H15 V15 H3 Z M4,4 H14 V14 H4 Z M6,0 H7 V3 H6 Z M11,0 H12 V3 H11 Z M6,15 H7 V18 H6 Z M11,15 H12 V18 H11 Z M0,6 H3 V7 H0 Z M0,11 H3 V12 H0 Z M15,6 H18 V7 H15 Z M15,11 H18 V12 H15 Z M8.4,5.6 H9.6 V10 L11.4,8.2 L12.2,9 L9,12.2 L5.8,9 L6.6,8.2 L8.4,10 Z"/>
-            </ToggleButton>
-        </StackPanel>
-        </ScrollViewer>
-        <ToggleButton x:Name="NavSettings" Grid.Row="1" Height="40" Width="40" Padding="0" HorizontalAlignment="Left"
-            Margin="6,0,0,52" VerticalAlignment="Bottom" Click="OpenSettings" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置">
-            <FontIcon Glyph="&#xE713;" FontSize="17"/>
-        </ToggleButton>
-        <ToggleButton x:Name="NavUpdate" Grid.Row="1" Height="40" Width="40" Padding="0" HorizontalAlignment="Left"
-            Margin="6,0,0,8" VerticalAlignment="Bottom" Click="OpenUpdates" AutomationProperties.Name="关于和更新"
-            ToolTipService.ToolTip="关于和更新">
-            <PathIcon Width="18" Height="18" Data="F0 M9,0 A9,9 0 0 1 9,18 A9,9 0 0 1 9,0 Z
-                M9,1.5 A7.5,7.5 0 0 1 9,16.5 A7.5,7.5 0 0 1 9,1.5 Z
-                M9,4 A1,1 0 0 1 9,6 A1,1 0 0 1 9,4 Z M8.2,7.6 H9.8 V14 H8.2 Z"/>
-        </ToggleButton>
-        <Grid x:Name="UpdateBadge" Grid.Row="1" Width="9" Height="9" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-              Margin="34,0,0,41" IsHitTestVisible="False" Visibility="Collapsed">
-            <Ellipse Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-            <Ellipse x:Name="CheckedBadge" Fill="{ThemeResource ToggleButtonForegroundChecked}" Visibility="Collapsed"/>
+                <Grid>
+                    <ToggleButton x:Name="NavUpdate" Height="40" Width="40" Padding="0" Click="OpenUpdates"
+                                  AutomationProperties.Name="关于和更新" ToolTipService.ToolTip="关于和更新">
+                        <PathIcon Width="18" Height="18" Data="F0 M9,0 A9,9 0 0 1 9,18 A9,9 0 0 1 9,0 Z
+                            M9,1.5 A7.5,7.5 0 0 1 9,16.5 A7.5,7.5 0 0 1 9,1.5 Z
+                            M9,4 A1,1 0 0 1 9,6 A1,1 0 0 1 9,4 Z M8.2,7.6 H9.8 V14 H8.2 Z"/>
+                    </ToggleButton>
+                    <Grid x:Name="UpdateBadge" Width="9" Height="9" HorizontalAlignment="Right" VerticalAlignment="Top"
+                          Margin="0,3,3,0" IsHitTestVisible="False" Visibility="Collapsed">
+                        <Ellipse Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        <Ellipse x:Name="CheckedBadge" Fill="{ThemeResource ToggleButtonForegroundChecked}" Visibility="Collapsed"/>
+                    </Grid>
+                </Grid>
+            </StackPanel>
+            <ScrollViewer x:Name="PageEditScroll" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed" VerticalScrollBarVisibility="Hidden">
+                <StackPanel Padding="5,4" Spacing="8">
+                    <StackPanel x:Name="PageEditRows" Spacing="4"/>
+                    <TextBlock Text="末两项固定在底部" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
         <Grid x:Name="Workspace" Grid.Row="1" RowDefinitions="Auto,Auto,*" Margin="52,0,10,0" Padding="16,0,16,8"
               Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -722,10 +744,10 @@
                         <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
                     </ComboBox>
                     <StackPanel x:Name="LogTools" Grid.Column="4" Orientation="Horizontal" Spacing="3">
-                        <ToggleButton x:Name="FocusLog" MinWidth="28" Width="32" Height="32" Padding="0" Click="FocusLogClicked"
+                        <Button x:Name="FocusLog" Style="{StaticResource LogTool}" Click="FocusLogClicked"
                                       ToolTipService.ToolTip="显示或隐藏连接栏 (F11)" AutomationProperties.Name="专注模式">
                             <FontIcon x:Name="FocusIcon" Glyph="&#xE740;" FontSize="16"/>
-                        </ToggleButton>
+                        </Button>
                         <Button Style="{StaticResource LogTool}" Click="OpenSearch" ToolTipService.ToolTip="查找 (Ctrl+F)" AutomationProperties.Name="查找日志">
                             <FontIcon Glyph="&#xE721;" FontSize="16"/>
                         </Button>

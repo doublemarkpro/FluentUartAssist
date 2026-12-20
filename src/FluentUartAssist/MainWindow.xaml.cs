@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
         VersionLabel.Text = "v" + Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
         LoadLayout(saved);
+        InitializePageOrder(saved);
         _style = saved.Terminal;
         DateStyle.SelectedIndex = _style.FullDate ? 0 : 1;
         _captureFolder = saved.CaptureFolder;
@@ -218,7 +219,8 @@ public sealed partial class MainWindow : Window
         {
             SessionName = _sessionName,
             CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,
-            IconOnly = _iconOnly, ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),
+            IconOnly = _iconOnly, PageOrder = string.Join(",", _pageOrder),
+            ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),
             HiddenTools = string.Join(",", _hidden),
             Port = _options with { PortName = SelectedPort ?? _options.PortName, BaudRate = baud },
             Terminal = _style,

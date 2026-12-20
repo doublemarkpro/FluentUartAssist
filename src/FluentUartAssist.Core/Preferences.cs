@@ -32,10 +32,22 @@ public sealed record Preferences
     public bool Timestamp { get; init; } = true;
     public int Theme { get; init; }
     public bool IconOnly { get; init; }
+    public string PageOrder { get; init; } = "";
     public int ToolWidth { get; init; } = 380;
     public string ToolOrder { get; init; } = "";
     public string HiddenTools { get; init; } = "";
     public LineEnding TextEnding { get; init; }
+
+    public string[] OrderedPages(string[] defaults)
+    {
+        // Keep saved positions, ignore removed pages and insert new tools before the footer.
+        var remaining = new HashSet<string>(defaults, StringComparer.Ordinal);
+        var order = (PageOrder ?? "").Split(',', StringSplitOptions.TrimEntries)
+            .Where(remaining.Remove).ToList();
+        int insertAt = order.Count > 2 ? order.Count - 2 : order.Count;
+        order.InsertRange(insertAt, defaults.Where(remaining.Contains));
+        return order.ToArray();
+    }
 
     public static Preferences Load(string path)
     {

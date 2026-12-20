@@ -85,13 +85,16 @@ public sealed partial class MainWindow
     {
         _expanded = !_iconOnly && Root.ActualWidth >= 770;
         double width = _expanded ? 148 : 52;
-        RailScroll.Width = width;
-        FindToolButton.Visibility = ShowFlash(_expanded);
+        RailHost.Width = _editingRail ? 148 : width;
+        RailHeader.Orientation = _expanded || _editingRail ? Orientation.Horizontal : Orientation.Vertical;
+        bool shortRail = !_expanded && !_editingRail && Root.ActualHeight < 690;
+        RailHeader.Spacing = shortRail ? 0 : _expanded || _editingRail ? 8 : 2;
+        RailSwitch.Height = FindToolButton.Height = SortPages.Height = shortRail ? 32 : 36;
+        PageDivider.Visibility = ShowFlash(!shortRail);
         Workspace.Margin = new Thickness(width, 0, 10, 0);
-        UpdateBadge.Margin = new Thickness(width - 18, 0, 0, 37);
         string hint = _expanded ? "收起导航文字" : "展开导航文字";
-        RailSwitch.IsEnabled = Root.ActualWidth >= 770;
-        ToolTipService.SetToolTip(RailSwitch, RailSwitch.IsEnabled ? hint : "加宽窗口以展开导航");
+        RailSwitch.Visibility = ShowFlash(!_editingRail && Root.ActualWidth >= 770);
+        ToolTipService.SetToolTip(RailSwitch, hint);
         AutomationProperties.SetName(RailSwitch, hint);
         foreach (var (nav, label) in _labels)
         {

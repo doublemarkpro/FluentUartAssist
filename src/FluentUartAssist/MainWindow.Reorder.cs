@@ -10,9 +10,11 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private sealed class ReorderDrag(Border grip, uint pointer, Grid[] rows, int from, double y, double offset, double pitch)
+    private sealed class ReorderDrag(Border grip, uint pointer, Grid[] rows, int from, double y, double offset, double pitch, ScrollViewer scroll, Action<int, int> move)
     {
         public readonly Border Grip = grip;
+        public readonly ScrollViewer Scroll = scroll;
+        public readonly Action<int, int> Move = move;
         public readonly uint Pointer = pointer;
         public readonly Grid[] Rows = rows;
         public readonly int From = from;
@@ -53,29 +55,34 @@ public sealed partial class MainWindow
             int to = index + (e.Key == VirtualKey.Up ? -1 : 1);
             if (to >= 0 && to < Library.Children.Count) MoveShortcut(index, to, true);
         };
+        AttachReorder(grip, row, Library, LibraryScroll, (from, to) => MoveShortcut(from, to, false));
+    }
+
+    private void AttachReorder(Border grip, Grid row, StackPanel list, ScrollViewer scroll, Action<int, int> move)
+    {
         grip.PointerPressed += (_, e) =>
         {
-            var point = e.GetCurrentPoint(LibraryScroll);
-            if (_reorder != null || !point.Properties.IsLeftButtonPressed || Library.Children.Count < 2 ||
+            var point = e.GetCurrentPoint(scroll);
+            if (_reorder != null || !point.Properties.IsLeftButtonPressed || list.Children.Count < 2 ||
                 !grip.CapturePointer(e.Pointer)) return;
-            _reorder = new(grip, e.Pointer.PointerId, Library.Children.Cast<Grid>().ToArray(), index,
-                point.Position.Y, LibraryScroll.VerticalOffset, row.ActualHeight + Library.Spacing);
+            _reorder = new(grip, e.Pointer.PointerId, list.Children.Cast<Grid>().ToArray(), list.Children.IndexOf(row),
+                point.Position.Y, scroll.VerticalOffset, row.ActualHeight + list.Spacing, scroll, move);
             e.Handled = true;
         };
         grip.PointerMoved += (_, e) =>
         {
             if (_reorder is not { } drag || drag.Pointer != e.Pointer.PointerId || drag.Grip != grip) return;
             e.Handled = true;
-            MoveGrip(drag, e.GetCurrentPoint(LibraryScroll).Position.Y);
+            MoveGrip(drag, e.GetCurrentPoint(scroll).Position.Y);
         };
         grip.PointerReleased += (_, e) =>
         {
             if (_reorder is not { } drag || drag.Pointer != e.Pointer.PointerId || drag.Grip != grip) return;
             e.Handled = true;
-            var position = e.GetCurrentPoint(LibraryScroll).Position;
+            var position = e.GetCurrentPoint(scroll).Position;
             MoveGrip(drag, position.Y);
-            EndReorder(position.X >= 0 && position.X <= LibraryScroll.ActualWidth &&
-                position.Y >= 0 && position.Y <= LibraryScroll.ActualHeight);
+            EndReorder(position.X >= 0 && position.X <= scroll.ActualWidth &&
+                position.Y >= 0 && position.Y <= scroll.ActualHeight);
         };
         grip.PointerCanceled += CancelGrip;
         grip.PointerCaptureLost += CancelGrip;
@@ -90,7 +97,7 @@ public sealed partial class MainWindow
     private void MoveGrip(ReorderDrag drag, double y)
     {
         drag.Y = y;
-        double delta = y + LibraryScroll.VerticalOffset - drag.Start;
+        double delta = y + drag.Scroll.VerticalOffset - drag.Start;
         if (!drag.Active)
         {
             if (Math.Abs(delta) < 4) return;
@@ -113,16 +120,22 @@ public sealed partial class MainWindow
     private void ReorderTick(object? sender, object args)
     {
         if (_reorder is not { Active: true } drag || !ReferenceEquals(sender, drag.Timer)) return;
-        if (_closed || _exiting || LibraryPage.Visibility != Visibility.Visible ||
-            (!_floating.ContainsKey(LibraryPage) && (Dock.Visibility != Visibility.Visible || TerminalLayout.Visibility != Visibility.Visible))) { EndReorder(false); return; }
+        bool visible = drag.Scroll == PageEditScroll ? _editingRail :
+            LibraryPage.Visibility == Visibility.Visible && (_floating.ContainsKey(LibraryPage) ||
+                (Dock.Visibility == Visibility.Visible && TerminalLayout.Visibility == Visibility.Visible));
+        if (_closed || _exiting || !visible || !drag.Grip.IsLoaded || drag.Rows[drag.From].Parent == null)
+        {
+            EndReorder(false);
+            return;
+        }
 
         const double edge = 36;
-        double speed = drag.Y < edge ? drag.Y - edge : Math.Max(0, drag.Y - LibraryScroll.ActualHeight + edge);
+        double speed = drag.Y < edge ? drag.Y - edge : Math.Max(0, drag.Y - drag.Scroll.ActualHeight + edge);
         if (speed != 0)
         {
-            double offset = Math.Clamp(LibraryScroll.VerticalOffset + Math.Clamp(speed / 2, -16, 16),
-                0, LibraryScroll.ScrollableHeight);
-            LibraryScroll.ChangeView(null, offset, null, true);
+            double offset = Math.Clamp(drag.Scroll.VerticalOffset + Math.Clamp(speed / 2, -16, 16),
+                0, drag.Scroll.ScrollableHeight);
+            drag.Scroll.ChangeView(null, offset, null, true);
             MoveGrip(drag, drag.Y);
         }
 
@@ -158,7 +171,7 @@ public sealed partial class MainWindow
         row.ClearValue(Panel.BackgroundProperty);
         row.ClearValue(Grid.BorderBrushProperty);
         Canvas.SetZIndex(row, 0);
-        if (commit && drag.From != drag.To) MoveShortcut(drag.From, drag.To, false);
+        if (commit && drag.From != drag.To) drag.Move(drag.From, drag.To);
     }
 
     private void MoveShortcut(int from, int to, bool keyboard)
