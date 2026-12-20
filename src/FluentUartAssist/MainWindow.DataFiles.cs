@@ -20,6 +20,8 @@ public sealed partial class MainWindow
     private string? _dataInput, _dataDestination;
     private string _dataTemplate = "";
     private bool _dataBinding;
+    private bool GeneratingData => DataTabs.SelectedItem == DataGenerateTab;
+    private (FileReply Page, string Path, long Offset, string? Destination)? _parsedData;
     private long _dataOffset;
     private DataFormat SelectedFormat => _dataFormats[DataFormatBox.SelectedIndex];
     private static string DataProviderFile => LocalFiles.PathFor("file-provider.json");
@@ -57,14 +59,34 @@ public sealed partial class MainWindow
             DataStatus("无法读取扩展登记，请在「引擎」中重新加载或忘记扩展。" + ex.Message, true);
             return;
         }
-        PreviewData(this, new());
+    }
+
+    private void ChangeDataTab(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (_dataEngine == null || sender.SelectedItem == null) return;
+        if (GeneratingData && _dataInput != null && _dataPage != null)
+            _parsedData = (_dataPage, _dataInput, _dataOffset, _dataDestination);
+        ClearDataPage();
+        DataScroll.ChangeView(0, 0, null, true);
+        if (GeneratingData)
+        {
+            if (_dataWork == null) PreviewData(this, new());
+        }
+        else if (_parsedData is { } parsed)
+        {
+            _dataDestination = parsed.Destination;
+            ShowDataPage(parsed.Page, parsed.Path, parsed.Offset);
+            DataStatus(parsed.Path);
+            UpdateDataControls();
+        }
     }
 
     private void ResizeDataLayout(object sender, SizeChangedEventArgs args) => SizeDataLayout();
     private void SizeDataLayout()
     {
         bool narrow = DataLayout.ActualWidth < 760;
-        DataHeading.Visibility = ShowFlash(!_floating.ContainsKey(DataLayout) && DataLayout.ActualWidth > 395);
+        DataHeading.Visibility = ShowFlash(!_floating.ContainsKey(DataLayout) && DataLayout.ActualWidth > 575);
+        DataEngineLabel.Visibility = ShowFlash(!narrow);
         DataLocate.Width = narrow ? 121 : 168;
         if (narrow && DataFields.RowDefinitions.Count == 0)
         {
@@ -95,6 +117,15 @@ public sealed partial class MainWindow
     private void UpdateDataControls()
     {
         bool idle = _dataWork == null;
+        bool generate = GeneratingData;
+        DataTabs.IsEnabled = idle;
+        DataVariant.Visibility = DataFields.Visibility = ShowFlash(generate);
+        Grid.SetColumnSpan(DataFormatBox, generate ? 1 : 2);
+        DataConfig.RowSpacing = generate ? 9 : 0;
+        DataOpenButton.Visibility = DataExport.Visibility = ShowFlash(!generate);
+        DataBack.Visibility = DataNext.Visibility = DataIndex.Visibility = DataGo.Visibility = ShowFlash(!generate);
+        DataEmptyTitle.Text = generate ? "点击「预览」查看生成结果" : "拖入数据文件或点击「打开文件」";
+        DataEmptyHint.Text = generate ? "确认参数后点击「生成文件」选择保存位置" : "先选择设备和文件格式";
         foreach (var button in DataActions.Children.OfType<Button>()) button.IsEnabled = idle;
         foreach (var control in new Control[] { DataGroup, DataFormatBox, DataVariant, DataCount, DataStart, DataStep, DataSeed })
             control.IsEnabled = idle;
@@ -172,12 +203,19 @@ public sealed partial class MainWindow
 
     private void ChangeDataVariant(object sender, SelectionChangedEventArgs args)
     {
-        if (!_dataBinding && DataVariant.SelectedIndex >= 0) ResetDataResult();
+        if (!_dataBinding && DataVariant.SelectedIndex >= 0) ResetDataResult(keepParsed: true);
     }
 
-    private void ResetDataResult()
+    private void ResetDataResult(bool keepParsed = false)
     {
+        if (!keepParsed) _parsedData = null;
         _dataTemplate = "";
+        DataEngineLabel.Text = _dataEngine!.Catalog.Name;
+        ClearDataPage();
+    }
+
+    private void ClearDataPage()
+    {
         _dataInput = _dataDestination = null;
         _dataOffset = 0;
         _dataPage = null;
@@ -185,9 +223,9 @@ public sealed partial class MainWindow
         DataRows.Items.Clear();
         DataLocate.ItemsSource = null;
         DataIndex.Text = DataStats.Text = "";
-        DataFileTitle.Text = "解析结果";
-        DataEngineLabel.Text = _dataEngine!.Catalog.Name;
-        DataStatus("输出文件名  ·  " + SelectedFormat.FileName + "    请核对设备与格式后再解析。");
+        DataFileTitle.Text = GeneratingData ? "生成预览" : "解析结果";
+        ToolTipService.SetToolTip(DataFileTitle, null);
+        DataStatus(GeneratingData ? "输出文件名  ·  " + SelectedFormat.FileName : "请核对设备与文件格式后再解析。");
         UpdateDataControls();
     }
 
@@ -218,7 +256,9 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) { DataStatus(ex.Message, true); }
         finally { deferral.Complete(); }
-        if (path != null) await LoadDataInput(path);
+        if (path == null || _dataWork != null) return;
+        DataTabs.SelectedItem = DataParseTab;
+        await LoadDataInput(path);
     }
 
     private Task LoadDataInput(string path) => DataTask("正在读取数据…", async token =>
@@ -254,8 +294,21 @@ public sealed partial class MainWindow
                 Interval: DataStep.Text.Trim(), Seed: seed, Variant: DataVariant.SelectedIndex, Template: _dataTemplate, Preview: preview);
             string? folder = preview ? Path.GetTempPath() : await DataFolderPath();
             if (folder == null) { DataStatus("已取消。"); return; }
+            string target = Path.Combine(folder, SelectedFormat.FileName);
+            bool overwrite = !preview && File.Exists(target);
+            if (overwrite)
+            {
+                var prompt = Dialog("覆盖同名文件？", $"文件已存在，覆盖后将替换原文件。\n\n{target}", "覆盖", DataLayout);
+                prompt.DefaultButton = ContentDialogButton.Close;
+                if (await prompt.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    DataStatus("已取消，原文件已保留。");
+                    return;
+                }
+            }
+            token.ThrowIfCancellationRequested();
             DataStatus(preview ? "正在预览…" : "正在生成并回读 " + SelectedFormat.FileName + "…");
-            var (path, result) = await Task.Run(() => _dataEngine!.WriteAsync(job, folder, token), token);
+            var (path, result) = await Task.Run(() => _dataEngine!.WriteAsync(job, folder, token, overwrite), token);
             if (preview)
             {
                 _dataDestination = null;
@@ -263,6 +316,8 @@ public sealed partial class MainWindow
                 DataStatus($"预览前 {result.Rows.Length} 条  ·  {SelectedFormat.FileName}  ·  可直接拖入文件解析。" + result.Notice);
                 return;
             }
+            _parsedData = null;
+            DataTabs.SelectedItem = DataParseTab;
             _dataDestination = folder;
             try
             {

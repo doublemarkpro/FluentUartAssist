@@ -8,8 +8,30 @@ public sealed partial class MainWindow
 {
     private void SizeLogicDrawer(object sender, SizeChangedEventArgs args)
     {
-        // Keep enough room for the report columns and the waveform toolbar.
-        Grid.SetColumn(LogicDrawer, args.NewSize.Width >= 900 ? 1 : 0);
+        SizeLogicToolbar();
+    }
+
+    private void SizeLogicToolbar()
+    {
+        double width = LogicLayout.ActualWidth;
+        bool empty = _capture == null && _sampleStop == null;
+        Grid.SetColumn(LogicDrawer, width >= 900 || (empty && width >= 540) ? 1 : 0);
+        LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && width >= 625);
+        LogicHeading.Text = width < 740 ? "逻辑" : "逻辑分析仪";
+        LogicLink.Visibility = ShowFlash(width >= 810);
+        LogicFile.Visibility = ShowFlash(width >= 900);
+        foreach (var button in LogicToolbar.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>())
+        {
+            button.Padding = new Thickness(width < 560 ? 8 : 11, 5, width < 560 ? 8 : 11, 6);
+            if (button.Content is StackPanel panel)
+                panel.Children[0].Visibility = ShowFlash(width >= 740);
+        }
+    }
+
+    private void ShowAcquisition()
+    {
+        LogicAcquire.IsChecked = true;
+        ToggleLogicPane(LogicAcquire, new());
     }
 
     private void ToggleLogicPane(object sender, RoutedEventArgs args)
@@ -18,15 +40,18 @@ public sealed partial class MainWindow
         bool acquire = ReferenceEquals(sender, LogicAcquire) && LogicAcquire.IsChecked == true;
         LogicAcquire.IsChecked = acquire;
         SamplePane.Visibility = acquire ? Visibility.Visible : Visibility.Collapsed;
-        if (acquire) PrepareSampling();
+        bool trigger = ReferenceEquals(sender, LogicTrigger) && LogicTrigger.IsChecked == true;
+        LogicTrigger.IsChecked = trigger;
+        TriggerPane.Visibility = ShowFlash(trigger);
+        if (acquire || trigger) PrepareSampling();
         bool decode = ReferenceEquals(sender, LogicDecode) && LogicDecode.IsChecked == true;
         bool measure = ReferenceEquals(sender, LogicMeasure) && LogicMeasure.IsChecked == true;
         LogicDecode.IsChecked = decode;
         LogicMeasure.IsChecked = measure;
-        LogicPaneTitle.Text = acquire ? "采集" : decode ? "解码" : "测量";
+        LogicPaneTitle.Text = acquire ? "采集模式" : trigger ? "触发" : decode ? "解码" : "测量";
         DecodePane.Visibility = decode ? Visibility.Visible : Visibility.Collapsed;
         MeasurePane.Visibility = measure ? Visibility.Visible : Visibility.Collapsed;
-        LogicDrawer.Visibility = acquire || decode || measure ? Visibility.Visible : Visibility.Collapsed;
+        LogicDrawer.Visibility = acquire || trigger || decode || measure ? Visibility.Visible : Visibility.Collapsed;
         if (decode) RefreshDecoderRows();
         if (measure) BuildMeasureRows();
     }
@@ -58,7 +83,9 @@ public sealed partial class MainWindow
 
     private void SetLogicToolsEnabled(bool enabled)
     {
-        LogicAcquire.IsEnabled = enabled;
+        LogicAcquire.IsEnabled = LogicTrigger.IsEnabled = LogicProject.IsEnabled = enabled;
+        SampleStart.IsEnabled = SampleNow.IsEnabled = enabled &&
+            (_samplePins.Count == 0 || _samplePins.Any(p => p.Use.IsChecked == true));
         LogicDrawer.IsHitTestVisible = enabled;
         DecodePane.IsEnabled = MeasurePane.IsEnabled = enabled;
         LogicDecode.IsEnabled = LogicMeasure.IsEnabled = LogicSettings.IsEnabled =

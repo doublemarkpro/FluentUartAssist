@@ -67,9 +67,25 @@ public sealed class DataFileTests : IDisposable
         var (output, _) = await _engine.WriteAsync(job, _work.FullName, default);
         Assert.Equal(82, File.ReadAllLines(output).Length);
         await Assert.ThrowsAsync<IOException>(() => _engine.WriteAsync(job, _work.FullName, default));
+        await Assert.ThrowsAsync<IOException>(() => _engine.WriteAsync(job, _work.FullName, default, overwrite: true));
         await Assert.ThrowsAsync<ArgumentException>(() => _engine.WriteAsync(job with { Kind = "txt" }, _work.FullName, default));
         Assert.Empty(_work.GetFiles("*.txt"));
         await Assert.ThrowsAsync<IOException>(() => _engine.WriteAsync(Example, _work.FullName, default));
+    }
+
+    [Fact]
+    public async Task ConfirmedGenerationReplacesOnlyCompletedFiles()
+    {
+        var (path, _) = await _engine.WriteAsync(Example, _work.FullName, default);
+        byte[] original = File.ReadAllBytes(path);
+        var failing = new DataFileEngine(new("range", Path.GetFileName(path), 1, "",
+            [new("n", ValueTypeCode.UInt8, 0, Rule: GenerationRule.Step, Value: "254", Step: 1)]));
+        await Assert.ThrowsAsync<OverflowException>(() => failing.WriteAsync(Example, _work.FullName, default, overwrite: true));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _engine.WriteAsync(Example, _work.FullName, new(true), overwrite: true));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        await _engine.WriteAsync(Example with { Count = 1 }, _work.FullName, default, overwrite: true);
+        Assert.Equal(1, (await _engine.ReadAsync("layout", path, 0, default)).Total);
+        Assert.Single(_work.GetFileSystemInfos());
     }
 
     [Fact]

@@ -10,7 +10,7 @@ public sealed partial class MainWindow
 {
     private readonly string _commandsFile = LocalFiles.PathFor("commands.json");
     private readonly List<CommandSpec> _history = [];
-    private readonly List<Button> _quickSend = [];
+    private readonly List<Button> _quickSend = [], _historySend = [];
     private List<CommandSpec> _commands = [];
     private CancellationTokenSource? _job;
     private readonly List<(CommandSpec Command, CheckBox Check)> _libraryChecks = [];
@@ -76,15 +76,6 @@ public sealed partial class MainWindow
         EmptyArea.Margin = new Thickness(0, 0, covered, 0);
     }
 
-    private bool ShowingHistory => LibraryTab.SelectedItem == Recents;
-
-    private void LibraryChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-    {
-        if (!_loadedLibrary) return;
-        _editing = false;
-        RenderLibrary();
-    }
-
     private void GroupChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!_grouping && _loadedLibrary) RenderLibrary();
@@ -108,20 +99,26 @@ public sealed partial class MainWindow
         RenderLibrary();
     }
 
-    private void RenderLibrary(int appendStart = 0)
+    private void RenderLibrary(int appendStart = 0) => RenderCommands(false, appendStart);
+
+    private void RenderCommands(bool history, int appendStart = 0)
     {
-        EndReorder(false);
-        if (ShowingHistory || Library.Children.FirstOrDefault() is not Grid) appendStart = 0;
+        var list = history ? HistoryItems : Library;
+        var buttons = history ? _historySend : _quickSend;
+        bool editing = !history && _editing;
+        if (!history) EndReorder(false);
+        if (history || list.Children.FirstOrDefault() is not Grid) appendStart = 0;
         if (appendStart == 0)
         {
-            Library.Children.Clear();
-            _quickSend.Clear();
-            _libraryChecks.Clear();
+            list.Children.Clear();
+            buttons.Clear();
+            if (!history) _libraryChecks.Clear();
         }
-        LibraryActions.Visibility = _editing && !ShowingHistory ? Visibility.Visible : Visibility.Collapsed;
-        bool history = ShowingHistory;
-        CsvMenu.Visibility = Groups.Visibility = AddCommand.Visibility = Manage.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
-        Manage.Content = _editing ? "完成" : "管理";
+        if (!history)
+        {
+            LibraryActions.Visibility = ShowFlash(editing);
+            Manage.Content = editing ? "完成" : "管理";
+        }
         var source = history ? _history : _commands;
         for (int i = appendStart; i < source.Count; i++)
         {
@@ -143,20 +140,20 @@ public sealed partial class MainWindow
             text.Children.Add(value);
             var select = new Button { Style = (Style)Root.Resources["Tool"], Content = text, Padding = new Thickness(4, 1, 4, 1),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            var intent = _editing ? "编辑指令" : "填入发送框";
+            var intent = editing ? "编辑指令" : "填入发送框";
             AutomationProperties.SetName(select, $"{intent} {command.Name}");
             ToolTipService.SetToolTip(select, $"{command.Name}  ·  {intent}\n{brief}");
             select.Click += async (_, _) =>
             {
-                if (_editing) await EditCommand(command, index);
+                if (editing) await EditCommand(command, index);
                 else Fill(command);
             };
             var action = new Button { Style = (Style)Root.Resources["Tool"],
-                Content = new FontIcon { Glyph = _editing ? "\uE74D" : "\uE724", FontSize = 16 } };
-            string label = (_editing ? "删除 " : "立即发送 ") + command.Name;
+                Content = new FontIcon { Glyph = editing ? "\uE74D" : "\uE724", FontSize = 16 } };
+            string label = (editing ? "删除 " : "立即发送 ") + command.Name;
             AutomationProperties.SetName(action, label);
             ToolTipService.SetToolTip(action, label);
-            if (_editing) action.Click += async (_, _) =>
+            if (editing) action.Click += async (_, _) =>
             {
                 var confirm = Dialog("删除指令", $"确认删除「{command.Name}」？", "删除");
                 if (await confirm.ShowAsync() == ContentDialogResult.Primary)
@@ -170,10 +167,10 @@ public sealed partial class MainWindow
             };
             else
             {
-                _quickSend.Add(action);
+                buttons.Add(action);
                 action.Click += async (_, _) => await SendOnce(command);
             }
-            if (_editing)
+            if (editing)
             {
                 row.ColumnDefinitions.Insert(0, new() { Width = GridLength.Auto });
                 var check = new CheckBox { MinWidth = 0, Width = 32, VerticalAlignment = VerticalAlignment.Center };
@@ -183,17 +180,17 @@ public sealed partial class MainWindow
                 row.Children.Add(check);
                 Grid.SetColumn(select, 1);
             }
-            if (!history) AddReorderGrip(row, select, command, Library.Children.Count);
+            if (!history) AddReorderGrip(row, select, command, list.Children.Count);
             Grid.SetColumn(action, row.ColumnDefinitions.Count - 1);
             row.Children.Add(select);
             row.Children.Add(action);
-            Library.Children.Add(row);
+            list.Children.Add(row);
         }
-        if (!history) ShortcutsTab.Text = $"快捷指令 ({Library.Children.Count})";
-        if (Library.Children.Count == 0)
-            Library.Children.Add(new TextBlock { Text = history ? "本次运行尚无发送记录" : "暂无快捷指令",
+        if (!history) ShortcutCount.Text = $"{list.Children.Count} 条指令";
+        if (list.Children.Count == 0)
+            list.Children.Add(new TextBlock { Text = history ? "本次运行尚无发送记录" : "暂无快捷指令",
                 Margin = new Thickness(8, 16, 4, 8), Opacity = 0.75, FontSize = 13 });
-        CountSelected();
+        if (!history) CountSelected();
         UpdateSend();
     }
 
@@ -401,13 +398,13 @@ public sealed partial class MainWindow
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || saved == null) return;
         if (_tool is ToolPane.Batch or ToolPane.Answer) Editor(_tool).SelectPlanRow(saved);
-        else if (!ShowingHistory && _tool == ToolPane.Library && Dock.Visibility == Visibility.Visible)
+        else if (_tool == ToolPane.Library && Dock.Visibility == Visibility.Visible)
             DispatcherQueue.TryEnqueue(() => RevealCommand(saved));
     }
 
     private async void RevealCommand(CommandSpec saved)
     {
-        if (_closed || _exiting || ShowingHistory || LibraryPage.Visibility != Visibility.Visible) return;
+        if (_closed || _exiting || LibraryPage.Visibility != Visibility.Visible) return;
         var row = Library.Children.OfType<Grid>().FirstOrDefault(r => ReferenceEquals(r.Tag, saved));
         if (row == null) return;
         // Let the dialog restore focus before bringing the newly appended row into view.
@@ -449,7 +446,8 @@ public sealed partial class MainWindow
         _history.RemoveAll(c => c with { Name = entry.Name } == entry);
         _history.Insert(0, entry);
         if (_history.Count > 50) _history.RemoveAt(50);
-        if (ShowingHistory) RenderLibrary();
+        if (_floating.ContainsKey(HistoryPage) || (_tool == ToolPane.History && Dock.Visibility == Visibility.Visible))
+            RenderCommands(true);
     }
 
     private bool CanSend => !_flashPortReserved && !_slaveSerial && !_busSerial && !_busy && !_sending && _job == null && _session != null && !_closed && !_exiting;
@@ -477,6 +475,7 @@ public sealed partial class MainWindow
         DraftClear.IsEnabled = _job == null && Draft.Text.Length != 0;
         ShowSendOptions();
         foreach (var button in _quickSend) button.IsEnabled = CanSend;
+        foreach (var button in _historySend) button.IsEnabled = CanSend;
         UpdateTools();
     }
 

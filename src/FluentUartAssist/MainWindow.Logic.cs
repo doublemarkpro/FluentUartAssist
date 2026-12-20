@@ -60,6 +60,9 @@ public sealed partial class MainWindow
         NavLogic.IsChecked = true;
         SyncRail();
         EnsureLogic();
+        PrepareSampling();
+        if (_capture == null && _sampleStop == null && LogicDrawer.Visibility != Visibility.Visible)
+            ShowAcquisition();
         LayoutLinked();
         ScheduleLogicDraw();
     }
@@ -150,6 +153,9 @@ public sealed partial class MainWindow
         EndChannelMove(false);
         _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();
         _capture = cap;
+        if (_sampleStop == null && (LogicAcquire.IsChecked == true || LogicTrigger.IsChecked == true))
+            ToggleLogicPane(this, new());
+        SizeLogicToolbar();
         CancelLogicClick();
         RestorePresentation(view);
         _logicPath = path;

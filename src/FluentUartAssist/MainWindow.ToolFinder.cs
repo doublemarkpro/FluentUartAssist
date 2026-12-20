@@ -12,7 +12,8 @@ public sealed partial class MainWindow
         if (target.Pane != null)
             return "串口工具 " + (target.Pane switch
             {
-                ToolPane.Library => "快捷指令 收藏 发送历史 commands history",
+                ToolPane.Library => "指令库 收藏 commands",
+                ToolPane.History => "历史 发送记录 history",
                 ToolPane.Check => "CRC XOR checksum",
                 ToolPane.Ascii => "字符编码",
                 ToolPane.Batch => "循环 batch",

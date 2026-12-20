@@ -11,22 +11,30 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private static readonly ToolPane[] DefaultTools =
-        [ToolPane.Library, ToolPane.Batch, ToolPane.Answer, ToolPane.Check, ToolPane.Ascii];
+        [ToolPane.Library, ToolPane.History, ToolPane.Batch, ToolPane.Answer, ToolPane.Check, ToolPane.Ascii];
     private List<ToolPane> _order = [];
     private HashSet<ToolPane> _hidden = [];
     private readonly Dictionary<ToolPane, (ToggleButton Button, Ellipse Dot, TextBlock Label)> _rail = [];
     private int _toolWidth;
     private bool _draggingDock;
 
+    private static List<ToolPane> RestoreToolOrder(string[] order)
+    {
+        var tools = DefaultTools.OrderBy(t => Array.IndexOf(order, t.ToString()) is int i && i >= 0 ? i : int.MaxValue).ToList();
+        // Older layouts had a single shortcut/history pane.
+        if (!order.Contains(nameof(ToolPane.History)))
+        {
+            tools.Remove(ToolPane.History);
+            tools.Insert(tools.IndexOf(ToolPane.Library) + 1, ToolPane.History);
+        }
+        return tools;
+    }
+
     private void LoadLayout(Preferences prefs)
     {
         _iconOnly = prefs.IconOnly;
         _toolWidth = Math.Clamp(prefs.ToolWidth, 380, 720);
-        _order = DefaultTools.OrderBy(p =>
-        {
-            int i = Array.IndexOf(prefs.ToolOrder?.Split(',') ?? [], p.ToString());
-            return i < 0 ? int.MaxValue : i;
-        }).ToList();
+        _order = RestoreToolOrder(prefs.ToolOrder?.Split(',') ?? []);
         _hidden = DefaultTools.Where(p => (prefs.HiddenTools?.Split(',') ?? []).Contains(p.ToString())).ToHashSet();
         ThemeChoice.ItemsSource = new[] { "跟随系统", "浅色", "深色" };
         ThemeChoice.SelectionChanged += (_, _) =>
@@ -62,12 +70,9 @@ public sealed partial class MainWindow
         bool network = InMain(NetLayout);
         NetworkGrip.Visibility = FloatNetwork.Visibility = NetCounts.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
         PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout));
-        LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout));
+        SizeLogicToolbar();
         FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && FlashLayout.ActualWidth > 680);
         bool logic = InMain(LogicLayout);
-        double logicWidth = _floating.ContainsKey(LogicLayout) ? LogicLayout.ActualWidth + 96 : LayoutWidth;
-        LogicHeading.Text = logicWidth < 750 ? "逻辑" : "逻辑分析仪";
-        LogicFile.Visibility = logicWidth < 780 ? Visibility.Collapsed : Visibility.Visible;
         LogicFooter.Visibility = logic ? Visibility.Visible : Visibility.Collapsed;
         bool power = InMain(PowerLayout);
         PowerFooter.Visibility = power ? Visibility.Visible : Visibility.Collapsed;
@@ -155,7 +160,7 @@ public sealed partial class MainWindow
         foreach (var pane in _order.Where(p => !_hidden.Contains(p)))
         {
             var (title, icon) = Tools[(int)pane];
-            var label = new TextBlock { Text = pane == ToolPane.Library ? "指令库" : title, FontSize = 13 };
+            var label = new TextBlock { Text = title, FontSize = 13 };
             var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             line.Children.Add(new FontIcon { Glyph = icon, FontSize = 15 });
             line.Children.Add(label);

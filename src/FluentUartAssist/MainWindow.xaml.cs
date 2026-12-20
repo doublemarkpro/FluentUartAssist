@@ -274,9 +274,7 @@ public sealed partial class MainWindow : Window
             tool.ShowMessage(message, severity);
             return;
         }
-        Notice.Severity = severity;
-        Notice.Message = message;
-        Notice.IsOpen = true;
+        TimedNotice.Show(Notice, severity, message);
     }
 
     private async void RefreshPorts(object? sender, object? args)

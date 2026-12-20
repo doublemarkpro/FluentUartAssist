@@ -9,11 +9,11 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private enum ToolPane { Library, Check, Ascii, Batch, Answer, Modbus }
+    private enum ToolPane { Library, Check, Ascii, Batch, Answer, Modbus, History }
     private static readonly (string Title, string Icon)[] Tools =
     [
-        ("指令库与历史", "\uE734"), ("校验计算", "\uE8EF"), ("ASCII 码表", "\uE80A"),
-        ("批量发送", "\uE8FD"), ("自动应答", "\uE8BD"), ("Modbus 指令", "\uE9D9")
+        ("快捷指令", "\uE734"), ("校验计算", "\uE8EF"), ("ASCII 码表", "\uE80A"),
+        ("批量发送", "\uE8FD"), ("自动应答", "\uE8BD"), ("Modbus 指令", "\uE9D9"), ("发送历史", "\uE81C")
     ];
     private ToolPane _tool;
     private bool _toolsReady;
@@ -94,6 +94,7 @@ public sealed partial class MainWindow
         foreach (var item in _targets.Values)
             if (item.Pane != null && !_floating.ContainsKey(item.Page))
                 item.Page.Visibility = ShowFlash(item.Page == current.Page);
+        if (pane == ToolPane.History) RenderCommands(true);
         if (pane is ToolPane.Batch or ToolPane.Answer) Editor(pane).BuildPlan();
         SyncRail();
         UpdateTools();

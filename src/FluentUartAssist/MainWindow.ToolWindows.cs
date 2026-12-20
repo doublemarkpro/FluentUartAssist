@@ -108,6 +108,7 @@ public sealed partial class MainWindow
         Grid page = pane switch
         {
             ToolPane.Library => LibraryPage,
+            ToolPane.History => HistoryPage,
             ToolPane.Check => ChecksumPage,
             ToolPane.Ascii => AsciiPage,
             ToolPane.Modbus => ModbusPage,
@@ -148,6 +149,7 @@ public sealed partial class MainWindow
         try
         {
             if (target.Pane == null && page != PlotLayout && !wasVisible) target.Show();
+            if (page == HistoryPage) RenderCommands(true);
             var area = (drop is { } pt ? DisplayArea.GetFromPoint(pt, DisplayAreaFallback.Nearest) :
                 DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary)).WorkArea;
             double scale = Root.XamlRoot.RasterizationScale;

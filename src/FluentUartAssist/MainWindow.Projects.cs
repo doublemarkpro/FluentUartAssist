@@ -19,6 +19,12 @@ public sealed partial class MainWindow
             item.Click += handler;
             menu.Items.Add(item);
         }
+        if (ReferenceEquals(sender, LogicProject))
+        {
+            Item("打开 DSL…", OpenCapture);
+            Item("打开采集文件夹", (_, _) => { PrepareSampling(); BrowseSamples(this, new()); });
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
         Item("打开工程…", OpenProject);
         Item("保存工作台工程…", SaveWorkspace);
         Item("联合调试与回放", OpenJoint);

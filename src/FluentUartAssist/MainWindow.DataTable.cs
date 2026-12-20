@@ -20,30 +20,32 @@ public sealed partial class MainWindow
         _dataOffset = offset;
         DataColumns.Children.Clear();
         DataRows.Items.Clear();
-        string[] titles = ["条号", .. page.Columns];
+        // Preserve the source sequence (including gaps) when the format already supplies one.
+        int prefix = page.Columns.Contains("序号") ? 0 : 1;
+        string[] titles = prefix == 0 ? page.Columns : ["序号", .. page.Columns];
         if (!same)
         {
             DataLocate.SelectedIndex = -1;
             DataLocate.ItemsSource = page.Columns;
         }
-        double[] widths = titles.Select((t, i) => i == 0 ? Math.Max(62, Span(page.Total.ToString()) + 24d) :
-            Math.Clamp(Math.Max(Span(t), page.Rows.Max(r => Span(r[i - 1]))) + 26d, 100, 280)).ToArray();
+        double[] widths = titles.Select((t, i) => i < prefix ? Math.Max(62, Span(page.Total.ToString()) + 24d) :
+            Math.Clamp(Math.Max(Span(t), page.Rows.Max(r => Span(r[i - prefix]))) + 26d, 100, 280)).ToArray();
         double spare = DataViewport.ActualWidth - widths.Sum() - 24;
-        if (spare > 0) for (int i = 1; i < widths.Length; i++) widths[i] += spare / (widths.Length - 1);
+        if (spare > 0) for (int i = prefix; i < widths.Length; i++) widths[i] += spare / (widths.Length - prefix);
         _dataLeft = new double[page.Columns.Length];
         double left = 0;
         for (int j = 0; j < titles.Length; j++)
         {
-            if (j > 0) _dataLeft[j - 1] = left;
+            if (j >= prefix) _dataLeft[j - prefix] = left;
             DataColumns.Children.Add(DataCell(titles[j], widths[j], true));
             left += widths[j];
         }
         for (int i = 0; i < page.Rows.Length; i++)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(DataCell((offset + i + 1).ToString(), widths[0], false));
+            if (prefix != 0) row.Children.Add(DataCell((offset + i + 1).ToString(), widths[0], false));
             for (int j = 0; j < page.Columns.Length; j++)
-                row.Children.Add(DataCell(page.Rows[i][j], widths[j + 1], false));
+                row.Children.Add(DataCell(page.Rows[i][j], widths[j + prefix], false));
             DataRows.Items.Add(row);
         }
         DataIndex.Text = (offset + 1).ToString();
@@ -122,13 +124,13 @@ public sealed partial class MainWindow
     private void JumpData(object sender, RoutedEventArgs args)
     {
         if (long.TryParse(DataIndex.Text, out long n) && n > 0) GoToData(n - 1);
-        else DataStatus("请输入从 1 开始的条号。", true);
+        else DataStatus("请输入从 1 开始的行号。", true);
     }
 
     private async void GoToData(long offset)
     {
         if (_dataInput == null || _dataPage == null || _dataWork != null) return;
-        if (offset >= _dataPage.Total) { DataStatus("条号超过记录总数。", true); return; }
+        if (offset >= _dataPage.Total) { DataStatus("行号超过记录总数。", true); return; }
         string path = _dataInput, format = SelectedFormat.Id;
         await DataTask("正在定位…", async token =>
         {

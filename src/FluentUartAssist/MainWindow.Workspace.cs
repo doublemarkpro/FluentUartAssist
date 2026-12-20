@@ -224,7 +224,7 @@ public sealed partial class MainWindow
         _iconOnly = state.IconOnly;
         _toolWidth = state.ToolWidth;
         if (state.ToolOrder is { } order)
-            _order = DefaultTools.OrderBy(t => Array.IndexOf(order, t.ToString()) is int i && i >= 0 ? i : int.MaxValue).ToList();
+            _order = RestoreToolOrder(order);
         if (state.HiddenTools is { } hidden) _hidden = DefaultTools.Where(t => hidden.Contains(t.ToString())).ToHashSet();
         BuildRail();
         SizeRail();

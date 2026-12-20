@@ -184,7 +184,7 @@ public sealed class DataFileEngine
     }
 
     // Write into an isolated directory on the destination volume. Publish only completed files and never replace an original.
-    public async Task<(string Path, FileReply Result)> WriteAsync(FileJob job, string folder, CancellationToken token)
+    public async Task<(string Path, FileReply Result)> WriteAsync(FileJob job, string folder, CancellationToken token, bool overwrite = false)
     {
         var fmt = Catalog.Formats.Single(f => f.Id == job.Format);
         bool preview = job.Preview;
@@ -194,7 +194,8 @@ public sealed class DataFileEngine
             throw new ArgumentException("请检查输出类型、条数和生成方式。");
         string name = generate ? fmt.FileName : Path.GetFileNameWithoutExtension(job.Input) + "." + job.Kind;
         string dest = Path.Combine(folder, name);
-        if (!preview && File.Exists(dest)) throw new IOException("目标文件已存在。请换目录或使用空目录。");
+        bool replace = overwrite && generate && !preview;
+        if (!preview && !replace && File.Exists(dest)) throw new IOException("目标文件已存在。请换目录或使用空目录。");
         string staging = Path.Combine(folder, ".fb-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         string temp = Path.Combine(staging, name);
@@ -205,7 +206,7 @@ public sealed class DataFileEngine
                 throw new InvalidDataException("没有生成有效文件。");
             if (preview) return ("", (await ReadAsync(job.Format, temp, 0, token)) with { Notice = reply.Notice });
             token.ThrowIfCancellationRequested();
-            File.Move(temp, dest, false);
+            File.Move(temp, dest, replace);
             return (dest, reply);
         }
         finally

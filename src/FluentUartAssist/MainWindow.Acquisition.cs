@@ -146,6 +146,8 @@ public sealed partial class MainWindow
         bool raw = SampleMode.SelectedIndex == 2;
         int count = _samplePins.Count(p => p.Use.IsChecked == true);
         SampleRepeats.Visibility = ShowFlash(SampleMode.SelectedIndex == 1);
+        TriggerHint.Text = raw ? "连续记录忽略触发条件。请在「模式」中选择单次或重复采集。" :
+            count == 0 ? "请在「模式」中选择至少一个通道。" : "「开始」使用以下条件。「立即」跳过触发等待。";
         SampleTriggerPanel.Visibility = ShowFlash(!raw && count != 0);
         int pos = 0;
         foreach (var item in _samplePins)
@@ -209,6 +211,7 @@ public sealed partial class MainWindow
         if (AnalysisBusy || _closed || _exiting) return;
         try
         {
+            PrepareSampling();
             if (SampleDevice.SelectedItem is not DsLogic { Image: not null } probe)
                 throw new InvalidOperationException("请选择受支持的 DSLogic Plus、Basic 或 U2Basic。");
             bool rolling = now && SampleMode.SelectedIndex != 2;
@@ -219,16 +222,24 @@ public sealed partial class MainWindow
             settings.Validate();
             _samplingDrain = RunAcquisition(probe, settings, rolling);
         }
-        catch (Exception ex) { SampleMessage(ex.Message); }
+        catch (Exception ex)
+        {
+            ShowAcquisition();
+            SampleMessage(ex.Message);
+        }
     }
 
     private async Task RunAcquisition(DsLogic probe, LogicSampling settings, bool rolling)
     {
         using var stop = _sampleStop = new();
         var session = _liveSession = new LogicSession(settings, SampleFolder.Text, rolling);
+        SizeLogicToolbar();
+        if (LogicAcquire.IsChecked != true) ToggleLogicPane(this, new());
         CloseLogicOverlay();
         var previous = _logic?.Plan;
-        SampleInputs.IsEnabled = false;
+        SampleStart.Visibility = Visibility.Collapsed;
+        SampleStop.Visibility = Visibility.Visible;
+        SampleInputs.IsEnabled = LogicTrigger.IsEnabled = false;
         SampleStart.IsEnabled = LogicProject.IsEnabled = LogicLink.IsEnabled = LogicOpen.IsEnabled = false;
         SampleNow.IsEnabled = settings.Triggered;
         SampleStop.IsEnabled = true;
@@ -293,10 +304,13 @@ public sealed partial class MainWindow
                 LiveCanvas.Children.Clear();
                 _liveImage.Source = null;
                 _livePixels = [];
+                SizeLogicToolbar();
+                SampleStart.Visibility = Visibility.Visible;
+                SampleStop.Visibility = Visibility.Collapsed;
                 SampleInputs.IsEnabled = true;
                 SampleStop.IsEnabled = false;
                 SampleHelp.Visibility = Visibility.Visible;
-                SampleStart.IsEnabled = SampleNow.IsEnabled = LogicProject.IsEnabled = LogicLink.IsEnabled = LogicOpen.IsEnabled = true;
+                LogicLink.IsEnabled = LogicOpen.IsEnabled = true;
                 SetLogicToolsEnabled(true);
                 SampleMessage(status);
             }

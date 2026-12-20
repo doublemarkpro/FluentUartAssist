@@ -46,9 +46,7 @@ public sealed partial class NetworkWindow : Window
 
     internal void ShowMessage(string text, InfoBarSeverity severity)
     {
-        Message.Severity = severity;
-        Message.Message = text;
-        Message.IsOpen = true;
+        TimedNotice.Show(Message, severity, text);
     }
 
     private void Arrange(object sender, RoutedEventArgs args) => ArrangeRequested?.Invoke();
