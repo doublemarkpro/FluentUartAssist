@@ -3,7 +3,11 @@ using System.Text;
 namespace FluentUartAssist.Core;
 
 public enum Direction { RX, TX }
-public sealed record TrafficEntry(long Id, DateTime Time, Direction Direction, byte[] Bytes, int Session);
+public sealed record TrafficEntry(long Id, DateTime Time, Direction Direction, byte[] Bytes, int Session)
+{
+    public string? Channel { get; init; }
+    public Charset? SentAs { get; init; }
+}
 public readonly record struct LogState(long Rx, long Tx, long LastId, int Count, long Evicted);
 public sealed record LogSlice(LogState State, TrafficEntry[] Entries);
 
@@ -23,12 +27,13 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
 
     public void BeginSession() { lock (_gate) _session++; }
     public void ResetCounters() { lock (_gate) _rx = _tx = 0; }
-    public long Clear()
+    public long Clear(bool resetCounters = false)
     {
         lock (_gate)
         {
             Array.Clear(_ring);
             _count = _bytes = 0;
+            if (resetCounters) _rx = _tx = 0;
             _evicted = 0;
             return _lastId;
         }
@@ -36,7 +41,7 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
 
     public LogState State { get { lock (_gate) return new(_rx, _tx, _lastId, _count, _evicted); } }
 
-    public void Append(Direction direction, ReadOnlySpan<byte> bytes)
+    public void Append(Direction direction, ReadOnlySpan<byte> bytes, string? channel = null, Charset? sentAs = null)
     {
         if (bytes.IsEmpty) return;
         var data = bytes.ToArray();
@@ -53,7 +58,7 @@ public sealed class TrafficLog(int capacity = 200_000, int byteLimit = 32 * 1024
                 _evicted++;
             }
             int slot = (int)(_lastId % _ring.Length);
-            _ring[slot] = new(++_lastId, DateTime.Now, direction, data, _session);
+            _ring[slot] = new(++_lastId, DateTime.Now, direction, data, _session) { Channel = channel, SentAs = sentAs };
             _count++;
             _bytes += data.Length;
             Appended?.Invoke(_ring[slot]!);

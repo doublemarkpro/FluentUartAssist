@@ -66,7 +66,7 @@ internal sealed class LocalEcho : ISerialDevice
 }
 
 /// <summary>Only the worker owns the device. A session is never reopened or reused.</summary>
-public sealed class SerialSession : IAsyncDisposable
+public sealed class SerialSession : IAsyncDisposable, IPacketSender
 {
     private readonly record struct WriteRequest(byte[] Data, TaskCompletionSource Completion, CancellationToken Token);
     private readonly Lock _gate = new();

@@ -95,9 +95,15 @@ internal static class EscapedText
     }
 }
 
+// A bound destination: a serial port, a network peer/topic, or one GATT characteristic.
+public interface IPacketSender
+{
+    Task SendAsync(byte[] data, CancellationToken token = default);
+}
+
 public static class Transmissions
 {
-    public static async Task RepeatAsync(SerialSession session, byte[] data, int intervalMs, CancellationToken token)
+    public static async Task RepeatAsync(IPacketSender session, byte[] data, int intervalMs, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(intervalMs, 10);
         while (true)

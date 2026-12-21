@@ -37,7 +37,8 @@ public sealed partial class MainWindow
             DispatcherQueue.TryEnqueue(ConfirmDiscardAndClose);
             return;
         }
-        if (_sampleStop == null && _netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
+        if (_bluetooth?.Exporting == true) { e.Cancel = true; Notify("请等待蓝牙日志导出完成。"); return; }
+        if (_bluetooth == null && _sampleStop == null && _netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;
         BeginExit();
     }
@@ -76,6 +77,7 @@ public sealed partial class MainWindow
     {
         if (!_exiting || _busy || _draining || _closed) return;
         _draining = true;
+        if (_bluetooth != null) await _bluetooth.StopAsync();
         _sampleStop?.Cancel();
         await _samplingDrain;
         _netCancel?.Cancel();

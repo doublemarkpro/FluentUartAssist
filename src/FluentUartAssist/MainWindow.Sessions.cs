@@ -120,7 +120,7 @@ public sealed partial class MainWindow
     {
         _sessionRows.Clear();
         SessionList.Children.Clear();
-        SessionsTitle.Text = $"串口会话  ·  {_windows.Count}";
+        SessionsTitle.Text = $"调试会话  ·  {_windows.Count}";
         foreach (var window in _windows.Members.Where(w => !w._closed))
         {
             bool current = window == this;
@@ -172,6 +172,12 @@ public sealed partial class MainWindow
             status.Text = $"{window.StateLabel.Text}  ·  {detail}{task}";
             status.Foreground = window._session == null ? SessionLabel.Foreground : RxMark.Foreground;
             totals.Text = $"RX  {state.Rx:N0} B      TX  {state.Tx:N0} B";
+            if (window._bluetooth?.DeviceName is { } name)
+            {
+                status.Text = $"蓝牙 · {name}  ·  {status.Text}";
+                status.Foreground = RxMark.Foreground;
+                if (window._session == null) totals.Text = window._bluetooth.Summary;
+            }
         }
     }
 }

@@ -218,11 +218,18 @@ public sealed class NetworkSession
         }
     }
 
-    public async Task SendAsync(byte[] data, string target = "")
+    private sealed class Destination(NetworkSession session, string target) : IPacketSender
+    {
+        public Task SendAsync(byte[] data, CancellationToken token = default) => session.SendAsync(data, target, token);
+    }
+
+    public IPacketSender To(string target) => new Destination(this, target);
+
+    public async Task SendAsync(byte[] data, string target = "", CancellationToken token = default)
     {
         if (!Ready.IsCompletedSuccessfully || Completion.IsCompleted) throw new InvalidOperationException("连接未就绪。");
         if (data.Length is 0 or > Packet.MaxLength) throw new ArgumentException("请输入 1 至 65536 字节的数据。");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_token, token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var ct = timeout.Token;
         string address = $"{_host}:{_port}";

@@ -77,14 +77,16 @@ public sealed partial class MainWindow
         LogicFooter.Visibility = logic ? Visibility.Visible : Visibility.Collapsed;
         bool power = InMain(PowerLayout);
         PowerFooter.Visibility = power ? Visibility.Visible : Visibility.Collapsed;
-        SerialFooter.Visibility = bus || network || logic || power ? Visibility.Collapsed : Visibility.Visible;
+        bool bluetooth = InMain(BluetoothLayout);
+        BluetoothFooter.Visibility = ShowFlash(bluetooth);
+        SerialFooter.Visibility = bus || network || bluetooth || logic || power ? Visibility.Collapsed : Visibility.Visible;
         BusFooter.Visibility = bus ? Visibility.Visible : Visibility.Collapsed;
         TcpBar.Visibility = BusLayout.Visibility == Visibility.Visible && !SlaveSelected && !PointSelected && BusSource.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
         bool config = WindowHome.Visibility == Visibility.Visible || network || (bus && PointSelected) || (bus && (SlaveSelected ? SlaveProtocol.SelectedIndex == 0 : BusSource.SelectedIndex is 0 or 3))
             || InMain(SettingsLayout) || InMain(UpdateLayout);
         bool compactBus = bus && config && TcpBar.Visibility == Visibility.Collapsed &&
             (Root.ActualHeight < 730 || LayoutWidth < 760);
-        WorkspaceHeader.Visibility = focused || compactBus || logic || power || InMain(FlashLayout) || InMain(JointLayout) || InMain(DataLayout) ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceHeader.Visibility = focused || compactBus || bluetooth || logic || power || InMain(FlashLayout) || InMain(JointLayout) || InMain(DataLayout) ? Visibility.Collapsed : Visibility.Visible;
         BusLayout.Margin = new Thickness(0, compactBus ? 6 : 0, 0, 0);
         SerialBar.Visibility = ShowFlash(_floating.ContainsKey(SerialWorkspace) ? !fullLog : !config);
         ConnectedState.Visibility = config || LayoutWidth < 910 ? Visibility.Collapsed : Visibility.Visible;

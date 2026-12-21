@@ -5,7 +5,7 @@ namespace FluentUartAssist.Core;
 
 public static class Transfer
 {
-    public static async Task BatchAsync(SerialSession session, IReadOnlyList<CommandSpec> commands,
+    public static async Task BatchAsync(IPacketSender session, IReadOnlyList<CommandSpec> commands,
         int repeat, int interval, Action<long, long> progress, CancellationToken token)
     {
         if (commands.Count == 0 || repeat is < 1 or > 10000 || interval < 0)
@@ -30,7 +30,7 @@ public static class Transfer
         }
     }
 
-    public static async Task FileAsync(SerialSession session, Stream input, int chunk, int interval,
+    public static async Task FileAsync(IPacketSender session, Stream input, int chunk, int interval,
         Action<long, long> progress, CancellationToken token)
     {
         if (chunk is < 1 or > 4096 || interval < 0) throw new ArgumentException("分包参数无效");

@@ -318,7 +318,8 @@ public sealed partial class MainWindow
         var name = new TextBox { Header = "名称", Text = seed.Name, MaxLength = 64 };
         var group = new TextBox { Header = "分组", Text = initialGroup ?? (index < 0 && Groups.SelectedIndex > 0 && Groups.SelectedItem is string selected ? selected : seed.Group), MaxLength = 48 };
         var payload = new TextBox { Header = requireTrigger ? "应答内容" : "发送内容", Text = seed.Payload, AcceptsReturn = true, Height = 74, TextWrapping = TextWrapping.Wrap };
-        var format = OptionsBox("格式", ["UTF-8", "GBK", "HEX"], seed.Format == WireFormat.Hex ? 2 : (int)seed.Encoding);
+        int hex = Charsets.Labels.Length;
+        var format = OptionsBox("格式", [.. Charsets.Labels, "HEX"], seed.Format == WireFormat.Hex ? hex : (int)seed.Encoding);
         var end = OptionsBox("行尾", ["无附加", "CRLF", "LF", "CR"], (int)seed.Ending);
         var crc = OptionsBox("校验", ["无", "CRC-16 / MODBUS", "SUM-8", "XOR-8"], (int)seed.Check);
         var escapes = new CheckBox { Content = "解析转义符", IsChecked = seed.Escapes };
@@ -361,8 +362,8 @@ public sealed partial class MainWindow
                 return;
             }
             var item = new CommandSpec(name.Text.Trim(), payload.Text,
-                format.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text, (LineEnding)end.SelectedIndex,
-                format.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8, format.SelectedIndex != 2 && escapes.IsChecked == true,
+                format.SelectedIndex == hex ? WireFormat.Hex : WireFormat.Text, (LineEnding)end.SelectedIndex,
+                format.SelectedIndex == hex ? Charset.Utf8 : (Charset)format.SelectedIndex, format.SelectedIndex != hex && escapes.IsChecked == true,
                 (Checksum)crc.SelectedIndex, group.Text.Trim(), trigger.Text, (int)delay.Value, (int)count.Value);
             var built = item.Build();
             if ((requireTrigger || item.Trigger.Length > 0) && item.Pattern().Bytes.Length is 0 or > 1024)

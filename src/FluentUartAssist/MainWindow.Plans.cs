@@ -13,7 +13,7 @@ public sealed class PlanRow(CommandSpec command, int index, bool reply, bool ena
     public Visibility BatchVisibility => reply ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ReplyVisibility => reply ? Visibility.Visible : Visibility.Collapsed;
     public string Preview => $"{Command.Name}  ·  {Options}\n{Details}";
-    public string Format => Command.Format == WireFormat.Hex ? "HEX" : Command.Encoding == Charset.Gbk ? "GBK" : "UTF-8";
+    public string Format => Command.Format == WireFormat.Hex ? "HEX" : Charsets.Labels[(int)Command.Encoding];
     public string Delay => Command.DelayMs == 0 ? "默认" : $"{Command.DelayMs} ms";
     public string Repeat => $"×{Command.RepeatCount}";
     public string Options => reply ? Format : $"{Format}  {Delay}  {Repeat}";

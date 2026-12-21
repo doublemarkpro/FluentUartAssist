@@ -1,0 +1,138 @@
+<UserControl x:Class="FluentUartAssist.BluetoothPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Pane" TargetType="Grid">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="MinWidth" Value="30"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+        <Style x:Key="Choice" TargetType="ComboBox">
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="7,4,0,5"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid RowDefinitions="Auto,*,Auto" SizeChanged="Resized">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8" Padding="0,10">
+            <TextBlock x:Name="TitleLabel" Text="蓝牙调试" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="5,0">
+                <FontIcon Glyph="&#xE702;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                <TextBlock Grid.Column="1" x:Name="PeerName" Text="未连接设备" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="2" x:Name="Signal" Style="{StaticResource Hint}"/>
+            </Grid>
+            <Button Grid.Column="2" x:Name="Scan" Click="ScanClicked" Style="{StaticResource AccentButtonStyle}" AutomationProperties.Name="扫描设备">
+                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE721;" FontSize="14"/><TextBlock Text="扫描设备"/></StackPanel>
+            </Button>
+            <Button Grid.Column="3" x:Name="Disconnect" Content="重连" IsEnabled="False" Click="DisconnectClicked"/>
+            <ToggleButton Grid.Column="4" x:Name="ShowServices" Content="服务" Visibility="Collapsed" Click="ShowServicesClicked"/>
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <Grid x:Name="Terminal" RowDefinitions="*,Auto" RowSpacing="10">
+                <Grid Style="{StaticResource Pane}" RowDefinitions="Auto,*,Auto">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="10,8" ColumnSpacing="6">
+                        <TextBlock x:Name="LogHeading" Text="收发日志" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <SelectorBar Grid.Column="1" x:Name="RxMode" AutomationProperties.Name="日志格式">
+                            <SelectorBarItem Text="文本"/><SelectorBarItem Text="HEX"/>
+                        </SelectorBar>
+                        <ComboBox Grid.Column="2" x:Name="RxEncoding" Width="98" Style="{StaticResource Choice}" AutomationProperties.Name="蓝牙接收编码" ToolTipService.ToolTip="接收编码"/>
+                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2">
+                            <Button x:Name="Pause" Click="TogglePause" Style="{StaticResource Action}" AutomationProperties.Name="暂停显示" ToolTipService.ToolTip="暂停显示">
+                                <FontIcon x:Name="PauseIcon" Glyph="&#xE769;" FontSize="15"/>
+                            </Button>
+                            <Button x:Name="Export" Click="ExportClicked" Style="{StaticResource Action}" AutomationProperties.Name="导出日志" ToolTipService.ToolTip="导出保留的记录（文本和 HEX）">
+                                <FontIcon Glyph="&#xE74E;" FontSize="15"/>
+                            </Button>
+                            <Button Click="ClearLog" Style="{StaticResource Action}" AutomationProperties.Name="清空日志" ToolTipService.ToolTip="清空日志及统计">
+                                <FontIcon Glyph="&#xE74D;" FontSize="15"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <Grid Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1">
+                        <ListView x:Name="LogList" SelectionMode="None" IsItemClickEnabled="False" Padding="0,4" AutomationProperties.Name="蓝牙收发日志">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="10" Padding="0,3">
+                                        <TextBlock Text="{Binding Time}" Style="{StaticResource Hint}" FontFamily="Consolas" VerticalAlignment="Top"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Direction}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding Ink}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Source}" Style="{StaticResource Hint}" FontFamily="Consolas" ToolTipService.ToolTip="{Binding Key}" VerticalAlignment="Top"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding Data}" FontFamily="Cascadia Mono, Consolas" FontSize="14" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding Size}" Style="{StaticResource Hint}" FontFamily="Consolas" VerticalAlignment="Top"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsHitTestVisible="False">
+                            <FontIcon Glyph="&#xE702;" FontSize="32" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                            <TextBlock x:Name="EmptyText" Text="扫描并连接 BLE 设备" HorizontalAlignment="Center"/>
+                            <TextBlock Text="支持 Read、Write、Notify 和 Indicate" Style="{StaticResource Hint}"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14" Padding="12,7">
+                        <TextBlock x:Name="TxCount" Style="{StaticResource Hint}" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="1" x:Name="RxCount" Style="{StaticResource Hint}" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="2" x:Name="Total" Style="{StaticResource Hint}"/>
+                        <TextBlock Grid.Column="3" x:Name="Paused" Text="显示已暂停" Style="{StaticResource Hint}" Visibility="Collapsed"/>
+                    </Grid>
+                </Grid>
+                <Grid Grid.Row="1" Style="{StaticResource Pane}" RowDefinitions="Auto,Auto,Auto,Auto" Padding="10" RowSpacing="8">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="6">
+                        <TextBlock x:Name="SendHeading" Text="发送区" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <SelectorBar Grid.Column="1" x:Name="TxMode" AutomationProperties.Name="发送格式">
+                            <SelectorBarItem Text="文本"/><SelectorBarItem Text="HEX"/>
+                        </SelectorBar>
+                        <ComboBox Grid.Column="2" x:Name="TxEncoding" Width="98" Style="{StaticResource Choice}" AutomationProperties.Name="蓝牙发送编码" ToolTipService.ToolTip="发送编码"/>
+                        <ComboBox Grid.Column="4" x:Name="Ending" Width="96" Style="{StaticResource Choice}" AutomationProperties.Name="附加行尾"/>
+                    </Grid>
+                    <TextBox Grid.Row="1" x:Name="Draft" Height="76" TextWrapping="Wrap" AcceptsReturn="True" FontFamily="Cascadia Mono, Consolas"
+                        PlaceholderText="输入发送内容，Ctrl + Enter 发送" AutomationProperties.Name="蓝牙发送内容" PreviewKeyDown="InputKey" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="5">
+                        <Button x:Name="Quick" Content="快捷指令" Padding="8,4" FontSize="13" Click="QuickClicked"/>
+                        <Button Grid.Column="1" x:Name="History" Content="历史" Padding="8,4" FontSize="13" Click="HistoryClicked"/>
+                        <Button Grid.Column="2" x:Name="Save" Style="{StaticResource Action}" Click="SaveClicked" AutomationProperties.Name="保存到指令库" ToolTipService.ToolTip="保存到指令库"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
+                        <TextBlock Grid.Column="3" x:Name="SizeLabel" Style="{StaticResource Hint}" HorizontalAlignment="Right"/>
+                        <CheckBox Grid.Column="4" x:Name="Repeat" MinWidth="0" Content="定时" FontSize="13"/>
+                        <Button Grid.Column="5" x:Name="Options" Style="{StaticResource Action}" Click="OptionsClicked" AutomationProperties.Name="发送设置" ToolTipService.ToolTip="设置分包间隔和定时周期"><FontIcon Glyph="&#xE713;" FontSize="15"/></Button>
+                    </Grid>
+                    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock x:Name="WriteLabel" Text="写入" Style="{StaticResource Hint}"/>
+                        <ComboBox x:Name="Target" Grid.Column="1" Style="{StaticResource Choice}" PlaceholderText="选择写入特征" AutomationProperties.Name="写入特征"/>
+                        <ComboBox x:Name="WriteMode" Grid.Column="2" Width="100" Style="{StaticResource Choice}" PlaceholderText="写入方式" AutomationProperties.Name="写入方式"/>
+                        <Button Grid.Column="3" x:Name="Send" MinWidth="86" Style="{StaticResource AccentButtonStyle}" Click="SendClicked" ToolTipService.ToolTip="Ctrl + Enter" AutomationProperties.LabeledBy="{Binding ElementName=SendLabel}">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE724;" FontSize="15"/><TextBlock x:Name="SendLabel" Text="发送"/></StackPanel>
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Grid>
+            <Grid Grid.Column="1" x:Name="Inspector" Width="270" RowDefinitions="Auto,*,Auto" Style="{StaticResource Pane}">
+                <Grid ColumnDefinitions="Auto,*,Auto" Padding="12,8" ColumnSpacing="8">
+                    <TextBlock Text="服务与特征" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" x:Name="ServiceCount" Style="{StaticResource Hint}"/>
+                    <Button Grid.Column="2" x:Name="Refresh" Click="RefreshClicked" Style="{StaticResource Action}" AutomationProperties.Name="重新发现服务" ToolTipService.ToolTip="重新连接并发现服务">
+                        <FontIcon Glyph="&#xE72C;" FontSize="15"/>
+                    </Button>
+                </Grid>
+                <ScrollViewer x:Name="ServiceList" Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" Padding="7,0,10,6">
+                    <StackPanel x:Name="Services" Spacing="4"/>
+                </ScrollViewer>
+                <TextBlock Grid.Row="1" x:Name="NoServices" Text="连接后自动发现服务" HorizontalAlignment="Center" Style="{StaticResource Hint}"/>
+                <TextBlock Grid.Row="2" x:Name="Subscribers" Style="{StaticResource Hint}" Margin="12,10"/>
+            </Grid>
+        </Grid>
+        <TextBlock Grid.Row="2" x:Name="Status" Margin="4,7,4,0" Style="{StaticResource Hint}" MaxLines="2" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite"/>
+    </Grid>
+</UserControl>

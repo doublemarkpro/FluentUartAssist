@@ -27,6 +27,7 @@ public sealed partial class MainWindow
         if (page == BusLayout) return "主站 从站 轮询 监视 寄存器 RTU TCP poll slave";
         if (page == WireLayout) return "自定义 protocol";
         if (page == NetLayout) return "TCP UDP MQTT network";
+        if (page == BluetoothLayout) return "BLE Bluetooth GATT Notify Indicate 低功耗 服务 特征";
         if (page == DataLayout) return "生成 解析 模板 定长 扩展 二进制 文件头 DAT BIN CSV TXT";
         if (page == JointLayout) return "联动 工程 日志 记录 回放 时间轴 对时 fblog fbproj replay";
         if (page == LogicLayout) return "DSL DSLogic UART SPI I2C 采集 解码 logic";

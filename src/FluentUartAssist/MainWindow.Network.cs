@@ -173,7 +173,7 @@ public sealed partial class MainWindow
             if (packet.Error != null) throw new ArgumentException(packet.Error);
             if (NetKind == NetworkMode.Server && NetPeer.SelectedIndex < 0) throw new ArgumentException("请选择在线客户端或全部客户端。");
             string target = NetKind == NetworkMode.Mqtt ? NetPub.Text.Trim() : NetPeer.SelectedIndex > 0 ? (string)NetPeer.SelectedItem : "";
-            await network.SendAsync(packet.Bytes, target);
+            await network.To(target).SendAsync(packet.Bytes);
         }
         catch (Exception ex) { if (!_closed && !_exiting && _network == network) NotifyNetwork("网络发送失败。" + ex.Message); }
         finally { if (!_closed && _network == network) NetSend.IsEnabled = true; }

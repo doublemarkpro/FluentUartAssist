@@ -271,6 +271,12 @@
                         <Ellipse x:Name="NetworkDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
                     </Grid>
                     <Grid>
+                        <ToggleButton x:Name="NavBluetooth" Width="40" Height="40" Padding="0" Click="OpenBluetooth" AutomationProperties.Name="蓝牙调试">
+                            <FontIcon Glyph="&#xE702;" FontSize="17"/>
+                        </ToggleButton>
+                        <Ellipse x:Name="BluetoothDot" Width="9" Height="9" Fill="#19B260" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False"/>
+                    </Grid>
+                    <Grid>
                         <ToggleButton x:Name="NavBus" Width="40" Height="40" Padding="0" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
                             <PathIcon Width="17" Height="15" Data="F0 M6,1 Q6,0 7,0 H10 Q11,0 11,1 V4 Q11,5 10,5 H9 V7 H14 Q15,7 15,8 V10 H16 Q17,10 17,11 V14 Q17,15 16,15 H13 Q12,15 12,14 V11 Q12,10 13,10 H14 V8 H9 V10 H10 Q11,10 11,11 V14 Q11,15 10,15 H7 Q6,15 6,14 V11 Q6,10 7,10 H8 V8 H3 V10 H4 Q5,10 5,11 V14 Q5,15 4,15 H1 Q0,15 0,14 V11 Q0,10 1,10 H2 V8 Q2,7 3,7 H8 V5 H7 Q6,5 6,4 Z
                                 M7,1 H10 V4 H7 Z M1,11 H4 V14 H1 Z M7,11 H10 V14 H7 Z M13,11 H16 V14 H13 Z"/>
@@ -745,7 +751,7 @@
                     <Border Grid.Column="1" Style="{StaticResource Divider}"/>
                     <ComboBox Grid.Column="2" x:Name="ReceiveCharset" Width="94" VerticalAlignment="Center" SelectedIndex="0"
                               SelectionChanged="EncodingChanged" ToolTipService.ToolTip="接收编码" AutomationProperties.Name="接收编码">
-                        <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
+                        <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/><ComboBoxItem Content="GB2312"/><ComboBoxItem Content="ASCII"/>
                     </ComboBox>
                     <StackPanel x:Name="LogTools" Grid.Column="4" Orientation="Horizontal" Spacing="3">
                         <Button x:Name="FocusLog" Style="{StaticResource LogTool}" Click="FocusLogClicked"
@@ -885,7 +891,7 @@
                         </ComboBox>
                         <ComboBox x:Name="SendCharset" Width="91" SelectedIndex="0" SelectionChanged="EncodingChanged"
                                   AutomationProperties.Name="发送编码" ToolTipService.ToolTip="发送编码">
-                            <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/>
+                            <ComboBoxItem Content="UTF-8"/><ComboBoxItem Content="GBK"/><ComboBoxItem Content="GB2312"/><ComboBoxItem Content="ASCII"/>
                         </ComboBox>
                         <ComboBox x:Name="Ending" Width="98" SelectedIndex="0" SelectionChanged="EndingChanged" AutomationProperties.Name="附加行尾">
                             <ComboBoxItem Content="无附加"/><ComboBoxItem Content="CRLF"/><ComboBoxItem Content="LF"/><ComboBoxItem Content="CR"/>
@@ -1611,6 +1617,7 @@
                     <TextBlock Grid.Row="2" x:Name="WireRange" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                 </Grid>
             </Grid>
+            <Grid x:Name="BluetoothLayout" Grid.Row="2" Visibility="Collapsed"/>
             <Grid x:Name="NetLayout" Grid.Row="2" Visibility="Collapsed">
             <Grid x:Name="NetworkBody" RowDefinitions="Auto,*,Auto" RowSpacing="8" SizeChanged="NetworkResized">
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="10">
@@ -2164,6 +2171,7 @@
         <TextBlock x:Name="PowerFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Keysight N6705  ·  离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="LogicFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <TextBlock x:Name="BluetoothFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">
             <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
             <TextBlock x:Name="BusActivity" Grid.Column="1" Style="{StaticResource Caption}" FontWeight="SemiBold" Foreground="{ThemeResource Receive}"/>

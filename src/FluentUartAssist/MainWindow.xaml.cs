@@ -469,6 +469,7 @@ public sealed partial class MainWindow : Window
         SlaveTick();
         WireTick();
         NetworkTick();
+        BluetoothTick();
         JointTick();
         if (_session?.Lines != _previousLines && !_changingLine) RenderLines();
         FlushTerminal();

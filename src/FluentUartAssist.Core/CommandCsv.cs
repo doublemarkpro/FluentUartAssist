@@ -58,7 +58,9 @@ public static class CommandCsv
             };
             var codec = Tag(encoding) switch
             {
-                "" or "UTF8" or "ASCII" => Charset.Utf8,
+                "" or "UTF8" => Charset.Utf8,
+                "ASCII" => Charset.Ascii,
+                "GB2312" => Charset.Gb2312,
                 "GBK" or "ANSI" or "CP936" => Charset.Gbk,
                 _ => throw Error("编码")
             };

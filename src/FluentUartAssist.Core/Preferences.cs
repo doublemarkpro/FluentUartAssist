@@ -3,10 +3,16 @@ using System.Text.Json;
 
 namespace FluentUartAssist.Core;
 
-public enum Charset { Utf8, Gbk }
+public enum Charset { Utf8, Gbk, Gb2312, Ascii }
 
 public static class Charsets
 {
+    public static string[] Labels => ["UTF-8", "GBK", "GB2312", "ASCII"];
+    private static readonly Encoding Gb2312 = CodePagesEncodingProvider.Instance.GetEncoding(20936)!;
+    private static readonly Encoding StrictGb2312 = CodePagesEncodingProvider.Instance.GetEncoding(20936,
+        EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!;
+    private static readonly Encoding StrictAscii = Encoding.GetEncoding(20127,
+        EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
     private static readonly Encoding Gbk = CodePagesEncodingProvider.Instance.GetEncoding(936)!;
     private static readonly Encoding StrictGbk = CodePagesEncodingProvider.Instance.GetEncoding(936,
@@ -15,6 +21,8 @@ public static class Charsets
     public static Encoding EncodingFor(this Charset charset, bool strict = false) => charset switch
     {
         Charset.Gbk => strict ? StrictGbk : Gbk,
+        Charset.Gb2312 => strict ? StrictGb2312 : Gb2312,
+        Charset.Ascii => strict ? StrictAscii : Encoding.ASCII,
         _ => strict ? StrictUtf8 : Encoding.UTF8
     };
 }
@@ -44,6 +52,8 @@ public sealed record Preferences
         var remaining = new HashSet<string>(defaults, StringComparer.Ordinal);
         var order = (PageOrder ?? "").Split(',', StringSplitOptions.TrimEntries)
             .Where(remaining.Remove).ToList();
+        if (order.Contains("NavNetwork") && remaining.Remove("NavBluetooth"))
+            order.Insert(order.IndexOf("NavNetwork") + 1, "NavBluetooth");
         int insertAt = order.Count > 2 ? order.Count - 2 : order.Count;
         order.InsertRange(insertAt, defaults.Where(remaining.Contains));
         return order.ToArray();

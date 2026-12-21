@@ -37,6 +37,7 @@ public sealed partial class MainWindow
         _targets.Add(PlotLayout, new("数据曲线", PlotLayout, () => OpenPlot(this, new())));
         WatchHandle(NavPlot, _targets[PlotLayout]);
         Add(NavNetwork, "网络调试", NetLayout, OpenNetwork);
+        Add(NavBluetooth, "蓝牙调试", BluetoothLayout, OpenBluetooth);
         Add(NavBus, "Modbus", BusLayout, OpenBus);
         Add(NavWire, "协议解析", WireLayout, OpenWire);
         Add(NavDataFiles, "数据文件", DataLayout, OpenDataFiles);

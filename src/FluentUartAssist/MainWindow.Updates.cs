@@ -63,6 +63,8 @@ public sealed partial class MainWindow
         if (!_floating.ContainsKey(BusLayout)) BusLayout.Visibility = Visibility.Collapsed;
         NavBus.IsChecked = false;
         NavNetwork.IsChecked = false;
+        NavBluetooth.IsChecked = false;
+        if (!_floating.ContainsKey(BluetoothLayout)) BluetoothLayout.Visibility = Visibility.Collapsed;
         if (!_floating.ContainsKey(NetLayout)) NetLayout.Visibility = Visibility.Collapsed;
         NavDataFiles.IsChecked = false;
         if (!_floating.ContainsKey(DataLayout)) DataLayout.Visibility = Visibility.Collapsed;
@@ -261,7 +263,7 @@ public sealed partial class MainWindow
         _drafts.Any(d => d.Length > 0) || _session != null || _job != null || _sending || _record != null ||
         _slave != null || _busCancel != null || _tcp != null || _csv != null || _netCancel != null ||
         _floating.Count > 0 || _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null ||
-        _capture != null || _power != null;
+        _capture != null || _power != null || _bluetooth?.HasContent == true;
 
     private bool CanExitForInstall()
     {
@@ -275,6 +277,7 @@ public sealed partial class MainWindow
                 window._flashTask != null ? "正在处理烧录任务" :
                 window.AnalysisBusy ? "正在处理分析文件" :
                 window._busy || window._exiting || window._closed ? "正在切换连接或关闭" :
+                window._bluetooth?.RequiresWait == true ? "正在导出蓝牙日志或有未完成的对话框" :
                 window._networkDialog != null || window._commandDialogOpen ? "有未完成的对话框" :
                 window != this && window._updateTask != null ? "正在更新" : null;
             if (reason == null) continue;
