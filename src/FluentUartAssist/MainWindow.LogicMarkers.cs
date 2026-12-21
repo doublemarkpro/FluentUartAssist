@@ -35,6 +35,7 @@ public sealed partial class MainWindow
 
     private void UpdateLogicMeasure(int moved = 0)
     {
+        UndoMarks.IsEnabled = _markerHistory.CanUndo;
         if (moved == 0) TimeSurface.ShowMarkerCursor(false);
         var visibility = _timeMarks.Items.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (LogicFlags.Visibility != visibility)
@@ -57,14 +58,14 @@ public sealed partial class MainWindow
             Notify("标记已满，请先删除部分标记。");
             return;
         }
-        _timeMarks = _timeMarks.Add(sample);
+        ChangeMarkers(_timeMarks.Add(sample));
         FollowLogicCursor(sample);
         UpdateLogicMeasure();
     }
 
     private void ClearTimeMarks(object sender, RoutedEventArgs args)
     {
-        _timeMarks = TimeMarkers.Empty;
+        ChangeMarkers(TimeMarkers.Empty);
         UpdateLogicMeasure();
     }
 
@@ -153,7 +154,7 @@ public sealed partial class MainWindow
                 Children = { MarkChip(pair.End), new TextBlock { Text = "−", VerticalAlignment = VerticalAlignment.Center }, MarkChip(pair.Start) } };
             _distanceValues[pair] = MeasureRow(DistanceRows, chips, "编辑测量端点或解析区间",
                 () => EditDistance(pair),
-                () => { _timeMarks = _timeMarks.RemoveDistance(pair); UpdateLogicMeasure(); },
+                () => { ChangeMarkers(_timeMarks.RemoveDistance(pair)); UpdateLogicMeasure(); },
                 () =>
                 {
                     CloseLogicOverlay();
@@ -167,7 +168,7 @@ public sealed partial class MainWindow
             var chips = new StackPanel { Children = { MarkChip(mark.Id) } };
             _markValues[mark.Id] = MeasureRow(MarkRows, chips, "定位标记",
                 () => { CloseLogicOverlay(); SetView(_timeMarks.Sample(mark.Id), _right - _left); FollowLogicCursor(_timeMarks.Sample(mark.Id)); },
-                () => { _timeMarks = _timeMarks.Remove(mark.Id); UpdateLogicMeasure(); });
+                () => { ChangeMarkers(_timeMarks.Remove(mark.Id)); UpdateLogicMeasure(); });
         }
         RefreshMeasurements(0);
     }
@@ -208,7 +209,7 @@ public sealed partial class MainWindow
         if (_closed || before != _timeMarks || !ReferenceEquals(_capture, cap)) return;
         if (result == ContentDialogResult.Primary)
         {
-            _timeMarks = before.SetDistance(pair, index);
+            ChangeMarkers(before.SetDistance(pair, index));
             UpdateLogicMeasure();
         }
         else if (result == ContentDialogResult.Secondary)

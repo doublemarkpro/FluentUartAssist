@@ -192,6 +192,7 @@ public sealed partial class MainWindow
 
     private void TerminalShortcuts(object sender, KeyRoutedEventArgs args)
     {
+        if (HandleMarkerUndo(sender, args)) { args.Handled = true; return; }
         if (args.Key == VirtualKey.Escape && _editingRail && ReferenceEquals(sender, Root))
         {
             FinishRailEdit(false);

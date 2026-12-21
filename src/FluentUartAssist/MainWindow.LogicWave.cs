@@ -119,6 +119,7 @@ public sealed partial class MainWindow
     {
         InitLogicDivider();
         InitLogicPanels();
+        InitPulse();
         _frameTap.Tick += (_, _) =>
         {
             var frame = _pendingFrame;
@@ -127,6 +128,7 @@ public sealed partial class MainWindow
         };
         LogicScroll.ViewChanged += (_, _) =>
         {
+            HidePulse();
             CancelLogicClick();
             ScheduleLogicDraw();
         };
@@ -146,6 +148,7 @@ public sealed partial class MainWindow
                 if (_dragLogic == LogicDrag.Channel) EndChannelMove(false);
                 else if (_dragLogic != LogicDrag.None)
                 {
+                    FinishMarkerDrag();
                     _dragLogic = LogicDrag.None;
                     _dragMark = 0;
                     TimeSurface.ShowMarkerCursor(false);
@@ -233,6 +236,8 @@ public sealed partial class MainWindow
         var surface = (Canvas)sender;
         var point = e.GetCurrentPoint(surface);
         double x = point.Position.X;
+        HidePulse();
+        WaveExpand.Focus(FocusState.Pointer);
         _frameTap.Stop();
         var layout = LogicRows();
         int row = surface == LogicPlot ? layout.IndexAt(point.Position.Y) : -1;
@@ -272,6 +277,7 @@ public sealed partial class MainWindow
         if (!zoom && (surface == LogicFlags || _dragMark != 0))
         {
             _dragLogic = LogicDrag.Flag;
+            _beforeDrag = _dragMark == 0 ? null : _timeMarks;
             _anchor = _dragMark == 0 ? PickSample(x) : _timeMarks.Sample(_dragMark);
             e.Handled = true;
             return;
@@ -309,6 +315,7 @@ public sealed partial class MainWindow
         if (action == LogicDrag.Height) return;
         if (action == LogicDrag.Flag)
         {
+            FinishMarkerDrag();
             if (click && _dragMark == 0 && DoubleLogicTap(surface, point.Position, point.Timestamp))
                 AddTimeMark(CursorSample(point.Position.X));
             _dragMark = 0;
@@ -322,7 +329,11 @@ public sealed partial class MainWindow
             return;
         }
         if (!click || surface == LogicMap) return;
-        if (action == LogicDrag.Zoom) return;
+        if (action == LogicDrag.Zoom)
+        {
+            if (surface == LogicPlot && _snapPin >= 0) PinPulse(_snapPin, PulseSample(_pressPoint.X));
+            return;
+        }
         if (DoubleLogicTap(surface, point.Position, point.Timestamp))
         {
             AddTimeMark(CursorSample(point.Position.X));
@@ -350,6 +361,7 @@ public sealed partial class MainWindow
         if (_dragLogic == LogicDrag.None)
         {
             UpdateMarkerCursor(sender, e);
+            if (ReferenceEquals(sender, LogicPlot)) QueuePulse(e.GetCurrentPoint(LogicPlot).Position);
             return;
         }
         if (_capture is not { } cap || _dragPointer != e.Pointer.PointerId) return;
@@ -464,6 +476,7 @@ public sealed partial class MainWindow
 
     private void DrawLogic(LogicCapture cap)
     {
+        HidePulse();
         var map = LogicMap;
         var ruler = LogicRuler;
         var plot = LogicPlot;

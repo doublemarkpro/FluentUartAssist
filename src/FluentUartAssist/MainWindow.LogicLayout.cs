@@ -76,6 +76,10 @@ public sealed partial class MainWindow
         SetWaveExpanded(false);
         _resultsMode = 0;
         ArrangeLogicPanels();
+        HidePulse();
+        UnpinPulse(this, new());
+        _beforeDrag = null;
+        _markerHistory.Reset();
         _timeMarks = view?.Markers ?? TimeMarkers.Empty;
         UpdateLogicMeasure();
         LayoutLinked();

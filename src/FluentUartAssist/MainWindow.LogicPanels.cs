@@ -97,6 +97,7 @@ public sealed partial class MainWindow
             _visiblePins.UnionWith(cap.Channels.Select(c => c.Id));
             ScheduleLogicDraw();
         }));
+        menu.Items.Add(WaveItem(PulseEnabled.IsOn ? "关闭悬停测量" : "开启悬停测量", () => PulseEnabled.IsOn = !PulseEnabled.IsOn));
         menu.Items.Add(WaveItem("适配高度", () => FitLogicHeight(this, new())));
         menu.Items.Add(WaveItem("恢复默认布局", () =>
         {

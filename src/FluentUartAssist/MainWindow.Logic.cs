@@ -157,7 +157,12 @@ public sealed partial class MainWindow
         _visiblePins.Clear();
         foreach (var ch in cap.Channels) if (ch.Edges.Length > 0) _visiblePins.Add(ch.Id);
         if (_visiblePins.Count == 0) _visiblePins.Add(cap.Channels[0].Id);
-        if (view == null && cap.TriggerSample is long trigger) AddTimeMark(trigger);
+        if (view == null && cap.TriggerSample is long trigger)
+        {
+            AddTimeMark(trigger);
+            _markerHistory.Reset();
+            UndoMarks.IsEnabled = false;
+        }
         LogicFile.Text = System.IO.Path.GetFileName(path);
         ToolTipService.SetToolTip(LogicFile, LogicFile.Text);
         LogicEmpty.Visibility = Visibility.Collapsed;

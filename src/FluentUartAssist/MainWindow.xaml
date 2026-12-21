@@ -1282,6 +1282,16 @@
                         <ScrollViewer Grid.Row="3" x:Name="LogicScroll" SizeChanged="ResizeLogicPlot" HorizontalScrollMode="Disabled">
                             <Canvas x:Name="LogicPlot" Background="Transparent" SizeChanged="ResizeLogicPlot"/>
                         </ScrollViewer>
+                        <Canvas Grid.Row="3" x:Name="PulseOverlay" IsHitTestVisible="False">
+                            <Border x:Name="PulseCard" Background="{ThemeResource DrawerSurface}" CornerRadius="7" BorderThickness="1"
+                                    BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}" Padding="11,7" Visibility="Collapsed">
+                                <StackPanel Spacing="3">
+                                    <TextBlock x:Name="PulseHeading" FontWeight="SemiBold" FontSize="13" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                    <TextBlock x:Name="PulseBody" FontSize="12" LineHeight="18"/>
+                                    <TextBlock Text="右键单击固定读数" Style="{StaticResource Caption}"/>
+                                </StackPanel>
+                            </Border>
+                        </Canvas>
                         <Grid Grid.Row="4" x:Name="LinkedPanel" Visibility="Collapsed" RowDefinitions="Auto,*" BorderThickness="0,1,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                             <Grid Padding="6,2" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="5" Background="{ThemeResource LayerFillColorDefaultBrush}">
                                 <FontIcon Glyph="&#xE71B;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Margin="4,0"/>
@@ -1472,6 +1482,16 @@
                     <ScrollViewer Grid.Row="1" x:Name="MeasurePane" Padding="12,10,16,14" Visibility="Collapsed" HorizontalScrollMode="Disabled">
                         <StackPanel Spacing="8">
                             <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="脉冲测量" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <ToggleSwitch Grid.Column="1" x:Name="PulseEnabled" OnContent="悬停" OffContent="关闭" IsOn="True" MinWidth="0" AutomationProperties.Name="悬停测量"/>
+                            </Grid>
+                            <TextBlock x:Name="PulseInfo" Text="指向完整脉冲，右键单击固定读数。右拖仍可放大。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <Grid x:Name="PulseCommands" Visibility="Collapsed" ColumnDefinitions="*,*" ColumnSpacing="6">
+                                <Button Content="复制测量值" Click="CopyPulse" HorizontalAlignment="Stretch"/>
+                                <Button Grid.Column="1" Content="解除固定" Click="UnpinPulse" HorizontalAlignment="Stretch"/>
+                            </Grid>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4"/>
+                            <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="DistanceTitle" Text="时间距离" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <Button Grid.Column="1" x:Name="AddDistance" Click="NewDistance" ToolTipService.ToolTip="任选两个标记添加测量">
                                     <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE710;" FontSize="12"/><TextBlock Text="添加"/></StackPanel>
@@ -1481,9 +1501,10 @@
                             <StackPanel x:Name="DistanceRows" Spacing="3"/>
                             <TextBlock Text="点击测量行可编辑端点或解析区间。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4"/>
-                            <Grid ColumnDefinitions="*,Auto">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
                                 <TextBlock x:Name="MarkTitle" Text="标记" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                <Button Grid.Column="1" x:Name="ClearMarks" Style="{StaticResource Tool}" Content="清空" Click="ClearTimeMarks"/>
+                                <Button Grid.Column="1" x:Name="UndoMarks" Style="{StaticResource Tool}" Content="撤销" IsEnabled="False" Click="UndoLogicMarks" ToolTipService.ToolTip="撤销最近一次标记或测量操作 (Ctrl+Z)"/>
+                                <Button Grid.Column="2" x:Name="ClearMarks" Style="{StaticResource Tool}" Content="清空" Click="ClearTimeMarks"/>
                             </Grid>
                             <TextBlock Text="双击波形添加，拖动编号微调，点击下方标记定位。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <StackPanel x:Name="MarkRows" Spacing="2"/>
