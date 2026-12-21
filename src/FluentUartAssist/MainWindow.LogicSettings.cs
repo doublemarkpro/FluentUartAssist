@@ -76,6 +76,16 @@ public sealed partial class MainWindow
             var reverse = new CheckBox { Content = "高位先发", MinWidth = 0 };
             var reject = new CheckBox { Content = "过滤起始毛刺", MinWidth = 0 };
             ToolTipService.SetToolTip(reject, "忽略空闲高电平不足 0.35 位的起始沿，保留原始波形");
+            using var suggestions = new LogicUartPanel(cap, () => (Pin(a), reverse.IsChecked == true, reject.IsChecked == true), candidate =>
+            {
+                baud.Text = candidate.Baud.ToString();
+                bits.SelectedIndex = candidate.Bits - 7;
+                parity.SelectedIndex = candidate.Parity;
+                stops.SelectedIndex = candidate.Stops - 1;
+                invert.IsChecked = candidate.Invert;
+            });
+            reverse.Click += (_, _) => suggestions.Reset();
+            reject.Click += (_, _) => suggestions.Reset();
             var lineBreak = new CheckBox { Content = "按 LF 分行", IsChecked = plan.SplitLines, MinWidth = 0,
                 VerticalAlignment = VerticalAlignment.Bottom };
             var gap = InputBox("分帧空闲 (字符)", plan.GapChars);
@@ -113,7 +123,7 @@ public sealed partial class MainWindow
             var values = FormLine(offset, scale);
             var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .8 };
             var validation = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
-            var stack = new StackPanel { Spacing = 8, Children = { selector, kindRow, pinHint, manual, extra, spi, serial, options, use,
+            var stack = new StackPanel { Spacing = 8, Children = { selector, kindRow, pinHint, manual, extra, spi, serial, options, suggestions.View, use,
                 new Border { Height = 1, Background = LogicBrush(0), Opacity = .25 },
                 new TextBlock { Text = "共用解析规则", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 profile, keep, mixed, fields, values, split, response, note, validation } };
@@ -135,6 +145,7 @@ public sealed partial class MainWindow
                 Show(encoding, kind == LogicKind.Uart);
                 manual.ColumnDefinitions[1].Width = kind == LogicKind.Modbus ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
                 Show(spi, kind == LogicKind.Spi); Show(serial, uart); Show(options, kind != LogicKind.I2c);
+                Show(suggestions.View, uart);
                 Show(reject, uart); Show(lineBreak, hasUart);
                 Show(keep, profile.SelectedIndex == 2 && _importedLogic != null);
                 Show(mixed, protocol && hasUart);
@@ -170,6 +181,7 @@ public sealed partial class MainWindow
             void Select(int index)
             {
                 filling = true;
+                suggestions.Reset();
                 current = index;
                 var bus = drafts[index];
                 decoder.ItemsSource = drafts.Select((d, i) => DecoderTitle(i, d.Kind, d.A)).ToArray();
@@ -210,8 +222,17 @@ public sealed partial class MainWindow
                 SaveDraft();
                 Select(decoder.SelectedIndex);
             };
+            bool proposal = _logic.Pending && sender is Button { Tag: string };
             void AddDecoder(LogicKind kind)
             {
+                if (proposal)
+                {
+                    // The initial live proposal is not an additional user-configured bus.
+                    proposal = false;
+                    if (drafts[0].Kind != kind) drafts[0] = LogicBus.Draft(kind, cap, [], ChannelName);
+                    Select(0);
+                    return;
+                }
                 if (drafts.Count >= 64) { validation.Text = "最多可配置 64 个解码器。"; return; }
                 SaveDraft();
                 drafts.Add(LogicBus.Draft(kind, cap, drafts, ChannelName));
@@ -233,8 +254,8 @@ public sealed partial class MainWindow
             add.Flyout = choices;
             remove.Click += (_, _) => { drafts.RemoveAt(current); Select(Math.Min(current, drafts.Count - 1)); };
             reset.Click += (_, _) => { drafts = cap.Buses.ToList(); Select(0); };
-            mode.SelectionChanged += (_, _) => { if (!filling) { RefreshTitle(); Update(); } };
-            a.SelectionChanged += (_, _) => RefreshTitle();
+            mode.SelectionChanged += (_, _) => { if (!filling) { suggestions.Reset(); RefreshTitle(); Update(); } };
+            a.SelectionChanged += (_, _) => { suggestions.Reset(); RefreshTitle(); };
             profile.SelectionChanged += (_, _) => Update();
             mixed.Click += (_, _) => Update();
             Select(sender is Button { Tag: int index } && index >= 0 && index < drafts.Count ? index : 0);

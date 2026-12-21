@@ -51,7 +51,8 @@ public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int
         LogicKind.Spi => $"SPI · 模式 {Mode} · CLK CH{A}" + (B >= 0 ? $" / MOSI CH{B}" : "") +
             (C >= 0 ? $" / MISO CH{C}" : "") + (Select >= 0 ? $" / CS CH{Select}" : ""),
         LogicKind.I2c => $"I²C · SCL CH{A} / SDA CH{B}",
-        _ => $"{(Kind == LogicKind.Modbus ? "Modbus RTU" : "UART")} · CH{A} · {Baud} · {Bits}{"NEO"[Math.Clamp(Parity, 0, 2)]}{Stops}"
+        _ => $"{(Kind == LogicKind.Modbus ? "Modbus RTU" : "UART")} · CH{A} · {Baud} · {Bits}{"NEO"[Math.Clamp(Parity, 0, 2)]}{Stops}" +
+            (Invert ? " · 反相" : "") + (Reverse ? " · MSB" : "")
     };
 }
 
@@ -217,7 +218,7 @@ public static class LogicDecoder
     private static string? FirstError(IEnumerable<LogicSymbol> data) => data.FirstOrDefault(b => b.Error != null).Error;
     private static InvalidDataException Limit() => new("超过 200 万字节，请减少解码通道或缩短采集。");
 
-    private static List<LogicSymbol> Serial(LogicCapture capture, LogicBus bus, CancellationToken token)
+    internal static List<LogicSymbol> Serial(LogicCapture capture, LogicBus bus, CancellationToken token, int limit = int.MaxValue)
     {
         if (bus.Baud < 1 || bus.Baud > capture.Rate / 4 || bus.Bits is not (7 or 8) ||
             bus.Parity is < 0 or > 2 || bus.Stops is not (1 or 2))
@@ -248,6 +249,7 @@ public static class LogicDecoder
                 if (!Read(stop + k)) error = "停止位错误";
             next = At(stop + bus.Stops - .5);
             data.Add(new(t, Math.Min(capture.Count, At(stop + bus.Stops)), (byte)value, error));
+            if (data.Count == limit) break;
             if (data.Count > 2_000_000) throw Limit();
         }
         return data;

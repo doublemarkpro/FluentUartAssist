@@ -240,8 +240,12 @@ public sealed partial class MainWindow
         LogicNoRows.Visibility = _listed.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         LogicExport.IsEnabled = LogicPrev.IsEnabled = LogicNext.IsEnabled = _listed.Length > 0;
         string scope = _rangeStart == 0 && _rangeEnd == cap.Count ? "全程" : $"{cap.Ms(_rangeStart):0.######} – {cap.Ms(_rangeEnd):0.######} ms";
+        int bad = _listed.Count(f => f.Status != "正常");
+        QualitySummary.Visibility = ShowFlash(_listed.Length > 0);
+        QualityLabel.Text = _listed.Length == 0 ? "" :
+            $"当前列表  ·  正常 {100d * (_listed.Length - bad) / _listed.Length:0.##}%  ·  {bad:N0} 异常";
         string result = report.Failure != null ? "解码失败" : report.Pending ? "尚未解析" :
-            $"{_listed.Length:N0} 帧  ·  {_listed.Count(f => f.Status != "正常")} 异常";
+            $"{_listed.Length:N0} 帧  ·  {bad:N0} 异常";
         LogicFooter.Text = $"{result}     {scope}     " +
             $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Ms(cap.Count):0.###} ms   ·   离线";
         if (locate && _listed.Length > 0 && (query != "" || pin >= 0 || errors)) JumpLogic(0);

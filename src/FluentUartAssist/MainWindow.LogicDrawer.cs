@@ -93,6 +93,42 @@ public sealed partial class MainWindow
         }
     }
 
+    private async void ShowLogicQuality(object sender, RoutedEventArgs args)
+    {
+        if (_listed.Length == 0 || AnalysisBusy) return;
+        var rows = _listed;
+        var panel = new StackPanel { Spacing = 12, MaxWidth = 430, Margin = new Thickness(0, 0, 16, 0) };
+        void Text(string text, bool heading = false)
+        {
+            var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap,
+                FontSize = heading ? 15 : 13, IsTextSelectionEnabled = true };
+            if (heading) label.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            panel.Children.Add(label);
+        }
+        Text("按当前选区和筛选结果统计。正常率仅反映已解出报文的状态，不能用于估算丢帧率。");
+        foreach (var item in LogicQuality.Summarize(rows))
+        {
+            panel.Children.Add(new Border { Height = 1, Background = LogicBrush(0), Opacity = .22 });
+            Text($"{item.Source}   ·   {item.Frames:N0} 帧   ·   正常 {item.PassRate:0.##}%", true);
+            Text($"异常 {item.BadFrames:N0} 帧   ·   共 {item.Symbols:N0} 字节   ·   字节错误 {item.BadSymbols:N0}" +
+                (item.Nacks == 0 ? "" : $"   ·   NACK {item.Nacks:N0}"));
+            if (item.Issues.Length > 0) Text(string.Join("   ·   ", item.Issues.Select(i => $"{i.Key} {i.Value:N0}")));
+        }
+        try
+        {
+            var dialog = Dialog("解码质量", new ScrollViewer { Content = panel, MaxHeight = Math.Max(160, LogicLayout.ActualHeight - 245) },
+                rows.Any(r => r.Status != "正常") ? "只看异常" : "", LogicLayout);
+            dialog.CloseButtonText = "关闭";
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closed && _listed == rows)
+            {
+                LogicErrors.IsChecked = true;
+                ListLogic(true);
+                CloseLogicOverlay();
+            }
+        }
+        catch (Exception ex) { if (!_closed) Notify(ex.Message); }
+    }
+
     private void SetLogicToolsEnabled(bool enabled)
     {
         LogicAcquire.IsEnabled = LogicTrigger.IsEnabled = LogicProject.IsEnabled = enabled;
