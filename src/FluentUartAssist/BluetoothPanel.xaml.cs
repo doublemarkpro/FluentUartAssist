@@ -42,8 +42,8 @@ public sealed partial class BluetoothPanel : UserControl
     public BluetoothPanel()
     {
         InitializeComponent();
-        RxEncoding.ItemsSource = Charsets.Labels;
-        TxEncoding.ItemsSource = Charsets.Labels;
+        MainWindow.SetConnectionStyle(Disconnect, true);
+        LogHeading.SizeChanged += (_, args) => SendHeading.MinWidth = args.NewSize.Width;
         Ending.ItemsSource = new[] { "无行尾", "CRLF", "LF", "CR" };
         ApplyProfile();
         Target.SelectionChanged += (_, _) =>
@@ -59,8 +59,6 @@ public sealed partial class BluetoothPanel : UserControl
         };
         RxMode.SelectionChanged += (_, _) => ChangeOptions(true);
         TxMode.SelectionChanged += (_, _) => ChangeFormat();
-        RxEncoding.SelectionChanged += (_, _) => ChangeOptions(true);
-        TxEncoding.SelectionChanged += (_, _) => ChangeOptions(false);
         Ending.SelectionChanged += (_, _) => ChangeOptions(false);
         Repeat.Click += (_, _) => UpdateControls();
         Draft.TextChanged += (_, _) => ValidateDraft();
@@ -103,8 +101,10 @@ public sealed partial class BluetoothPanel : UserControl
     {
         bool idle = _job == null;
         Scan.IsEnabled = idle;
-        Disconnect.IsEnabled = _peer != null;
-        Disconnect.Content = !idle ? "取消" : Online ? "断开" : "重连";
+        Disconnect.Visibility = Show(Online);
+        Reconnect.Visibility = Show(!Online);
+        Reconnect.IsEnabled = _peer != null;
+        Reconnect.Content = idle ? "重连" : "取消";
         Scan.Style = (Style)Application.Current.Resources[Online ? "DefaultButtonStyle" : "AccentButtonStyle"];
         PeerName.Text = _peer == null ? "未连接设备" : $"{_peer.Label}  ·  {(Online ? "已连接" : idle ? "未连接" : "连接中")}";
         ToolTipService.SetToolTip(PeerName, _peer?.Mac ?? "Bluetooth LE");
@@ -116,8 +116,7 @@ public sealed partial class BluetoothPanel : UserControl
         Target.IsEnabled = idle && _writers.Length > 0;
         WriteMode.IsEnabled = idle && WriteMode.Items.Count > 1;
         Options.IsEnabled = Quick.IsEnabled = History.IsEnabled = Repeat.IsEnabled = TxMode.IsEnabled = Ending.IsEnabled = !_sending;
-        TxEncoding.IsEnabled = !_profile.HexSend && !_sending;
-        RxEncoding.IsEnabled = !_profile.HexReceive;
+        UpdateEncodingMenus();
         Draft.IsReadOnly = _sending;
         SendLabel.Text = _sending ? "停止" : Repeat.IsChecked == true ? "开始定时" : "发送";
         ToolTipService.SetToolTip(Repeat, $"发送完成后等待 {_profile.RepeatMs} ms");
@@ -160,11 +159,20 @@ public sealed partial class BluetoothPanel : UserControl
         }
     }
 
-    private void DisconnectClicked(object sender, RoutedEventArgs args)
+    private async void ConnectionClicked(object sender, RoutedEventArgs args)
     {
-        if (_job != null) { _job.Cancel(); return; }
-        if (Online) CloseLink("已断开，日志已保留。");
-        else if (_peer != null) Connect(_peer);
+        if (_closing) return;
+        if (ReferenceEquals(sender, Reconnect))
+        {
+            if (_job != null) _job.Cancel();
+            else if (_peer != null) Connect(_peer);
+            return;
+        }
+        if (_link is not { } link) return;
+        // Stop a repeated or fragmented write before releasing its GATT objects.
+        _job?.Cancel();
+        await _work;
+        if (!_closing && _link == link) CloseLink("已断开，日志已保留。");
     }
 
     private void RefreshClicked(object sender, RoutedEventArgs args)
@@ -192,10 +200,11 @@ public sealed partial class BluetoothPanel : UserControl
                 await link.DiscoverAsync(token);
                 var saved = File.Exists(peer.ProfilePath) ? BleProfile.Load(peer.ProfilePath) :
                     _profile with { Target = null, Subscriptions = null, NoResponse = false };
+                var draft = _profile;
                 _profile = saved.Resolve(link.Channels);
                 // Do not reinterpret a pending draft when changing the device.
                 if (Draft.Text.Length > 0)
-                    _profile = _profile with { Send = (Charset)TxEncoding.SelectedIndex, HexSend = TxMode.SelectedItem == TxMode.Items[1], Ending = (LineEnding)Ending.SelectedIndex };
+                    _profile = _profile with { Send = draft.Send, HexSend = draft.HexSend, Ending = draft.Ending };
                 _link = link;
                 _writers = link.Channels.Where(c => c.Writable).ToArray();
                 ApplyProfile();

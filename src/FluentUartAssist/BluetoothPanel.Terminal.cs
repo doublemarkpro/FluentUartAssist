@@ -36,8 +36,6 @@ public sealed partial class BluetoothPanel
     private void ApplyProfile()
     {
         _loading = true;
-        RxEncoding.SelectedIndex = (int)_profile.Receive;
-        TxEncoding.SelectedIndex = (int)_profile.Send;
         RxMode.SelectedItem = RxMode.Items[_profile.HexReceive ? 1 : 0];
         TxMode.SelectedItem = TxMode.Items[_profile.HexSend ? 1 : 0];
         Ending.SelectedIndex = (int)_profile.Ending;
@@ -48,12 +46,43 @@ public sealed partial class BluetoothPanel
         _lastEntry = -1;
     }
 
+    private void UpdateEncodingMenus()
+    {
+        var labels = Charsets.Labels;
+        RxEncoding.Visibility = Show(!_profile.HexReceive);
+        TxEncoding.Visibility = Show(!_profile.HexSend);
+        TxEncoding.IsEnabled = !_sending;
+        RxEncodingLabel.Text = labels[(int)_profile.Receive];
+        TxEncodingLabel.Text = labels[(int)_profile.Send];
+        AutomationProperties.SetName(RxEncoding, "接收文本编码 " + RxEncodingLabel.Text);
+        AutomationProperties.SetName(TxEncoding, "发送文本编码 " + TxEncodingLabel.Text);
+    }
+
+    private void ChooseEncoding(object sender, RoutedEventArgs args)
+    {
+        bool receive = ReferenceEquals(sender, RxEncoding);
+        var selected = receive ? _profile.Receive : _profile.Send;
+        var menu = new MenuFlyout();
+        var labels = Charsets.Labels;
+        foreach (var encoding in Enum.GetValues<Charset>())
+        {
+            var item = new RadioMenuFlyoutItem { Text = labels[(int)encoding], IsChecked = selected == encoding };
+            item.Click += (_, _) =>
+            {
+                if (_closing || (!receive && _sending)) return;
+                _profile = receive ? _profile with { Receive = encoding } : _profile with { Send = encoding };
+                ChangeOptions(receive);
+            };
+            menu.Items.Add(item);
+        }
+        menu.ShowAt((Button)sender);
+    }
+
     private void ChangeOptions(bool refresh)
     {
-        if (_loading || TxEncoding.SelectedIndex < 0 || RxEncoding.SelectedIndex < 0 || Ending.SelectedIndex < 0) return;
+        if (_loading || Ending.SelectedIndex < 0) return;
         _profile = _profile with
         {
-            Receive = (Charset)RxEncoding.SelectedIndex, Send = (Charset)TxEncoding.SelectedIndex,
             HexReceive = RxMode.SelectedItem == RxMode.Items[1], HexSend = TxMode.SelectedItem == TxMode.Items[1],
             Ending = (LineEnding)Ending.SelectedIndex
         };
@@ -193,7 +222,7 @@ public sealed partial class BluetoothPanel
             bool raw = command.Format == WireFormat.Hex || command.Escapes || command.Check != Checksum.None;
             _loading = true;
             TxMode.SelectedItem = TxMode.Items[raw ? 1 : 0];
-            TxEncoding.SelectedIndex = (int)command.Encoding;
+            _profile = _profile with { Send = command.Encoding };
             Ending.SelectedIndex = raw ? 0 : (int)command.Ending;
             Draft.Text = raw ? Packet.FormatHex(command.Build().Bytes) : command.Payload;
             _loading = false;

@@ -6,6 +6,25 @@ namespace FluentUartAssist.Tests;
 
 public sealed class BluetoothTests
 {
+    [Theory]
+    [InlineData("", "", true, false)]
+    [InlineData("   ", "", true, false)]
+    [InlineData("", "  ", false, true)]
+    [InlineData(null, "未命名", false, false)]
+    [InlineData("DCW3-10-01-25080010", "  dcw3-10 ", true, true)]
+    [InlineData("设备-01", "备-0", false, true)]
+    [InlineData("HIS-c8ff", "dcw", false, false)]
+    public void ScanMatchesOnlyAdvertisedNames(string? name, string query, bool hideUnnamed, bool expected)
+        => Assert.Equal(expected, new BleNameFilter(query, hideUnnamed).Matches(name));
+
+    [Fact]
+    public void ScanShowsDeviceWhenNameArrivesLater()
+    {
+        var filter = new BleNameFilter("");
+        Assert.False(filter.Matches(""));
+        Assert.True(filter.Matches("FB-Sensor"));
+    }
+
     private static readonly Guid Service = new("0000fff0-0000-1000-8000-00805f9b34fb");
     private static readonly BleChannel Write = new(Service, new("0000fff1-0000-1000-8000-00805f9b34fb"), 2, BleAccess.Write);
     private static readonly BleChannel Notify = new(Service, new("0000fff2-0000-1000-8000-00805f9b34fb"), 5, BleAccess.Notify);

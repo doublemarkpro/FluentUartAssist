@@ -204,7 +204,7 @@ public sealed partial class MainWindow
         CenterEmptyArea();
         UpdateHeader();
         bool batch = _job != null && _jobName == "批量";
-        SerialActivity.Visibility = ShowFlash(_answer != null || batch);
+        SerialDot.Visibility = ShowFlash(_session != null);
         foreach (var (pane, (button, dot, _)) in _rail)
         {
             button.IsChecked = !_serialPlot && Dock.Visibility == Visibility.Visible && _tool == pane;

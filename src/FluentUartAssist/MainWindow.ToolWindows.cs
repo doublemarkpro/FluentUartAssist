@@ -97,6 +97,11 @@ public sealed partial class MainWindow
         RailSwitch.Visibility = ShowFlash(!_editingRail && Root.ActualWidth >= 770);
         ToolTipService.SetToolTip(RailSwitch, hint);
         AutomationProperties.SetName(RailSwitch, hint);
+        foreach (var dot in new[] { SerialDot, BluetoothDot, NetworkDot, BusDot, JointDot })
+        {
+            dot.Width = dot.Height = _expanded ? 8 : 6;
+            dot.Margin = new Thickness(0, 0, _expanded ? 12 : 3, 0);
+        }
         foreach (var (nav, label) in _labels)
         {
             nav.Width = width - 12;

@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static void SetConnectionStyle(Button button, bool connected)
+    internal static void SetConnectionStyle(Button button, bool connected)
     {
         var style = (Style)Application.Current.Resources[connected ? "DefaultButtonStyle" : "AccentButtonStyle"];
         if (button.Style == style) return;
