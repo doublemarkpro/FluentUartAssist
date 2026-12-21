@@ -100,6 +100,7 @@ public sealed partial class MainWindow
         if (!ReadBounds()) return;
         CloseLogicOverlay();
         _rangeStart = _a; _rangeEnd = _b;
+        if (_logic is { Pending: true } or { Failure: not null }) RunCurrentDecoder(sender, args);
         SetView((_a + _b) / 2.0, (_b - _a) * 1.10);
         ListLogic();
     }
@@ -108,6 +109,7 @@ public sealed partial class MainWindow
     {
         CloseLogicOverlay();
         _a = _rangeStart = 0; _b = _rangeEnd = _capture!.Count;
+        if (_logic is { Pending: true } or { Failure: not null }) RunCurrentDecoder(sender, args);
         ShowBounds();
         ListLogic();
         LogicOverview(sender, args);
@@ -116,6 +118,7 @@ public sealed partial class MainWindow
     private void InitLogicPointer()
     {
         InitLogicDivider();
+        InitLogicPanels();
         _frameTap.Tick += (_, _) =>
         {
             var frame = _pendingFrame;
@@ -233,6 +236,13 @@ public sealed partial class MainWindow
         _frameTap.Stop();
         var layout = LogicRows();
         int row = surface == LogicPlot ? layout.IndexAt(point.Position.Y) : -1;
+        if (surface == LogicPlot && row >= 0 && x < Axis && point.Properties.IsRightButtonPressed)
+        {
+            CancelLogicClick();
+            ShowChannelMenu(layout.Pins[row], point.Position);
+            e.Handled = true;
+            return;
+        }
         if (surface == LogicPlot && x < Axis && point.Properties.IsLeftButtonPressed)
         {
             if (row < 0 || !surface.CapturePointer(e.Pointer)) return;
@@ -507,7 +517,8 @@ public sealed partial class MainWindow
             Shape(plot, lane, 0, y);
             Band(lane, ink, 0, 0, right, 1, .16);
             double nameY = Math.Max(0, Math.Floor((height - 40) / 2));
-            Mark(lane, "CH" + pin, 10, nameY, Axis - 36, _channelInk[pin]);
+            bool flip = StyleOf(pin).Flip;
+            Mark(lane, (flip ? "¬CH" : "CH") + pin, 10, nameY, Axis - 36, _channelInk[pin]);
             Mark(lane, ChannelName(ch), 10, nameY + 17, Axis - 12, ink);
             if (_visiblePins.Count > 1) AddChannelGrip(lane, ChannelLabel(ch));
             AddHeightGrip(lane, ink);
@@ -528,7 +539,9 @@ public sealed partial class MainWindow
                     }
                 }
             }
-            DrawSignal(lane, ch, tone.Color, row++);
+            DrawSignal(lane, flip ? ch with { Initial = !ch.Initial } : ch, tone.Color, row++);
+            if (_edgeTarget is { } edge && edge.Pin == pin && edge.Time >= _left && edge.Time <= _right)
+                Band(lane, tone, LogicX(edge.Time) - 1, 1, 2, height - 2, .9);
             DrawByteLabels(lane, pin, _channelInk[pin], labelStart, labelEnd);
         }
         if (_channelMove is { Active: true } drag) ArrangeChannelMove(drag);

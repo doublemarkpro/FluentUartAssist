@@ -236,7 +236,7 @@ public sealed partial class MainWindow
         SizeLogicToolbar();
         if (LogicAcquire.IsChecked != true) ToggleLogicPane(this, new());
         CloseLogicOverlay();
-        var previous = _logic?.Plan;
+        var previous = _logic;
         SampleStart.Visibility = Visibility.Collapsed;
         SampleStop.Visibility = Visibility.Visible;
         SampleInputs.IsEnabled = LogicTrigger.IsEnabled = false;
@@ -268,19 +268,14 @@ public sealed partial class MainWindow
                 var (cap, report) = await Task.Run(() =>
                 {
                     var data = LogicCapture.Open(path);
-                    var plan = previous != null && previous.Buses.SelectMany(b => b.Pins).All(id => data.Channels.Any(c => c.Id == id)) ?
-                        previous : new LogicPlan([new(LogicKind.Uart, data.Channels.MaxBy(c => c.Edges.Length)!.Id)]);
-                    LogicFrame[] frames;
-                    try { frames = ReferenceEquals(previous, plan) ? LogicDecoder.Decode(data, plan, default) : []; }
-                    catch (Exception ex) when (ex is ArgumentException or InvalidDataException) { frames = []; }
-                    return (data, new LogicReport(data, plan, frames));
+                    return (data, LogicReport.Inspect(data, previous, true));
                 });
                 if (!_exiting && !_closed)
                 {
                     SetTimeline(null);
                     InstallCapture(path, cap, report);
                     foreach (var pin in settings.Pins) _visiblePins.Add(pin.Id);
-                    if (report.Frames.Length == 0) LogicNoRows.Text = "已载入波形，可在「解码」中选择信号和协议。";
+                    if (report.Failure != null) Notify(report.EmptyReason!, InfoBarSeverity.Warning);
                     ScheduleLogicDraw();
                 }
             }

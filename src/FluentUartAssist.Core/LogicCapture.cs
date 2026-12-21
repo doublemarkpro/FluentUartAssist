@@ -18,6 +18,12 @@ public sealed record LogicChannel(int Id, string Name, bool Initial, long[] Edge
         return pos < 0 ? ~pos : pos + 1;
     }
 
+    public long? AdjacentEdge(long sample, bool forward)
+    {
+        int index = forward ? After(sample) : After(sample - 1) - 1;
+        return (uint)index < Edges.Length ? Edges[index] : null;
+    }
+
     public bool High(long sample) => Initial ^ ((After(sample) & 1) != 0);
 }
 

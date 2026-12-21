@@ -9,6 +9,33 @@ public sealed record LogicField(DecodedValue Value, long Start, long End)
 
 public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame[] frames, PayloadField? field = null)
 {
+    public bool Pending { get; init; }
+    public string? Failure { get; init; }
+    public string? EmptyReason => Failure != null ? "解码失败 · " + Failure :
+        capture.Channels.All(c => c.Edges.Length == 0) ? "所有通道均无跳变，请检查接线和采集区间。" :
+        Pending ? "尚未解析，请核对通道和参数后点击「立即解析」。" :
+        frames.Length != 0 ? null :
+        plan.Buses.All(b => capture.Channel(b.A).Edges.Length == 0) ? "所选信号或时钟无跳变，请更换通道。" :
+        "没有解出完整报文，请检查信号、速率和协议设置。";
+
+    // A proposed bus is not evidence of a successful decode.
+    public static LogicReport Inspect(LogicCapture data, LogicReport? previous, bool live, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        bool reuse = live && previous != null && previous.Plan.Buses.SelectMany(b => b.Pins)
+            .All(id => data.Channels.Any(c => c.Id == id));
+        var plan = reuse ? previous!.Plan : new LogicPlan(data.Buses.Length > 0 ? data.Buses :
+            [new(LogicKind.Uart, data.Channels.MaxBy(c => c.Edges.Length)!.Id,
+                Baud: (int)Math.Clamp(data.Rate / 4, 1, 115200))]);
+        if (live && !reuse) return new(data, plan, []) { Pending = true };
+        var field = reuse ? previous!.Field : null;
+        try { return new(data, plan, LogicDecoder.Decode(data, plan, token), field); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
+        {
+            return new(data, plan, [], field) { Failure = ex.Message };
+        }
+    }
+
     public LogicFrame[] Frames => frames;
     public LogicPlan Plan => plan;
     public PayloadField? Field => @field;

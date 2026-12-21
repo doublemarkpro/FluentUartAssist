@@ -1,15 +1,15 @@
 namespace FluentUartAssist.Core;
 
-public sealed record ChannelStyle(int Pin, string Name = "", uint? Rgb = null, int Height = 57)
+public sealed record ChannelStyle(int Pin, string Name = "", uint? Rgb = null, int Height = 57, bool Flip = false)
 {
     public const int Minimum = 40, Maximum = 200;
 }
 
-public sealed record LogicPresentation(ChannelStyle[] Channels, double? Split, TimeMarkers Markers)
+public sealed record LogicPresentation(ChannelStyle[] Channels, double? Split, TimeMarkers Markers, double ListShare = .6, double DrawerWidth = 320)
 {
     public void Validate(LogicCapture capture)
     {
-        if (Channels is not { Length: <= 64 } || Markers == null ||
+        if (Channels is not { Length: <= 64 } || Markers == null || ListShare is not (>= .25 and <= .8) || DrawerWidth is not (>= 300 and <= 500) ||
             Split is double split && (!double.IsFinite(split) || split <= 0 || split >= 1))
             throw new InvalidDataException("工程的波形布局无效。");
         var pins = capture.Channels.Select(c => c.Id).ToHashSet();

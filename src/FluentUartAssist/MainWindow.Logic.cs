@@ -130,21 +130,11 @@ public sealed partial class MainWindow
             if (path == null || _closed) return;
             var cap = await Task.Run(() => LogicCapture.Open(path, token), token);
             token.ThrowIfCancellationRequested();
-            var preferred = cap.Buses.Length > 0 ? cap.Buses :
-                [new LogicBus(LogicKind.Uart, cap.Channels.MaxBy(c => c.Edges.Length)!.Id)];
-            var plan = new LogicPlan(preferred);
-            string? warning = null;
-            LogicFrame[] data;
-            try { data = await Task.Run(() => LogicDecoder.Decode(cap, plan, token), token); }
-            catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
-            {
-                data = [];
-                warning = "已载入波形，请调整解码设置。" + ex.Message;
-            }
+            var report = await Task.Run(() => LogicReport.Inspect(cap, null, false, token), token);
             token.ThrowIfCancellationRequested();
             SetTimeline(null);
-            InstallCapture(path, cap, new(cap, plan, data));
-            if (warning != null) Notify(warning, InfoBarSeverity.Warning);
+            InstallCapture(path, cap, report);
+            if (report.Failure != null) Notify(report.EmptyReason!, InfoBarSeverity.Warning);
         });
     }
 
@@ -160,7 +150,8 @@ public sealed partial class MainWindow
         RestorePresentation(view);
         _logicPath = path;
         _logicAuto = report.Plan.Buses.SequenceEqual(cap.Buses);
-        _profileIndex = 0;
+        if (!ReferenceEquals(_logic?.Plan, report.Plan)) _profileIndex = 0;
+        _edgeTarget = null;
         _a = _left = _rangeStart = 0;
         _b = _right = _rangeEnd = cap.Count;
         _visiblePins.Clear();
@@ -239,11 +230,14 @@ public sealed partial class MainWindow
         LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
         if (keep != null && selected >= 0) LogicList.ScrollIntoView(LogicList.SelectedItem);
         _listing = false;
-        LogicNoRows.Text = _listed.Length > 0 ? "" : _logic.Frames.Length == 0 ? "无匹配报文，请检查解码设置" : "范围或筛选条件内没有完整报文";
+        LogicNoRows.Text = _listed.Length > 0 ? "" : report.EmptyReason ?? "范围或筛选条件内没有完整报文";
+        ToolTipService.SetToolTip(LogicNoRows, LogicNoRows.Text);
         LogicNoRows.Visibility = _listed.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         LogicExport.IsEnabled = LogicPrev.IsEnabled = LogicNext.IsEnabled = _listed.Length > 0;
         string scope = _rangeStart == 0 && _rangeEnd == cap.Count ? "全程" : $"{cap.Ms(_rangeStart):0.######} – {cap.Ms(_rangeEnd):0.######} ms";
-        LogicFooter.Text = $"{_listed.Length:N0} 帧  ·  {_listed.Count(f => f.Status != "正常")} 异常     {scope}     " +
+        string result = report.Failure != null ? "解码失败" : report.Pending ? "尚未解析" :
+            $"{_listed.Length:N0} 帧  ·  {_listed.Count(f => f.Status != "正常")} 异常";
+        LogicFooter.Text = $"{result}     {scope}     " +
             $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Ms(cap.Count):0.###} ms   ·   离线";
         if (locate && _listed.Length > 0 && (query != "" || pin >= 0 || errors)) JumpLogic(0);
         else ShowLogicDetail();
@@ -416,6 +410,7 @@ public sealed partial class MainWindow
         LogicFilter.Width = args.NewSize.Width < 720 ? 80 : 100;
         LogicDetailTitle.Text = args.NewSize.Width < 620 ? "详情" : "报文详情";
         LogicQuery.PlaceholderText = args.NewSize.Width < 720 ? "搜索" : "文本 / HEX / 字段";
+        ArrangeLogicPanels();
         LayoutLinked();
         ScheduleLogicDraw();
     }

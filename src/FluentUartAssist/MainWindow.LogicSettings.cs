@@ -15,8 +15,13 @@ public sealed partial class MainWindow
         var channels = _logicOrder.Select(cap.Channel).ToArray();
         var checks = channels.Select(c => new CheckBox { Content = $"{ChannelLabel(c)}    ·    {c.Edges.Length:N0} 次跳变", IsChecked = _visiblePins.Contains(c.Id) }).ToArray();
         box.Children.Add(new TextBlock { Text = "双击左侧通道名称修改名称、颜色和高度。拖动名称排序，拖动名称下方的短线调整高度。", TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+        var active = new Button { Content = "仅选有跳变的通道", IsEnabled = channels.Any(c => c.Edges.Length > 0) };
+        var all = new Button { Content = "全选" };
+        active.Click += (_, _) => { for (int i = 0; i < checks.Length; i++) checks[i].IsChecked = channels[i].Edges.Length > 0; };
+        all.Click += (_, _) => { foreach (var check in checks) check.IsChecked = true; };
+        box.Children.Add(FormLine(active, all));
         foreach (var check in checks) box.Children.Add(check);
-        var dlg = Dialog("显示通道", new ScrollViewer { MaxHeight = 360, Content = box }, "应用");
+        var dlg = Dialog("显示通道", new ScrollViewer { MaxHeight = 360, Content = box }, "应用", LogicLayout);
         if (!_logicOrder.SequenceEqual(_logicOrder.Order())) dlg.SecondaryButtonText = "按编号重排";
         var result = await dlg.ShowAsync();
         if (result == ContentDialogResult.None || _closed || _capture != cap) return;
@@ -235,6 +240,14 @@ public sealed partial class MainWindow
             Select(sender is Button { Tag: int index } && index >= 0 && index < drafts.Count ? index : 0);
             if (sender is Button { Tag: string name } && Enum.TryParse<LogicKind>(name, out var requested))
                 AddDecoder(requested);
+            if (sender is LogicBus shortcut)
+            {
+                int match = drafts.FindIndex(d => d.Kind == shortcut.Kind && d.A == shortcut.A);
+                if (match >= 0) Select(match);
+                else if (_logic.Pending) { drafts[0] = shortcut; Select(0); }
+                else if (drafts.Count < 64) { drafts.Add(shortcut); Select(drafts.Count - 1); }
+                else throw new ArgumentException("最多可配置 64 个解码器。");
+            }
             LogicPlan? next = null;
             PayloadField? nextField = null;
             int chosen = 0;

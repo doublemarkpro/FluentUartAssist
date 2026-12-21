@@ -70,6 +70,12 @@ public sealed partial class MainWindow
         _channelInk.Clear();
         RefreshChannelInk();
         _waveSplit = view?.Split;
+        _listShare = view?.ListShare ?? .6;
+        _drawerWidth = view?.DrawerWidth ?? 320;
+        _restorePane = null;
+        SetWaveExpanded(false);
+        _resultsMode = 0;
+        ArrangeLogicPanels();
         _timeMarks = view?.Markers ?? TimeMarkers.Empty;
         UpdateLogicMeasure();
         LayoutLinked();
@@ -109,7 +115,7 @@ public sealed partial class MainWindow
             uint? rgb = auto.IsChecked == true ? null : (uint)(c.R << 16 | c.G << 8 | c.B);
             int size = double.IsFinite(height.Value) ? (int)Math.Round(height.Value) : initial.Height;
             string alias = string.Concat(name.Text.Where(c => !char.IsControl(c))).Trim();
-            _channelStyles[pin] = new(pin, alias, rgb, Math.Clamp(size, ChannelStyle.Minimum, ChannelStyle.Maximum));
+            _channelStyles[pin] = new(pin, alias, rgb, Math.Clamp(size, ChannelStyle.Minimum, ChannelStyle.Maximum), initial.Flip);
         }
         RefreshChannelInk();
         ListLogic(keep: SelectedLogic);

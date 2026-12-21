@@ -1259,17 +1259,19 @@
                 </StackPanel>
                 <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,Auto,2*" SizeChanged="SizeLogic">
                     <local:LogicTimeSurface x:Name="TimeSurface" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{ThemeResource Paper}">
-                        <Grid Padding="8,3" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="3">
+                        <Grid Padding="6,3" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="2">
                             <Button x:Name="LogicChannels" Style="{StaticResource SubtleButtonStyle}" Content="通道" Click="ChooseLogicChannels" ToolTipService.ToolTip="显示、隐藏或恢复编号顺序。上下拖动左侧通道名称可以排序。"/>
-                            <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Content="适配高度" Click="FitLogicHeight" ToolTipService.ToolTip="均分可见通道高度，尽量在一屏内显示全部通道"/>
+                            <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Content="适配高度" x:Name="WaveFit" Click="FitLogicHeight" ToolTipService.ToolTip="均分可见通道高度，尽量在一屏内显示全部通道"/>
                             <ToggleButton Grid.Column="3" x:Name="LogicSnap" Content="吸附" IsChecked="True" Padding="8,4"
                                           ToolTipService.ToolTip="选择区间和放置标记时吸附信号边沿，按 Alt 临时关闭"/>
                             <TextBlock Grid.Column="2" x:Name="LogicSummary" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
-                            <Button Grid.Column="4" Style="{StaticResource LogTool}" Click="LogicPanLeft" AutomationProperties.Name="向左平移" ToolTipService.ToolTip="向左平移"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
-                            <Button Grid.Column="5" Style="{StaticResource LogTool}" Click="LogicPanRight" AutomationProperties.Name="向右平移" ToolTipService.ToolTip="向右平移"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
+                            <Button Grid.Column="4" Style="{StaticResource LogTool}" x:Name="WaveLeft" Click="LogicPanLeft" AutomationProperties.Name="向左平移" ToolTipService.ToolTip="向左平移"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
+                            <Button Grid.Column="5" Style="{StaticResource LogTool}" x:Name="WaveRight" Click="LogicPanRight" AutomationProperties.Name="向右平移" ToolTipService.ToolTip="向右平移"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
                             <Button Grid.Column="6" Style="{StaticResource LogTool}" Click="LogicZoomOut" AutomationProperties.Name="缩小时间轴" ToolTipService.ToolTip="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="14"/></Button>
                             <Button Grid.Column="7" Style="{StaticResource LogTool}" Click="LogicZoomIn" AutomationProperties.Name="放大时间轴" ToolTipService.ToolTip="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
                             <Button Grid.Column="8" Style="{StaticResource SubtleButtonStyle}" Click="LogicOverview" Content="全览" ToolTipService.ToolTip="缩放到整段采集，保留选区"/>
+                            <Button Grid.Column="9" Style="{StaticResource LogTool}" Click="WaveOptions" AutomationProperties.Name="波形布局" ToolTipService.ToolTip="面板布局与通道显示"><PathIcon Width="15" Height="14" Data="M0,0 H16 V14 H0 Z M1,1 V7 H15 V1 Z M1,8 V13 H9 V8 Z M10,8 V13 H15 V8 Z"/></Button>
+                            <ToggleButton Grid.Column="10" x:Name="WaveExpand" Width="32" Height="32" Padding="0" Click="ExpandLinked" AutomationProperties.Name="最大化或恢复波形" ToolTipService.ToolTip="最大化或恢复波形"><FontIcon Glyph="&#xE740;" FontSize="15"/></ToggleButton>
                         </Grid>
                         <Canvas Grid.Row="1" x:Name="LogicMap" Height="25" Background="{ThemeResource LayerFillColorDefaultBrush}" ToolTipService.ToolTip="拖动平移视窗"/>
                         <Grid Grid.Row="2" RowDefinitions="26,Auto">
@@ -1296,8 +1298,8 @@
                                           ToolTipService.ToolTip="上下拖动分配波形与解析区高度，双击恢复默认" AutomationProperties.Name="调整波形与解析区高度">
                         <Border Background="{ThemeResource TextFillColorSecondaryBrush}" Opacity="0.6" Width="46" Height="3" CornerRadius="2"/>
                     </local:LogicHeightGrip>
-                    <Grid x:Name="LogicResults" Grid.Row="2" ColumnDefinitions="3*,2*" ColumnSpacing="8">
-                        <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
+                    <Grid x:Name="LogicResults" Grid.Row="2" ColumnDefinitions="3*,Auto,2*">
+                        <Grid x:Name="WaveTable" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
                             <Grid Padding="6,4" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="3">
                                 <ComboBox x:Name="LogicFilter" Width="100" FontSize="12" AutomationProperties.Name="筛选通道"/>
                                 <TextBox Grid.Column="1" x:Name="LogicQuery" MaxLength="160" PlaceholderText="文本 / HEX / 字段" FontSize="12" AutomationProperties.Name="搜索报文" KeyDown="LogicQueryKey"
@@ -1334,7 +1336,8 @@
                             </ListView>
                             <TextBlock Grid.Row="1" x:Name="LogicNoRows" HorizontalAlignment="Center" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="8"/>
                         </Grid>
-                        <Grid Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*" Background="{ThemeResource Paper}">
+                        <Thumb x:Name="TableGrip" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" ToolTipService.ToolTip="拖动调整报文与详情宽度" AutomationProperties.Name="调整报文与详情宽度"/>
+                        <Grid Grid.Column="2" x:Name="WaveDetail" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*" Background="{ThemeResource Paper}">
                             <Grid ColumnDefinitions="*,Auto" Padding="9,4">
                                 <TextBlock x:Name="LogicDetailTitle" Text="报文详情" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
                                 <ComboBox Grid.Column="1" x:Name="LogicView" Width="108" FontSize="12" AutomationProperties.Name="字段显示格式"/>
@@ -1375,6 +1378,7 @@
                             <FontIcon Glyph="&#xE711;" FontSize="13"/>
                         </Button>
                     </Grid>
+                    <Thumb x:Name="DrawerGrip" Canvas.ZIndex="2" Grid.RowSpan="2" Width="8" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="Transparent" ToolTipService.ToolTip="拖动调整工具面板宽度" AutomationProperties.Name="调整工具面板宽度"/>
                     <Grid x:Name="SamplePane" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto" Padding="12,8,12,12" RowSpacing="8">
                         <ScrollViewer x:Name="SampleScroll" VerticalScrollBarVisibility="Auto">
                             <ContentControl x:Name="SampleInputs" HorizontalContentAlignment="Stretch" IsTabStop="False">
@@ -1449,6 +1453,7 @@
                                 <Button Grid.Column="3" Tag="Modbus" Content="+ RTU" Click="ConfigureLogic" ToolTipService.ToolTip="添加 Modbus RTU 解码器" Padding="2,4" FontSize="13" HorizontalAlignment="Stretch"/>
                             </Grid>
                             <StackPanel x:Name="DecoderRows" Spacing="4"/>
+                            <Button x:Name="DecodeNow" HorizontalAlignment="Stretch" Click="RunCurrentDecoder" Content="立即解析" Style="{StaticResource AccentButtonStyle}"/>
                             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4"/>
                             <TextBlock Text="解析范围" FontWeight="SemiBold"/>
                             <TextBlock Text="拖动时间标尺选择区间，或输入时间。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
@@ -1458,7 +1463,7 @@
                             </Grid>
                             <TextBlock x:Name="LogicSpan" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
-                                <Button x:Name="LogicSelect" Click="DecodeSelection" Content="解析选区" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" HorizontalAlignment="Stretch"/>
+                                <Button x:Name="LogicSelect" Click="DecodeSelection" Content="解析选区" IsEnabled="False" HorizontalAlignment="Stretch"/>
                                 <Button Grid.Column="1" Content="放大选区" Click="ZoomLogicSelection" HorizontalAlignment="Stretch"/>
                                 <Button Grid.Column="2" x:Name="LogicAll" Content="全程" Click="DecodeAll" IsEnabled="False" ToolTipService.ToolTip="取消选区限制，查看完整采集"/>
                             </Grid>

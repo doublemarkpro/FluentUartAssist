@@ -57,13 +57,13 @@ public sealed partial class MainWindow
                 _left, _right, _a, _b, _rangeStart, _rangeEnd, LogicSnap.IsChecked == true, LogicFormat,
                 _profileIndex == 2 ? _protocolPath : null, _profileIndex == 1, plan.Mixed,
                 plan.Tx, plan.Rx, plan.TimeoutMs, plan.GapChars, plan.SplitLines, r.Field, _logicOrder,
-                new(_channelStyles.Values.ToArray(), _waveSplit, _timeMarks));
+                new(_channelStyles.Values.ToArray(), _waveSplit, _timeMarks, _listShare, _drawerWidth));
         }
         if ((all || power || _timeline != null) && _power is { } log && _measuring is { } trace)
             meter = new(_powerPath, log.Count, log.Interval, trace.Key, _powerHidden.ToArray(),
                 _powerFirst, _powerLast, _m1, _m2, _powerY, PowerPeaks.IsChecked == true,
                 PowerMode.SelectedIndex, log.Traces.FirstOrDefault(t => t.FixedVoltage != null)?.FixedVoltage);
-        return new(logic, meter, _timeline?.Reference, power, LinkedExpand.IsChecked == true);
+        return new(logic, meter, _timeline?.Reference, power, WaveExpand.IsChecked == true);
     }
 
     private async void SaveProject(object sender, RoutedEventArgs args)
@@ -163,8 +163,8 @@ public sealed partial class MainWindow
                 PowerMode.SelectedIndex = p.Mode;
                 SelectPowerTrace(data.trace!);
             }
-            LinkedExpand.IsChecked = project.ExpandWaves && data.link != null;
             SetTimeline(data.link);
+            if (s != null && project.ExpandWaves) SetWaveExpanded(true);
             if (p != null) (_powerFirst, _powerLast, _m1, _m2) = (p.First, p.Last, p.M1, p.M2);
             if (project.Workspace is { } state) RestoreWorkspace(path, state, data.replay);
             else if (s == null || p != null && project.PowerPage) OpenPower(this, new());

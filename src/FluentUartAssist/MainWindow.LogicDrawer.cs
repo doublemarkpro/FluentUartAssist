@@ -14,8 +14,9 @@ public sealed partial class MainWindow
     private void SizeLogicToolbar()
     {
         double width = LogicLayout.ActualWidth;
+        LogicDrawer.Width = Math.Min(_drawerWidth, Math.Max(300, width - 38));
         bool empty = _capture == null && _sampleStop == null;
-        Grid.SetColumn(LogicDrawer, width >= 900 || (empty && width >= 540) ? 1 : 0);
+        Grid.SetColumn(LogicDrawer, width >= LogicDrawer.Width + 580 || (empty && width >= 540) ? 1 : 0);
         LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && width >= 625);
         LogicHeading.Text = width < 740 ? "逻辑" : "逻辑分析仪";
         LogicLink.Visibility = ShowFlash(width >= 810);
@@ -36,6 +37,11 @@ public sealed partial class MainWindow
 
     private void ToggleLogicPane(object sender, RoutedEventArgs args)
     {
+        if (WaveExpand.IsChecked == true && sender is Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)
+        {
+            _restorePane = null;
+            SetWaveExpanded(false);
+        }
         CancelLogicClick();
         bool acquire = ReferenceEquals(sender, LogicAcquire) && LogicAcquire.IsChecked == true;
         LogicAcquire.IsChecked = acquire;
@@ -65,6 +71,7 @@ public sealed partial class MainWindow
     private void RefreshDecoderRows()
     {
         if (_logic == null || DecodePane.Visibility != Visibility.Visible) return;
+        DecodeNow.Content = _logic.Pending ? "立即解析" : "重新解析";
         DecoderRows.Children.Clear();
         foreach (var shortcut in DecoderShortcuts.Children.OfType<Button>())
         {

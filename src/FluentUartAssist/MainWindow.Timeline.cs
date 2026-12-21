@@ -148,13 +148,15 @@ public sealed partial class MainWindow
         ScheduleLogicDraw();
     }
 
-    private void ExpandLinked(object sender, RoutedEventArgs args) => LayoutLinked();
+    private void ExpandLinked(object sender, RoutedEventArgs args) =>
+        SetWaveExpanded(((Microsoft.UI.Xaml.Controls.Primitives.ToggleButton)sender).IsChecked == true);
 
     private void LayoutLinked()
     {
         double h = LogicBody.ActualHeight;
         bool linked = _timeline != null;
-        bool expand = linked && LinkedExpand.IsChecked == true;
+        bool expand = WaveExpand.IsChecked == true;
+        LinkedExpand.IsChecked = expand;
         LogicResults.Visibility = expand ? Visibility.Collapsed : Visibility.Visible;
         LogicDivider.Visibility = expand ? Visibility.Collapsed : Visibility.Visible;
         LogicMap.Visibility = linked && !expand && h < 570 ? Visibility.Collapsed : Visibility.Visible;
