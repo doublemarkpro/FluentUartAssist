@@ -55,7 +55,7 @@ public sealed partial class MainWindow
             { Closed: false } => $"{outline.Title} · 显示原线，未合成板框",
             _ => "未识别闭合板框"
         };
-        GerberFooter.Text = $"{label}   |   {drawing.Summary}   |   滚轮缩放，拖动平移，右键清除定位";
+        GerberFooter.Text = $"{label}   |   {drawing.Summary}   |   滚轮缩放，左右键拖动平移，右键单击清除定位";
     }
 
     private void DrawingSolidChanged(object sender, RoutedEventArgs args)
@@ -84,7 +84,7 @@ public sealed partial class MainWindow
         {
             PourMode.Hidden => "隐藏铺铜", PourMode.Full => "原色铺铜", _ => "淡化铺铜"
         };
-        GerberFooter.Text = drawing.Summary + "   |   滚轮缩放，拖动平移，右键清除定位";
+        GerberFooter.Text = drawing.Summary + "   |   滚轮缩放，左右键拖动平移，右键单击清除定位";
         DrawingLayerCard.Visibility = ShowFlash(drawing.IsBoard);
         SetupOutlines(drawing);
         DrawingSearchTitle.Text = drawing.IsBoard ? "元件定位" : "图纸定位";
@@ -113,17 +113,19 @@ public sealed partial class MainWindow
         DrawingLayers.Children.Clear();
         DrawingSolid.IsEnabled = CanShowSurface;
         DrawingSolid.IsChecked = ActiveSurface != null;
+        BoardPaletteButton.IsEnabled = ActiveSurface != null;
+        UpdateBoardChip();
         ToolTipService.SetToolTip(DrawingSolid, CanShowSurface ? "切换实体预览与原始图层" : "实体预览需要单板和闭合板框");
         DrawingPourButton.Visibility = ShowFlash(drawing.HasPours && ActiveSurface == null);
         if (ActiveSurface is { } active)
         {
             bool back = _tab.Side == BoardSide.Back;
             void Row(SurfaceLayers flag, string title, uint color) => Add(flag, title, color, active.HasFlag(flag));
-            Row(SurfaceLayers.Silk, "丝印", 0xfff7fbf4);
-            Row(SurfaceLayers.Mask, "阻焊", back ? 0xff195b92 : 0xff086245);
-            Row(SurfaceLayers.Pads, "焊盘与过孔", 0xffffcf5a);
-            Row(SurfaceLayers.Copper, "铜箔走线", back ? 0xff70bfe9 : 0xffffcf5a);
-            if (drawing.HasPours) Row(SurfaceLayers.Pours, "铺铜", back ? 0xff357daa : 0xff59854c);
+            Row(SurfaceLayers.Silk, "丝印", BoardColors.Silk);
+            Row(SurfaceLayers.Mask, "阻焊", BoardColors.Mask(back));
+            Row(SurfaceLayers.Pads, "焊盘与过孔", BoardColors.Pads);
+            Row(SurfaceLayers.Copper, "铜箔走线", BoardColors.Copper(back));
+            if (drawing.HasPours) Row(SurfaceLayers.Pours, "铺铜", BoardColors.Copper(back));
         }
         else
             foreach (var layer in drawing.Layers)
@@ -258,7 +260,7 @@ public sealed partial class MainWindow
             int width = (int)Math.Ceiling(w*scale)+72, height = (int)Math.Ceiling(h*scale)+72;
             var view = _tab.View with { Center = bounds.Center, Origin = new(width/2d,height/2d), Scale = scale };
             var render = new DrawingRender(drawing, view, width, height, 1, GerberLight, [.._tab.Visible],
-                Pour: _tab.Pour, Outline: _tab.Outline, Surface: ActiveSurface);
+                Pour: _tab.Pour, Outline: _tab.Outline, Surface: ActiveSurface) { Colors = BoardColors };
             if (await PickSave(name, ".png", "硬件图纸 PNG") is not string path || _closed || _drawing != drawing) return;
             await Task.Run(() => render.Export(path));
             if (!_closed) Notify("已导出 " + path);

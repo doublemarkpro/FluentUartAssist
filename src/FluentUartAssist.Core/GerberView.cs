@@ -42,6 +42,13 @@ public sealed record GerberStyle(GerberLayer Layer, bool Visible, double Opacity
 
 public readonly record struct GerberView(PcbPoint Center, PcbPoint Origin, double Scale, int Turns, bool Back)
 {
+    // Back selects the physical side before rotation. Mirror reflects the current
+    // screen horizontally after rotation, without changing layers or board coordinates.
+    public bool Mirror { get; init; }
+    private PcbPoint Reflect(PcbPoint point) => Mirror ? new(-point.X, point.Y) : point;
+    public GerberView ToggleMirror(PcbPoint pivot) =>
+        this with { Origin = pivot, Center = Board(pivot), Mirror = !Mirror };
+
     public static GerberView Fit(PcbBounds bounds, double width, double height, int turns, bool back)
     {
         double w = Math.Max(.1, bounds.Width), h = Math.Max(.1, bounds.Height);
@@ -53,12 +60,12 @@ public readonly record struct GerberView(PcbPoint Center, PcbPoint Origin, doubl
     public PcbPoint Screen(PcbPoint p)
     {
         var q = p-Center;
-        return Origin + new PcbPoint(Back ? -q.X : q.X, -q.Y).Rotate(Turns*90)*Scale;
+        return Origin + Reflect(new PcbPoint(Back ? -q.X : q.X, -q.Y).Rotate(Turns*90))*Scale;
     }
 
     public PcbPoint Board(PcbPoint p)
     {
-        var q = (p-Origin).Rotate(-Turns*90)*(1/Scale);
+        var q = Reflect(p-Origin).Rotate(-Turns*90)*(1/Scale);
         return Center + new PcbPoint(Back ? -q.X : q.X, -q.Y);
     }
 

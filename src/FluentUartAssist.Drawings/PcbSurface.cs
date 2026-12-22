@@ -1,3 +1,4 @@
+using FluentUartAssist.Core;
 using OriginalCircuit.Altium.Models.Pcb;
 using OriginalCircuit.Altium.Rendering;
 using OriginalCircuit.Eda.Primitives;
@@ -50,7 +51,7 @@ internal sealed class PcbSurface
     }
 
     public void Paint(SKCanvas canvas, DrawingContext context, CoordTransform transform, SKPath outline,
-        bool back, SurfaceLayers layers, CancellationToken token)
+        bool back, SurfaceLayers layers, PcbColors colors, CancellationToken token)
     {
         int side = back ? 32 : 1;
         bool Has(SurfaceLayers layer) => (layers & layer) != 0;
@@ -81,8 +82,8 @@ internal sealed class PcbSurface
             canvas.ClipPath(path, SKClipOperation.Difference, true);
         }
         // Use the same substrate, copper and translucent solder resist as Gerber.
-        canvas.DrawColor(new SKColor(0xff092e34));
-        uint copper = back ? 0xff70bfe9 : 0xffffcf5a;
+        canvas.DrawColor(new SKColor(0xff000000 | colors.Base));
+        uint copper = 0xff000000 | colors.Copper(back);
         if (Has(SurfaceLayers.Pours)) Art(_pours, side, copper);
         if (Has(SurfaceLayers.Copper)) Art(_copper, side, copper);
 
@@ -90,7 +91,7 @@ internal sealed class PcbSurface
         void Pads(bool openings, bool drill)
         {
             token.ThrowIfCancellationRequested();
-            paint.Color = new SKColor(drill ? 0xff050d19u : 0xffffcf5au);
+            paint.Color = new SKColor(0xff000000 | (drill ? colors.Holes : colors.Pads));
             foreach (var pad in _pads)
             {
                 if (pad.Layer != side && !PcbLayerGroups.IsMultiLayer(pad.Layer)) continue;
@@ -151,7 +152,7 @@ internal sealed class PcbSurface
                 if (openings) r += Scale(via.SolderMaskExpansion);
                 if (r > 0) canvas.DrawCircle((float)x, (float)y, r, paint);
             }
-            if (!drill) Art(_custom, side, 0xffffcf5a);
+            if (!drill) Art(_custom, side, 0xff000000 | colors.Pads);
         }
 
         if (Has(SurfaceLayers.Pads)) Pads(false, false);
@@ -159,12 +160,12 @@ internal sealed class PcbSurface
         {
             // Keep both the resist and the legend off exposed pads.
             canvas.SaveLayer();
-            if (Has(SurfaceLayers.Mask)) canvas.DrawColor(new SKColor(back ? 0xa8195b92u : 0xa8086245u));
+            if (Has(SurfaceLayers.Mask)) canvas.DrawColor(new SKColor(0xa8000000 | colors.Mask(back)));
             if (Has(SurfaceLayers.Silk))
             {
                 token.ThrowIfCancellationRequested();
                 renderer.LayerFilter = id => id == (back ? 34 : 33);
-                context.Ink = 0xfff7fbf4;
+                context.Ink = 0xff000000 | colors.Silk;
                 context.Silk = true;
                 canvas.SaveLayer();
                 renderer.Render(_board, context);

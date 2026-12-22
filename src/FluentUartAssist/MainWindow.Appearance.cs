@@ -75,9 +75,11 @@ public sealed partial class MainWindow
         foreach (var window in _windows.Members.Where(w => !w._closed && !w._exiting).ToArray())
         {
             bool refresh = window._appearance.Accent != options.Accent;
+            bool board = window._appearance.Board != options.Board;
             window._appearance = options;
             if (refresh) window.InstallAccent();
             window.ApplyTheme();
+            if (board) window.RefreshBoardColors();
         }
     }
 

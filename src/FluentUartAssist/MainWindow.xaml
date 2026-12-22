@@ -650,7 +650,8 @@
                         <Button Click="GerberRotate" AutomationProperties.Name="顺时针旋转 90°" ToolTipService.ToolTip="顺时针旋转 90°">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72C;" FontSize="14"/><TextBlock x:Name="GerberRotateLabel" Text="旋转"/></StackPanel>
                         </Button>
-                        <Button x:Name="GerberFlipButton" Content="翻面" Click="GerberFlip"/>
+                        <Button x:Name="GerberFlipButton" Content="翻面" Click="GerberFlip" ToolTipService.ToolTip="切换正反面及对应图层"/>
+                        <ToggleButton x:Name="GerberMirrorButton" Content="镜像" Click="GerberMirror" ToolTipService.ToolTip="左右镜像当前画面，保持图层和正反面不变"/>
                         <DropDownButton x:Name="DrawingPourButton" Content="淡化铺铜" Visibility="Collapsed">
                             <DropDownButton.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
@@ -701,6 +702,12 @@
                              AutomationProperties.Name="已打开的图纸" AddTabButtonClick="DrawingTabAdd" SelectionChanged="DrawingTabChanged"
                              TabCloseRequested="DrawingTabClose"/>
                     <StackPanel x:Name="GerberSides" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                        <Button x:Name="BoardPaletteButton" Click="ChooseBoardColors" Padding="9,5" ToolTipService.ToolTip="自定义 PCB 实体与 Gerber 配色" AutomationProperties.Name="板图配色">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border x:Name="BoardPaletteChip" Width="14" Height="14" CornerRadius="3" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+                                <TextBlock x:Name="BoardPaletteLabel" Text="配色"/>
+                            </StackPanel>
+                        </Button>
                         <ToggleButton x:Name="GerberFront" Content="正面" Tag="0" Click="GerberSide"/>
                         <ToggleButton x:Name="GerberBack" Content="背面" Tag="1" Click="GerberSide"/>
                         <ToggleButton x:Name="GerberStack" Content="叠层" Tag="2" Click="GerberSide"/>
@@ -711,7 +718,11 @@
                         <Grid x:Name="GerberSurface" Grid.Row="1" Background="Transparent" SizeChanged="GerberSurfaceResize"
                               PointerPressed="GerberPress" PointerMoved="GerberMove" PointerReleased="GerberRelease" PointerWheelChanged="GerberWheel"
                               PointerCaptureLost="GerberLost" PointerExited="GerberExit" RightTapped="GerberClear">
-                            <Image x:Name="GerberImage" Stretch="Fill" IsHitTestVisible="False"/>
+                            <Canvas IsHitTestVisible="False">
+                                <Image x:Name="GerberImage" Stretch="Fill">
+                                    <Image.RenderTransform><CompositeTransform x:Name="DrawingTransform"/></Image.RenderTransform>
+                                </Image>
+                            </Canvas>
                             <Canvas x:Name="GerberOverlay" IsHitTestVisible="False"/>
                         </Grid>
                         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Padding="12,5,8,6">

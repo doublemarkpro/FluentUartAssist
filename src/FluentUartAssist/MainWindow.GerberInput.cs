@@ -11,7 +11,7 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private PcbPoint? _gerberHover;
-    private (uint Id, PcbPoint Start, PcbPoint Origin)? _gerberDrag;
+    private (uint Id, PcbPoint Start, PcbPoint Origin, bool Right)? _gerberDrag;
     private bool _gerberMoved;
 
     private PcbPoint GerberPosition(PointerRoutedEventArgs args)
@@ -25,9 +25,10 @@ public sealed partial class MainWindow
 
     private void GerberPress(object sender, PointerRoutedEventArgs args)
     {
-        if (_tab.View.Scale <= 0 || _gerberDrag != null || !args.GetCurrentPoint(GerberSurface).Properties.IsLeftButtonPressed) return;
+        var buttons = args.GetCurrentPoint(GerberSurface).Properties;
+        if (_tab.View.Scale <= 0 || _gerberDrag != null || !(buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed)) return;
         if (!GerberSurface.CapturePointer(args.Pointer)) return;
-        _gerberDrag = (args.Pointer.PointerId, GerberPosition(args), _tab.View.Origin);
+        _gerberDrag = (args.Pointer.PointerId, GerberPosition(args), _tab.View.Origin, buttons.IsRightButtonPressed);
         _gerberMoved = false;
         args.Handled = true;
     }
@@ -39,14 +40,8 @@ public sealed partial class MainWindow
         if (_gerberDrag is { } drag)
         {
             if (args.Pointer.PointerId != drag.Id) return;
-            var delta = pos - drag.Start;
-            if (delta.Length > 3) _gerberMoved = true;
-            if (_gerberMoved)
-            {
-                _tab.View = _tab.View with { Origin = drag.Origin + delta };
-                _gerberHover = null;
-                RenderGerber();
-            }
+            MoveDrawingPointer(pos, false);
+            args.Handled = true;
             return;
         }
         var p = GerberTarget(pos);
@@ -59,10 +54,25 @@ public sealed partial class MainWindow
     private void GerberRelease(object sender, PointerRoutedEventArgs args)
     {
         if (_gerberDrag is not { } drag || args.Pointer.PointerId != drag.Id) return;
-        _gerberDrag = null;
+        MoveDrawingPointer(GerberPosition(args), true);
+        args.Handled = true;
         GerberSurface.ReleasePointerCapture(args.Pointer);
-        if (_gerberMoved || GerberMeasure.IsChecked != true) return;
-        var pos = GerberPosition(args);
+    }
+
+    private void MoveDrawingPointer(PcbPoint pos, bool release)
+    {
+        if (_gerberDrag is not { } drag) return;
+        if (release) _gerberDrag = null;
+        var delta = pos - drag.Start;
+        if (delta.Length > 3) _gerberMoved = true;
+        if (_gerberMoved)
+        {
+            PanDrawing(drag.Origin + delta);
+            return;
+        }
+        if (!release) return;
+        if (drag.Right) { ClearDrawingMarker(); return; }
+        if (GerberMeasure.IsChecked != true) return;
         if (pos.X < 36 || pos.Y < 25) return;
         var p = GerberTarget(pos);
         if (_tab.A == null || _tab.B != null) { _tab.A = p; _tab.B = null; }
@@ -97,6 +107,15 @@ public sealed partial class MainWindow
     }
 
     private void GerberClear(object sender, RightTappedRoutedEventArgs args)
+    {
+        // Mouse clicks are resolved at release, after the movement threshold is known.
+        // Retain touch-and-hold without clearing a completed mouse pan a second time.
+        args.Handled = true;
+        if (args.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse && !_gerberMoved)
+            ClearDrawingMarker();
+    }
+
+    private void ClearDrawingMarker()
     {
         if (_drawing != null) { ClearDrawingLocation(); return; }
         _tab.A = _tab.B = _gerberHover = null;

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices.WindowsRuntime;
 using FluentUartAssist.Core;
 using FluentUartAssist.Drawings;
@@ -32,7 +33,7 @@ public sealed partial class MainWindow
     {
         bool composite = GerberRender.BoardOpacity(_tab.Layers) > .35;
         for (int i = 0; i < _gerberSwatches.Count; i++)
-            _gerberSwatches[i].Background = new SolidColorBrush(ColorOf(GerberRender.Color(_tab.Layers[i], GerberLight, composite)));
+            _gerberSwatches[i].Background = new SolidColorBrush(ColorOf(GerberRender.Color(_tab.Layers[i], GerberLight, composite, BoardColors)));
     }
 
     private void OpenGerber(object sender, RoutedEventArgs args)
@@ -210,7 +211,7 @@ public sealed partial class MainWindow
         if (_gerber == null) return;
         var b = _gerber.Profile ?? _gerber.Bounds;
         string scope = _gerber.Profile.HasValue ? "板框" : "图形范围";
-        GerberFooter.Text = $"已加载 {_tab.Layers.Length} 个图层  ·  可见 {_tab.Layers.Count(s => s.Visible)}   |   {scope} {b.Width:F2} × {b.Height:F2} mm   |   滚轮缩放，拖动平移，右键清除测量";
+        GerberFooter.Text = $"已加载 {_tab.Layers.Length} 个图层  ·  可见 {_tab.Layers.Count(s => s.Visible)}   |   {scope} {b.Width:F2} × {b.Height:F2} mm   |   滚轮缩放，左右键拖动平移，右键单击清除测量";
     }
 
     private void GerberSoloChanged(object sender, RoutedEventArgs args)
@@ -271,6 +272,16 @@ public sealed partial class MainWindow
 
     private void GerberSide(object sender, RoutedEventArgs args) => GerberPreset((BoardSide)int.Parse((string)((ToggleButton)sender).Tag));
     private void GerberFlip(object sender, RoutedEventArgs args) => GerberPreset(_tab.View.Back ? BoardSide.Front : BoardSide.Back);
+    private void GerberMirror(object sender, RoutedEventArgs args)
+    {
+        if (_tab.View.Scale <= 0) return;
+        var center = new PcbPoint(GerberSurface.ActualWidth / 2, GerberSurface.ActualHeight / 2);
+        if (_gerber != null) center += new PcbPoint(16, 14);
+        _tab.View = _tab.View.ToggleMirror(center);
+        GerberMirrorButton.IsChecked = _tab.View.Mirror;
+        _gerberHover = null;
+        RenderGerber();
+    }
     private void GerberRotate(object sender, RoutedEventArgs args)
     {
         _tab.View = _tab.View with { Turns = (_tab.View.Turns+1)%4 };
@@ -288,9 +299,10 @@ public sealed partial class MainWindow
         GerberInspector.Width = DrawingInspector.Width = Math.Clamp(width*.246, 196, 294);
         DrawingLayerScroll.MaxHeight = 32 * Math.Clamp(Math.Floor(GerberLayout.ActualHeight / 94), 3, 9);
         GerberLayerDetail.Visibility = ShowFlash(GerberLayout.ActualHeight >= 650);
-        double titleThreshold = _gerber != null ? 870 : _drawing != null ? 700 : 0;
+        double titleThreshold = _gerber != null ? 926 : _drawing != null ? 760 : 0;
         GerberTitle.Visibility = ShowFlash(!_floating.ContainsKey(GerberLayout) && width >= titleThreshold);
-        GerberFitLabel.Visibility = GerberRotateLabel.Visibility = ShowFlash(width >= 680);
+        GerberFitLabel.Visibility = GerberRotateLabel.Visibility = ShowFlash(width >= 745);
+        BoardPaletteLabel.Visibility = ShowFlash(width >= 670);
     }
 
     private void GerberSurfaceResize(object sender, SizeChangedEventArgs args)
@@ -303,52 +315,98 @@ public sealed partial class MainWindow
     private void FitGerber()
     {
         if (_bindingDrawing || (_gerber == null && _drawing == null) || GerberSurface.ActualWidth < 60 || GerberSurface.ActualHeight < 60) return;
-        _tab.View = _drawing != null
+        var fit = _drawing != null
             ? FitDrawing(_drawing.FrameBounds(_tab.Outline), GerberSurface.ActualWidth, GerberSurface.ActualHeight)
             : GerberView.Fit(GerberStyle.VisibleBounds(_gerber!, _tab.Layers), GerberSurface.ActualWidth, GerberSurface.ActualHeight,
                 _tab.View.Turns, _tab.View.Back);
+        _tab.View = fit with { Mirror = _tab.View.Mirror };
         _tab.FitScale = _tab.View.Scale;
         RenderGerber();
     }
 
     private GerberView _gerberFrame;
+    private PcbPoint _frameMargin;
 
-    private async void RenderGerber()
+    // The image has its own transform. Moving it does not measure the layout or
+    // schedule a new raster for every pointer sample.
+    private bool PositionGerberFrame()
+    {
+        var view = _tab.View;
+        if (GerberImage.Source == null || _gerberFrame.Scale <= 0 || _gerberFrame.Turns != view.Turns ||
+            _gerberFrame.Back != view.Back || _gerberFrame.Mirror != view.Mirror) return false;
+        var origin = view.Screen(_gerberFrame.Board(default));
+        double scale = view.Scale / _gerberFrame.Scale;
+        DrawingTransform.TranslateX = origin.X;
+        DrawingTransform.TranslateY = origin.Y;
+        DrawingTransform.ScaleX = DrawingTransform.ScaleY = scale;
+        return scale == 1 && Math.Abs(origin.X + _frameMargin.X) <= _frameMargin.X * .55 + .01 &&
+            Math.Abs(origin.Y + _frameMargin.Y) <= _frameMargin.Y * .55 + .01;
+    }
+
+    private void PanDrawing(PcbPoint origin)
+    {
+        _tab.View = _tab.View with { Origin = origin };
+        _gerberHover = null;
+        if (GerberMeasure.IsChecked == true) DrawGerberMeasurement();
+        if (!PositionGerberFrame() && _gerberDrawing == null) RenderGerber(true);
+    }
+
+    private async void RenderGerber(bool panning = false)
     {
         double w = GerberSurface.ActualWidth, h = GerberSurface.ActualHeight;
         if (_bindingDrawing || _closed || (_gerber == null && _drawing == null) || w < 60 || h < 60 || _tab.View.Scale <= 0) return;
-        GerberZoom.Content = $"{_tab.View.Scale / _tab.FitScale:P0}";
-        DrawGerberMeasurement();
-        if (GerberImage.Source != null && _gerberFrame.Scale > 0 && _gerberFrame.Turns == _tab.View.Turns && _gerberFrame.Back == _tab.View.Back)
+        if (!panning)
         {
-            // Preview pan/zoom immediately while the worker rasterizes at the new resolution.
-            var origin = _tab.View.Screen(_gerberFrame.Board(default));
-            double scale = _tab.View.Scale / _gerberFrame.Scale;
-            GerberImage.RenderTransform = new CompositeTransform { TranslateX = origin.X, TranslateY = origin.Y, ScaleX = scale, ScaleY = scale };
+            GerberZoom.Content = $"{_tab.View.Scale / _tab.FitScale:P0}";
+            DrawGerberMeasurement();
+            PositionGerberFrame();
         }
         double dpi = Math.Min(GerberSurface.XamlRoot?.RasterizationScale ?? 1, Math.Sqrt(12_000_000/(w*h)));
-        var view = _tab.View;
-        int width = (int)Math.Ceiling(w*dpi), height = (int)Math.Ceiling(h*dpi);
-        Func<CancellationToken, byte[]> pixels = _drawing != null
-            ? new DrawingRender(_drawing, view, width, height, dpi, GerberLight, [.._tab.Visible], _tab.Selected, _tab.Pour, _tab.Outline, ActiveSurface).Pixels
-            : new GerberRender([.._tab.Layers], view, width, height, dpi, GerberLight).Pixels;
+        // Prefetch beyond the paper viewport without reducing DPI or exceeding the
+        // existing bitmap budget. Gerber rulers must remain at the visible edges.
+        double extra = _drawing is { IsBoard: false }
+            ? Math.Clamp((Math.Sqrt(12_000_000 / (w*h*dpi*dpi)) - 1) / 2, 0, .22) : 0;
+        var margin = new PcbPoint(Math.Floor(Math.Min(220, w*extra)*dpi)/dpi,
+                                  Math.Floor(Math.Min(180, h*extra)*dpi)/dpi);
+        var current = _tab.View;
+        var view = current with { Origin = current.Origin + margin };
+        int width = (int)Math.Ceiling((w+2*margin.X)*dpi), height = (int)Math.Ceiling((h+2*margin.Y)*dpi);
+        byte[]? rented = null;
+        int length = checked(width * height * 4);
+        var drawing = _drawing != null
+            ? new DrawingRender(_drawing, view, width, height, dpi, GerberLight, [.._tab.Visible], _tab.Selected,
+                _tab.Pour, _tab.Outline, ActiveSurface) { Colors = BoardColors } : null;
+        var gerber = drawing == null
+            ? new GerberRender([.._tab.Layers], view, width, height, dpi, GerberLight) { Colors = BoardColors } : null;
         _gerberDrawing?.Cancel();
         using var source = _gerberDrawing = new();
+        bool refill = false;
         try
         {
-            await Task.Delay(12,source.Token);
-            var bytes = await Task.Run(() => pixels(source.Token),source.Token);
+            if (!panning) await Task.Delay(12,source.Token);
+            var bytes = await Task.Run(() => drawing == null ? gerber!.Pixels(source.Token)
+                : drawing.Pixels(source.Token, rented = ArrayPool<byte>.Shared.Rent(length)), source.Token);
             if (_closed || source.IsCancellationRequested) return;
             if (GerberImage.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
                 GerberImage.Source = bitmap = new WriteableBitmap(width,height);
-            using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(bytes);
+            GerberImage.Width = w + margin.X * 2;
+            GerberImage.Height = h + margin.Y * 2;
+            using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(bytes, 0, length);
             _gerberFrame = view;
-            GerberImage.RenderTransform = null;
+            _frameMargin = margin;
+            // The pointer may have moved while this frame was in flight. Anchor
+            // it to the latest view instead of snapping back to the old position.
+            refill = !PositionGerberFrame() && current != _tab.View;
             bitmap.Invalidate();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!_closed && !source.IsCancellationRequested) Notify("绘制图纸失败。" + ex.Message); }
-        finally { if (_gerberDrawing == source) _gerberDrawing = null; }
+        finally
+        {
+            if (rented != null) ArrayPool<byte>.Shared.Return(rented);
+            if (_gerberDrawing == source) _gerberDrawing = null;
+        }
+        if (refill && !source.IsCancellationRequested) RenderGerber(true);
     }
 
     private async void GerberExport(object sender, RoutedEventArgs args)
@@ -364,7 +422,7 @@ public sealed partial class MainWindow
             double scale = 3000/Math.Max(width,height);
             int w = (int)Math.Ceiling(width*scale)+72, h = (int)Math.Ceiling(height*scale)+72;
             var view = _tab.View with { Center = b.Center, Origin = new(w/2d,h/2d), Scale = scale };
-            var render = new GerberRender([.._tab.Layers],view,w,h,1,GerberLight);
+            var render = new GerberRender([.._tab.Layers],view,w,h,1,GerberLight) { Colors = BoardColors };
             if (await PickSave(name, ext, "可见图层 " + ext[1..].ToUpperInvariant()) is not string path || _closed) return;
             await Task.Run(() => render.Export(path,ext == ".svg"));
             if (!_closed) Notify("已导出 " + path);

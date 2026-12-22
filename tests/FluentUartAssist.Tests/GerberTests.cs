@@ -18,6 +18,33 @@ public sealed class GerberTests : IDisposable
 
     public void Dispose() => _temp.Delete(true);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MirrorReflectsTheScreenWithoutChangingSideOrMeasurement(bool back)
+    {
+        var board = GerberBoard.Open([Sample]);
+        var layers = GerberStyle.Preset(board, back ? BoardSide.Back : BoardSide.Front);
+        var pivot = new PcbPoint(385,307);
+        for (int turns = 0; turns < 4; turns++)
+        {
+            var view = GerberView.Fit(board.Bounds, 810,630,turns,back).Zoom(new(220,302),1.4);
+            var mirrored = view.ToggleMirror(pivot);
+            Assert.Equal(back,mirrored.Back);
+            Assert.True(mirrored.Mirror);
+            foreach (var hole in new[] { new PcbPoint(3,3), new PcbPoint(57,37) })
+            {
+                var before = view.Screen(hole);
+                var after = mirrored.Screen(hole);
+                Assert.Equal(2*pivot.X-before.X,after.X,7);
+                Assert.Equal(before.Y,after.Y,7);
+                Assert.Equal(0,(mirrored.Board(after)-hole).Length,7);
+                Assert.Equal(0,(mirrored.Snap(after+new PcbPoint(2,-1),layers,9)-hole).Length,7);
+                Assert.Equal(0,(mirrored.ToggleMirror(pivot).Screen(hole)-before).Length,7);
+            }
+        }
+    }
+
     [Fact]
     public void ShippedArchiveIsARealTwoSidedBoard()
     {

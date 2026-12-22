@@ -99,6 +99,7 @@ public sealed partial class MainWindow
         GerberFront.IsChecked = side == BoardSide.Front;
         GerberBack.IsChecked = side == BoardSide.Back;
         GerberStack.IsChecked = side == BoardSide.Stack;
+        UpdateBoardChip();
     }
 
     private void ShowDrawingTab(DrawingTab tab)
@@ -118,7 +119,8 @@ public sealed partial class MainWindow
             _gerberHover = null;
             GerberSurface.ReleasePointerCaptures();
             GerberImage.Source = null;
-            GerberImage.RenderTransform = null;
+            GerberMirrorButton.IsChecked = tab.View.Mirror;
+            BoardPaletteButton.IsEnabled = _gerber != null;
             GerberOverlay.Children.Clear();
             GerberXY.Text = "";
             GerberList.Items.Clear();

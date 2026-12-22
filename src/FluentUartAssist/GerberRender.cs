@@ -9,18 +9,20 @@ namespace FluentUartAssist;
 
 internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int Width, int Height, double Dpi, bool Light)
 {
+    internal PcbColors Colors { get; init; } = PcbColors.Default;
     private uint Background => Light ? 0xffffffff : 0xff0c192b;
     private static readonly uint[] Accents = [0xffdd5939, 0xff9b63ed, 0xff19ad89, 0xffde5498, 0xff4585df, 0xffbc901a];
 
-    internal static uint Color(GerberStyle style, bool light, bool onBoard) => style.Layer.Kind switch
+    internal static uint Color(GerberStyle style, bool light, bool onBoard, PcbColors colors) => style.Layer.Kind switch
     {
+        TopSilk or BottomSilk when colors.Silk != PcbColors.Default.Silk => 0xff000000 | colors.Silk,
         TopSilk => light && !onBoard ? 0xff213651 : 0xfff7fbf4,
         BottomSilk => light && !onBoard ? 0xff543178 : 0xffcce9ff,
-        TopMask => 0xff086245, BottomMask => 0xff195b92,
-        TopCopper => light && !onBoard ? 0xffca6800 : 0xffffcf5a,
-        BottomCopper => light && !onBoard ? 0xff1371d0 : 0xff53b2ff,
+        TopMask => 0xff000000 | colors.TopMask, BottomMask => 0xff000000 | colors.BottomMask,
+        TopCopper => light && !onBoard && colors.TopCopper == PcbColors.Default.TopCopper ? 0xffca6800 : 0xff000000 | colors.TopCopper,
+        BottomCopper => light && !onBoard && colors.BottomCopper == PcbColors.Default.BottomCopper ? 0xff1371d0 : 0xff000000 | colors.BottomCopper,
         Inner => Accents[style.Shade % Accents.Length],
-        Drill => onBoard ? 0xff050d19 : light ? 0xff7246c9 : 0xffb498e7,
+        Drill => onBoard || colors.Holes != PcbColors.Default.Holes ? 0xff000000 | colors.Holes : light ? 0xff7246c9 : 0xffb498e7,
         Outline => light ? 0xff256275 : 0xffc5e2d2,
         TopPaste => light ? 0xff566679 : 0xffc3cbd9, BottomPaste => light ? 0xff814679 : 0xffd89ad2,
         VCut => 0xffdf4840, TopMark => 0xff049eb0, BottomMark => 0xffce6a23,
@@ -90,6 +92,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
             if (chrome) Grid(canvas);
             canvas.Save();
             canvas.Translate((float)View.Origin.X, (float)View.Origin.Y);
+            if (View.Mirror) canvas.Scale(-1, 1);
             canvas.RotateDegrees(View.Turns * 90);
             canvas.Scale((float)View.Scale*(View.Back ? -1 : 1), -(float)View.Scale);
             canvas.Translate(-(float)View.Center.X, -(float)View.Center.Y);
@@ -110,19 +113,20 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
         using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
         using var opacity = new SKPaint();
         using var path = new SKPath();
-        string transform = FormattableString.Invariant($"translate({View.Origin.X} {View.Origin.Y}) rotate({View.Turns*90}) scale({(View.Back ? -1 : 1)*View.Scale} {-View.Scale}) translate({-View.Center.X} {-View.Center.Y})");
+        string mirror = View.Mirror ? "scale(-1 1) " : "";
+        string transform = FormattableString.Invariant($"translate({View.Origin.X} {View.Origin.Y}) {mirror}rotate({View.Turns*90}) scale({(View.Back ? -1 : 1)*View.Scale} {-View.Scale}) translate({-View.Center.X} {-View.Center.Y})");
         // An opaque base keeps the contrast between masked traces and bare substrate
         // independent of the canvas theme. Isolated layer plots remain transparent.
         if (substrate > 0)
         {
-            paint.Color = new SKColor(0xff092e34).WithAlpha((byte)Math.Round(255*substrate));
+            paint.Color = new SKColor(Colors.Base).WithAlpha((byte)Math.Round(255*substrate));
             canvas?.DrawPath(profile,paint);
             if (xml != null)
             {
                 xml.WriteStartElement("path");
                 xml.WriteAttributeString("transform", transform);
                 xml.WriteAttributeString("d", profile.ToSvgPathData());
-                xml.WriteAttributeString("fill", "#092e34");
+                xml.WriteAttributeString("fill", $"#{Colors.Base:x6}");
                 xml.WriteAttributeString("fill-rule", "evenodd");
                 xml.WriteAttributeString("opacity", substrate.ToString("G6",CultureInfo.InvariantCulture));
                 xml.WriteEndElement();
@@ -136,7 +140,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
             var kind = layer.Kind;
             bool resist = kind is TopMask or BottomMask && !profile.IsEmpty &&
                 visible.Any(v => v.Layer.Kind == (kind == TopMask ? TopCopper : BottomCopper));
-            uint rgb = Color(style, Light, substrate > .35);
+            uint rgb = Color(style, Light, substrate > .35, Colors);
             double alpha = style.Opacity * (resist ? .66 : 1);
             paint.Color = new SKColor(rgb);
             opacity.Color = SKColors.White.WithAlpha((byte)Math.Round(255*alpha));

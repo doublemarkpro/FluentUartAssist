@@ -5,6 +5,8 @@ namespace FluentUartAssist.Core;
 public sealed record AppearanceOptions(uint? Accent = null, uint? ReceiveLight = null, uint? SendLight = null,
     uint? ReceiveDark = null, uint? SendDark = null)
 {
+    public PcbColors Board { get; init; } = PcbColors.Default;
+
     public static AppearanceOptions Load(string path)
     {
         try
@@ -13,7 +15,8 @@ public sealed record AppearanceOptions(uint? Accent = null, uint? ReceiveLight =
             {
                 var options = JsonSerializer.Deserialize<AppearanceOptions>(File.ReadAllBytes(path));
                 if (options != null && !new[] { options.Accent, options.ReceiveLight, options.ReceiveDark,
-                    options.SendLight, options.SendDark }.Any(rgb => rgb > 0xffffff)) return options;
+                    options.SendLight, options.SendDark }.Any(rgb => rgb > 0xffffff))
+                    return options.Board is { Valid: true } ? options : options with { Board = PcbColors.Default };
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }

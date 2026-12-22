@@ -14,6 +14,41 @@ public sealed class HardwareDrawingTests : IDisposable
     private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory("fb-draw-");
     private string FileIn(string name) => Path.Combine(_temp.FullName, name);
     public void Dispose() => _temp.Delete(true);
+
+    [Fact]
+    public void PcbColorsAreIndependentOfTrafficColorsAndValidateOnLoad()
+    {
+        string file = FileIn("appearance.json");
+        var prefs = new AppearanceOptions(0x123456) { Board = new(TopMask: 0x670095, Holes: 0) };
+        LocalFiles.Save(file, prefs);
+        Assert.Equal(prefs, AppearanceOptions.Load(file));
+        LocalFiles.Save(file, prefs with { Board = prefs.Board with { BottomMask = 0xffab1234 } });
+        var loaded = AppearanceOptions.Load(file);
+        Assert.Equal(prefs.Accent, loaded.Accent);
+        Assert.Equal(PcbColors.Default, loaded.Board);
+        File.WriteAllText(file, """{"Accent":123}""");
+        Assert.Equal(new AppearanceOptions(123), AppearanceOptions.Load(file));
+    }
+
+    [Fact]
+    public async Task PanReusesSchematicAtCorrectOffsetAndRebuildsAfterZoom()
+    {
+        await using var doc = new SchDocument();
+        doc.AddPrimitive(new SchLabel { Text = "PFC电路", Location = At(60,60) });
+        var file = FileIn("pan.SchDoc");
+        await new SchDocWriter().WriteAsync(doc,file);
+        await using var drawing = await AltiumDrawing.OpenAsync(file);
+        var view = new GerberView(new(60,60),new(90,150),7,0,false);
+        var render = new DrawingRender(drawing,view,620,320,1,true,[]);
+        var a = render.Pixels(default);
+        var b = (render with { View = view with { Origin = view.Origin + new PcbPoint(88,12) } }).Pixels(default);
+        Assert.Contains(a, v => v < 120);
+        for (int y=50; y<180; y++)
+            Assert.True(a.AsSpan((y*620+60)*4,240*4).SequenceEqual(b.AsSpan(((y+12)*620+148)*4,240*4)));
+        var zoomed = render with { View = view.Zoom(view.Origin, 1.6) };
+        Assert.False(a.SequenceEqual(zoomed.Pixels(default)));
+        Assert.Equal(a,render.Pixels(default));
+    }
     private static CoordPoint At(double x, double y) => new(Coord.FromMm(x), Coord.FromMm(y));
 
     [Fact]
@@ -75,6 +110,20 @@ public sealed class HardwareDrawingTests : IDisposable
         Assert.Equal(SKColors.White, Sample(original,-2,8));
         Assert.Equal(new SKColor(0xffffcf5a), Sample(original,22,8));
         Assert.Equal(new SKColor(0xff050d19), Sample(original,10,8));
+        var palette = new PcbColors(TopMask:0xa43884,BottomMask:0xc44c32,Pads:0xddbb66,Holes:0x330011);
+        var custom = render with { Colors = palette };
+        var changed = custom.Pixels(default);
+        Assert.NotEqual(Sample(original,7,12), Sample(changed,7,12));
+        Assert.Equal(new SKColor(0xffddbb66), Sample(changed,22,8));
+        Assert.Equal(new SKColor(0xff330011), Sample(changed,10,8));
+        var other = back ? palette with { TopMask=0 } : palette with { BottomMask=0 };
+        Assert.Equal(changed,(custom with { Colors=other }).Pixels(default));
+        // The test includes an overhanging track. Reflect about the board centre,
+        // which can differ from the centre of the document's framing bounds.
+        var reflected = custom with { View = view.ToggleMirror(view.Screen(new(20,10))) };
+        var reflectedPixels = reflected.Pixels(default);
+        Assert.Equal(Sample(changed,22,8),Sample(reflectedPixels,18,8));
+        Assert.Equal(Sample(changed,10,8),Sample(reflectedPixels,30,8));
         Assert.NotEqual(Sample(original,7,8), Sample(original,7,5));
         Assert.Equal(Sample(original,7,12), Sample(original,7,5));
         var bare = render with { Surface = SurfaceLayers.All & ~SurfaceLayers.Mask };

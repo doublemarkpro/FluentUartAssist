@@ -14,6 +14,7 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
     double Dpi, bool Light, HashSet<int> Layers, DrawingItem? Selected = null, PourMode Pour = PourMode.Dimmed,
     OutlineSource Outline = OutlineSource.Auto, SurfaceLayers? Surface = null)
 {
+    public PcbColors Colors { get; init; } = PcbColors.Default;
     // Keep red/blue copper and yellow overlay distinguishable from the substrate in either theme.
     private static readonly float[] Palette =
     [
@@ -30,11 +31,14 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
         return 0xff000000 | Channel(0) << 16 | Channel(5) << 8 | Channel(10);
     }
 
-    public byte[] Pixels(CancellationToken token)
+    public byte[] Pixels(CancellationToken token) => Pixels(token, null);
+
+    public byte[] Pixels(CancellationToken token, byte[]? destination)
     {
         using var bitmap = Paint(token);
-        var bytes = new byte[bitmap.ByteCount];
-        Marshal.Copy(bitmap.GetPixels(), bytes, 0, bytes.Length);
+        var bytes = destination ?? new byte[bitmap.ByteCount];
+        if (bytes.Length < bitmap.ByteCount) throw new ArgumentException("Pixel buffer is too small.", nameof(destination));
+        Marshal.Copy(bitmap.GetPixels(), bytes, 0, bitmap.ByteCount);
         return bytes;
     }
 
@@ -79,6 +83,7 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                 canvas.Scale((float)Dpi);
                 canvas.Save();
                 canvas.Translate((float)View.Origin.X, (float)View.Origin.Y);
+                if (View.Mirror) canvas.Scale(-1, 1);
                 canvas.RotateDegrees(View.Turns * 90);
                 if (View.Back) canvas.Scale(-1, 1);
                 // Draw in viewport coordinates at the final scale so zooming never magnifies a cached bitmap.
@@ -96,7 +101,7 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                     var outline = Drawing.Outline(Outline);
                     using var path = OutlinePath(outline, transform);
                     if (Surface is { } layers && outline is { Closed: true } && board.EmbeddedBoards.Count == 0)
-                        Drawing.Surface.Paint(canvas, context, transform, path, View.Back, layers, token);
+                        Drawing.Surface.Paint(canvas, context, transform, path, View.Back, layers, Colors, token);
                     else
                         PaintLayers(board, canvas, context, transform, path, outline, token);
                     if (outline is { Closed: true })
@@ -118,9 +123,7 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                     var (right, top) = transform.WorldToScreen(rect.Max);
                     using var paper = new SKPaint { Color = SKColors.White };
                     canvas.DrawRect(new SKRect((float)left, (float)top, (float)right, (float)bottom), paper);
-                    var renderer = new SchComponentRenderer(transform);
-                    renderer.SetFonts(sheet.Fonts);
-                    renderer.Render(sheet, context);
+                    Drawing.DrawSheet(canvas, transform, token);
                 }
                 token.ThrowIfCancellationRequested();
                 canvas.Restore();

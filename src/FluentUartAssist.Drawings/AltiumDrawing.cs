@@ -5,6 +5,8 @@ using OriginalCircuit.Altium.Models.Sch;
 using OriginalCircuit.Altium.Rendering;
 using OriginalCircuit.Altium.Serialization.Readers;
 using OriginalCircuit.Eda.Primitives;
+using OriginalCircuit.Eda.Rendering;
+using SkiaSharp;
 
 namespace FluentUartAssist.Drawings;
 
@@ -26,6 +28,8 @@ public sealed record DrawingLayer(int Id, string Title, uint Color)
 public sealed class AltiumDrawing : IAsyncDisposable
 {
     internal SchDocument? Sheet { get; }
+    private SKPicture? _sheetPicture;
+    private double _sheetScale;
     internal PcbDocument? Board { get; }
     private PcbSurface? _surface;
     internal PcbSurface Surface => _surface ??= new PcbSurface(Board!);
@@ -183,11 +187,38 @@ public sealed class AltiumDrawing : IAsyncDisposable
 
     public HashSet<int> Preset(BoardSide side) => Layers.Where(l => l.Show(side)).Select(l => l.Id).ToHashSet();
 
+    // The render gate protects the recording and its lifetime. Record once per scale
+    // so minimum stroke widths, label placement and font hinting still follow zoom.
+    // Replay uses Skia's spatial index to skip objects outside the visible region.
+    internal void DrawSheet(SKCanvas canvas, CoordTransform transform, CancellationToken token)
+    {
+        var sheet = Sheet!;
+        if (_sheetPicture == null || _sheetScale != transform.Scale)
+        {
+            var local = new CoordTransform { Scale = transform.Scale };
+            using var recorder = new SKPictureRecorder();
+            using var recording = recorder.BeginRecording(new SKRect(-16777216, -16777216, 16777216, 16777216), true);
+            using var context = new DrawingContext(recording);
+            var renderer = new SchComponentRenderer(local);
+            renderer.SetFonts(sheet.Fonts);
+            renderer.Render(sheet, context);
+            var picture = recorder.EndRecording();
+            _sheetPicture?.Dispose();
+            _sheetPicture = picture;
+            _sheetScale = transform.Scale;
+        }
+        token.ThrowIfCancellationRequested();
+        var (x,y) = transform.WorldToScreen(default(CoordPoint));
+        canvas.DrawPicture(_sheetPicture, (float)x, (float)y);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await RenderGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            _sheetPicture?.Dispose();
+            _sheetPicture = null;
             if (Sheet != null) await Sheet.DisposeAsync().ConfigureAwait(false);
             if (Board != null) await Board.DisposeAsync().ConfigureAwait(false);
         }
