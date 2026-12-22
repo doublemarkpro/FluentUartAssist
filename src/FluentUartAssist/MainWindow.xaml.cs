@@ -419,6 +419,7 @@ public sealed partial class MainWindow : Window
         SessionInfo.Text = _session is { } session
             ? session.Options.IsLocal ? "本地回环 · 未使用硬件" : $"{session.Options.PortName}  ·  {session.Options.BaudRate}  ·  {session.Options.Summary}"
             : "";
+        SerialArt.Template = (ControlTemplate)Application.Current.Resources[online ? "FlowArt" : "PortArt"];
         EmptyTitle.Text = online ? "等待收发数据" : taken ? $"{SelectedPort} 已占用" : "等待连接";
         EmptyHint.Text = online ? local ? "输入数据并发送，回环会原样返回。" : "已连接到 " + _session!.Options.PortName
             : taken ? $"点击「切换」前往 {owner!.SessionTitle}，或选择其他串口。"

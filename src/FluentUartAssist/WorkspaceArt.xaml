@@ -1,0 +1,163 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Empty drawings share a 164 × 64 coordinate space. Only the art scales in compact panes. -->
+    <Style x:Key="WorkspaceArt" TargetType="ContentControl">
+        <Setter Property="MaxWidth" Value="164"/>
+        <Setter Property="MaxHeight" Value="64"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="AutomationProperties.AccessibilityView" Value="Raw"/>
+    </Style>
+    <Style x:Key="ArtInk" TargetType="Path">
+        <Setter Property="Stroke" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+        <Setter Property="StrokeThickness" Value="2.2"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+        <Setter Property="StrokeStartLineCap" Value="Round"/>
+        <Setter Property="StrokeEndLineCap" Value="Round"/>
+    </Style>
+    <Style x:Key="ArtSecondary" TargetType="Path" BasedOn="{StaticResource ArtInk}">
+        <Setter Property="Opacity" Value="0.56"/>
+        <Setter Property="StrokeThickness" Value="1.9"/>
+    </Style>
+    <Style x:Key="ArtTrace" TargetType="Path" BasedOn="{StaticResource ArtInk}">
+        <Setter Property="Opacity" Value="0.25"/>
+        <Setter Property="StrokeThickness" Value="1.6"/>
+    </Style>
+
+    <ControlTemplate x:Key="PortArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M8,31 H39 M125,31 H156 M19,14 H25 L34,23 H39 M125,23 H130 L139,14 H145 M19,48 H25 L34,39 H39
+                    M125,39 H130 L139,48 H145 M2.4,31 a2.6,2.6 0 1 1 5.2,0 a2.6,2.6 0 1 1 -5.2,0 Z M156.4,31 a2.6,2.6 0 1 1 5.2,0 a2.6,2.6 0 1 1 -5.2,0 Z
+                    M15,14 a2,2 0 1 1 4,0 a2,2 0 1 1 -4,0 Z M145,14 a2,2 0 1 1 4,0 a2,2 0 1 1 -4,0 Z M15,48 a2,2 0 1 1 4,0 a2,2 0 1 1 -4,0 Z
+                    M145,48 a2,2 0 1 1 4,0 a2,2 0 1 1 -4,0 Z"/>
+                <Path Style="{StaticResource ArtSecondary}" Data="M39,41 V44 Q39,52 47,52 H117 Q125,52 125,44 V41 M45.4,30 a3.1,3.1 0 1 1 6.2,0 a3.1,3.1 0 1 1 -6.2,0 Z
+                    M112.4,30 a3.1,3.1 0 1 1 6.2,0 a3.1,3.1 0 1 1 -6.2,0 Z"/>
+                <Path Style="{StaticResource ArtInk}" Data="M47,11 H117 Q125,11 125,19 V41 Q125,49 117,49 H47 Q39,49 39,41 V19 Q39,11 47,11 Z"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="1.9" Data="M63,18 H101 Q108,18 106.7,25 L104.7,36 Q103.7,42 97.7,42 H66.3 Q60.3,42 59.3,36 L57.3,25 Q56,18 63,18 Z"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="3.7" Data="M66,26 h0.1 M74,26 h0.1 M82,26 h0.1 M90,26 h0.1 M98,26 h0.1 M70,34 h0.1 M78,34 h0.1 M86,34 h0.1
+                    M94,34 h0.1"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="FlowArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" StrokeDashArray="1,3" Data="M36,6 V58 M54,6 V58 M72,6 V58 M90,6 V58 M108,6 V58 M126,6 V58"/>
+                <Path Style="{StaticResource ArtInk}" Data="M15,25 H36 V9 H54 V25 H72 V9 H108 V25 H150 M145,20 L150,25 145,30 M9,25 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z"/>
+                <Path Style="{StaticResource ArtSecondary}" StrokeThickness="2.2" Data="M149,54 H126 V38 H90 V54 H72 V38 H54 V54 H14 M19,49 L14,54 19,59 M149,54 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="BluetoothArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M34,7 Q10,32 34,57 M130,7 Q154,32 130,57"/>
+                <Path Style="{StaticResource ArtSecondary}" Data="M46,14 Q29,32 46,50 M118,14 Q135,32 118,50 M57,22 Q48,32 57,42 M107,22 Q116,32 107,42"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="2.8" Data="M68,19 L96,44 82,55 V9 L96,20 68,45"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="NetworkArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M13,32 H34 M130,32 H151 M48,20 L56,12 H64 M100,52 H108 L116,44 M7,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z
+                    M151,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M64,12 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M94,52 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z"/>
+                <Path Style="{StaticResource ArtSecondary}" Data="M50,29 L75,16 M89,16 L114,29 M50,35 L75,48 M89,48 L114,35 M51,32 H113"/>
+                <Path Style="{StaticResource ArtInk}" Data="M35,32 a8,8 0 1 1 16,0 a8,8 0 1 1 -16,0 Z M113,32 a8,8 0 1 1 16,0 a8,8 0 1 1 -16,0 Z M75,13 a7,7 0 1 1 14,0 a7,7 0 1 1 -14,0 Z
+                    M75,51 a7,7 0 1 1 14,0 a7,7 0 1 1 -14,0 Z"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="3.7" Data="M43,32 h0.1 M121,32 h0.1 M82,13 h0.1 M82,51 h0.1"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="ProtocolArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M10,32 H29 M135,32 H154 M28,18 H35 V46 H28 M136,18 H129 V46 H136 M4,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z
+                    M154,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="2.6" Data="M65,19 L51,32 65,45 M99,19 L113,32 99,45 M88,11 L76,53"/>
+                <Path Style="{StaticResource ArtSecondary}" Data="M20,26 V38 M144,26 V38 M42,23 V41 M122,23 V41"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="FileArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M13,32 H50 M114,32 H151 M29,17 H42 L50,25 H56 M108,39 H114 L122,47 H135 M7,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z
+                    M151,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M23,17 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M135,47 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z"/>
+                <Path Style="{StaticResource ArtInk}" Data="M67,6 H89 L103,20 V53 Q103,58 98,58 H67 Q62,58 62,53 V11 Q62,6 67,6 Z M88,6 V16 Q88,21 93,21 H103"/>
+                <Path Style="{StaticResource ArtSecondary}" Data="M71,20 H79 M78,30 H94 M78,39 H94 M78,48 H90"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="3.7" Data="M71,30 h0.1 M71,39 h0.1 M71,48 h0.1"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="BusArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M14,49 H31 M133,49 H150 M51,15 H69 M95,15 H113 M8,49 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M150,49 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z
+                    M45,15 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M113,15 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z"/>
+                <Path Style="{StaticResource ArtSecondary}" StrokeThickness="2.2" Data="M82,23 V41 M43,41 V32 H121 V41"/>
+                <Path Style="{StaticResource ArtInk}" Data="M73,7 H91 Q95,7 95,11 V19 Q95,23 91,23 H73 Q69,23 69,19 V11 Q69,7 73,7 Z M77,15 H87"/>
+                <Path Style="{StaticResource ArtInk}" Data="M36,41 H50 Q54,41 54,45 V53 Q54,57 50,57 H36 Q32,57 32,53 V45 Q32,41 36,41 Z M75,41 H89 Q93,41 93,45 V53 Q93,57 89,57 H75 Q71,57 71,53 V45 Q71,41 75,41 Z
+                    M114,41 H128 Q132,41 132,45 V53 Q132,57 128,57 H114 Q110,57 110,53 V45 Q110,41 114,41 Z"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="3.7" Data="M43,49 h0.1 M82,49 h0.1 M121,49 h0.1"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="JointArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M12,15 H152 M12,32 H152 M12,49 H152"/>
+                <Path Style="{StaticResource ArtSecondary}" Data="M25,32 H45 V23 H63 V32 H73 M91,32 H111 V23 H131 V32 H141 M38,49 H59 M110,49 H126"/>
+                <Path Style="{StaticResource ArtInk}" StrokeThickness="3.2" Data="M20,15 H41 M50,15 H65 M99,15 H114 M123,15 H144 M67,49 H74 M90,49 H101"/>
+                <Path Style="{StaticResource ArtInk}" Fill="{ThemeResource AccentTextFillColorPrimaryBrush}" Data="M82,8 V56 M78,6 H86 L82,11 Z"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="LogicArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" StrokeDashArray="1,3" Data="M30,5 V59 M56,5 V59 M82,5 V59 M108,5 V59 M134,5 V59"/>
+                <Path Style="{StaticResource ArtInk}" Data="M14,19 H30 V7 H56 V19 H82 V7 H108 V19 H134 V7 H150 M14,57 H56 V45 H108 V57 H150"/>
+                <Path Style="{StaticResource ArtSecondary}" StrokeThickness="2.2" Data="M14,38 H30 V26 H82 V38 H134 V26 H150"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="PowerArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" StrokeDashArray="1,3" Data="M14,15 H150 M14,32 H150 M14,49 H150 M36,7 V57 M82,7 V57 M128,7 V57"/>
+                <Path Style="{StaticResource ArtSecondary}" StrokeThickness="2.2" Data="M12,46 C29,46 31,22 49,22 S70,46 87,46 S108,22 125,22 S141,46 152,46"/>
+                <Path Style="{StaticResource ArtInk}" Data="M10,32 H35 L42,26 50,38 62,9 75,54 87,20 95,32 H111 L117,28 123,32 H154 M4.4,32 a2.6,2.6 0 1 1 5.2,0 a2.6,2.6 0 1 1 -5.2,0 Z
+                    M154.4,32 a2.6,2.6 0 1 1 5.2,0 a2.6,2.6 0 1 1 -5.2,0 Z"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="FlashArt" TargetType="ContentControl">
+        <Viewbox>
+            <Canvas Width="164" Height="64">
+                <Path Style="{StaticResource ArtTrace}" Data="M15,32 H50 M114,32 H149 M32,13 H41 L52,24 H60 M104,24 H112 L123,13 H132 M32,51 H41 L52,40 H60
+                    M104,40 H112 L123,51 H132 M9,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M149,32 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z
+                    M26,13 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M132,13 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z M26,51 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z
+                    M132,51 a3,3 0 1 1 6,0 a3,3 0 1 1 -6,0 Z"/>
+                <Path Style="{StaticResource ArtSecondary}" Data="M70,4 V11 M82,4 V11 M94,4 V11 M70,53 V60 M82,53 V60 M94,53 V60 M54,20 H61 M54,32 H61 M54,44 H61
+                    M103,20 H110 M103,32 H110 M103,44 H110"/>
+                <Path Style="{StaticResource ArtInk}" Data="M67,11 H97 Q103,11 103,17 V47 Q103,53 97,53 H67 Q61,53 61,47 V17 Q61,11 67,11 Z M82,20 V37
+                    M74,29 L82,37 90,29 M73,44 H91"/>
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+</ResourceDictionary>

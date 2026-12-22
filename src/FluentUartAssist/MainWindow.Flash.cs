@@ -452,6 +452,13 @@ public sealed partial class MainWindow
     private void ToggleFlashSerial(object sender, RoutedEventArgs args) =>
         FlashSerialOptions.Visibility = ShowFlash(FlashSerial.IsChecked == true);
 
+    private void SizeFlashLog(object sender, SizeChangedEventArgs args)
+    {
+        bool compact = args.NewSize.Height < 86;
+        FlashEmpty.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
+        FlashArtView.MaxHeight = compact ? 32 : 48;
+    }
+
     private void FlashLine(string message, string level = "信息")
     {
         if (_closed) return;

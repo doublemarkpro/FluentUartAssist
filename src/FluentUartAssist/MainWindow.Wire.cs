@@ -206,6 +206,7 @@ public sealed partial class MainWindow
             $"{f.Time:HH:mm:ss.fff}  {f.Bytes.Length} B  {f.Status}" +
             (!f.Valid || _wireSpec.Layouts.Length == 0 ? "" : "  ·  " + (f.Layout?.Name ?? "未匹配分支"))).ToArray();
         WireRows.SelectedIndex = _displayFrames.Length > 0 ? 0 : -1;
+        WireEmpty.Visibility = ShowFlash(_displayFrames.Length == 0);
         _wireRendering = false;
         ShowWireValues();
         DrawWire();

@@ -231,7 +231,7 @@ public sealed partial class MainWindow
         Chart.Children.Clear();
         bool hasData = _points.Any(s => CurveA.IsChecked == true && s.A.HasValue || CurveB.IsChecked == true && s.B.HasValue);
         NoPoints.Visibility = hasData ? Visibility.Collapsed : Visibility.Visible;
-        NoPoints.Text = _points.Length == 0 ? "等待接收数据" : "当前记录没有匹配值，请检查字段设置";
+        NoPointsHint.Text = _points.Length == 0 ? "等待接收数据" : "当前记录没有匹配值，请检查字段设置";
         double w = Chart.ActualWidth, h = Chart.ActualHeight;
         if (w < 240 || h < 70 || !hasData) return;
         double X(int index) => PlotInset + (w - 2 * PlotInset) * index / Math.Max(1, _points.Length - 1);

@@ -311,7 +311,7 @@ public sealed partial class MainWindow
             JointEvents.ItemsSource = rows;
             _jointUpdating = false;
             JointEmpty.Visibility = ShowFlash(rows.Length == 0);
-            JointEmpty.Text = points.Length == 0 ? _benchRecording ? "等待串口或网络收发…" : "点击「载入」读取已有记录\n或「开始记录」捕获新的收发" : "没有符合条件的记录";
+            JointEmptyHint.Text = points.Length == 0 ? _benchRecording ? "等待串口或网络收发…" : "点击「载入」读取已有记录\n或「开始记录」捕获新的收发" : "没有符合条件的记录";
             JointStats.Text = _benchRecording ? $"记录中  ·  {_previewCount:N0} 条  ·  预览最近 1,000 条" :
                 $"时间 (ms)   ·   {rows.Length:N0} / {points.Length:N0} 条   ·   只读回放";
             SelectAtCursor();

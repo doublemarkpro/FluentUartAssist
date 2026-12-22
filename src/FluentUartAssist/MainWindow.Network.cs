@@ -92,7 +92,10 @@ public sealed partial class MainWindow
         NetworkDot.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
         SetConnectionStyle(NetToggle, !idle);
         NetToggle.Content = !idle ? "断开" : NetKind is NetworkMode.Server or NetworkMode.Udp ? "开始监听" : "连接";
-        NetSend.IsEnabled = !idle && _network?.Ready.IsCompletedSuccessfully == true;
+        bool ready = !idle && _network?.Ready.IsCompletedSuccessfully == true;
+        NetSend.IsEnabled = ready;
+        NetArt.Template = (ControlTemplate)Application.Current.Resources[ready ? "FlowArt" : "NetworkArt"];
+        NetEmptyHint.Text = idle ? $"配置网络参数后，点击「{NetToggle.Content}」" : ready ? "等待收发数据" : "正在建立连接…";
     }
 
     private async void ToggleNetwork(object sender, RoutedEventArgs args)
@@ -211,8 +214,10 @@ public sealed partial class MainWindow
         if (_network != null) DrainNetwork(_network);
         if (!_netDirty || (_networkWindow == null && NetLayout.Visibility != Visibility.Visible) || NetFreeze.IsChecked == true) return;
         _netDirty = false;
-        NetLog.Text = NetworkPreview.Render(_networkLog, _netStream, NetFormat.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text,
+        string preview = NetworkPreview.Render(_networkLog, _netStream, NetFormat.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text,
             NetFormat.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8);
+        NetLog.Text = preview;
+        NetEmpty.Visibility = ShowFlash(preview.Length == 0);
         _netLatest = _networkLog.LastOrDefault(e => e.Direction == Direction.RX)?.Bytes;
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -232,6 +237,7 @@ public sealed partial class MainWindow
         _netLatest = null;
         NetFreeze.IsChecked = false;
         NetLog.Text = "";
+        NetEmpty.Visibility = Visibility.Visible;
         _netDirty = true;
     }
 

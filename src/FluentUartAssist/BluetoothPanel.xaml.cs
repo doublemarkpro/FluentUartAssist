@@ -112,6 +112,7 @@ public sealed partial class BluetoothPanel : UserControl
         ServiceList.IsEnabled = idle;
         Refresh.IsEnabled = idle && Online;
         NoServices.Visibility = Show(!Online);
+        EmptyArt.Template = (ControlTemplate)Application.Current.Resources[Online ? "FlowArt" : "BluetoothArt"];
         EmptyText.Text = Online ? "等待收发数据" : "扫描并连接 BLE 设备";
         Target.IsEnabled = idle && _writers.Length > 0;
         WriteMode.IsEnabled = idle && WriteMode.Items.Count > 1;

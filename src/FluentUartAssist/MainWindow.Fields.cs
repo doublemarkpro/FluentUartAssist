@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         WriteFieldValue.IsEnabled = _busCancel == null && g.Group.Function == 3 && g.Group.Fields.Length > 0;
         ToolTipService.SetToolTip(WriteFieldValue, "请停止轮询，选择保持寄存器中的数值字段");
         var fields = g.Group.Fields;
+        FieldEmpty.Visibility = ShowFlash(fields.Length == 0);
         RefreshRows(FieldRows, fields.Select(f => f.Decode(g.Bytes)).ToArray());
         if (fields.Length != 0) FieldRows.SelectedIndex = Math.Clamp(index, 0, fields.Length - 1);
         FieldHint.Text = fields.Length == 0 ? "新建字段，自定义解析读取到的字节。" : $"{fields.Length} 个字段   ·   双击编辑并预览字节序";

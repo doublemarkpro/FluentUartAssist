@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using RailPath = Microsoft.UI.Xaml.Shapes.Path;
 using Windows.Graphics;
 using WinRT.Interop;
 
@@ -59,14 +60,21 @@ public sealed partial class MainWindow
 
     private void LabelRail(ToggleButton button, ToolTarget target)
     {
-        var icon = (UIElement)button.Content;
+        var icon = (RailPath)button.Content;
         button.Content = null;
         var caption = new TextBlock { Text = target.Title, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-        var line = new Grid { ColumnDefinitions = { new() { Width = new GridLength(38) }, new() { Width = GridLength.Auto } } };
+        // Shape.Stroke does not inherit the ToggleButton's checked foreground.
+        void UpdateGlyph(object sender, RoutedEventArgs args) =>
+            icon.Style = (Style)RailHost.Resources[button.IsChecked == true ? "SelectedRailGlyph" : "RailGlyph"];
+        button.Checked += UpdateGlyph;
+        button.Unchecked += UpdateGlyph;
+        if (button.IsChecked == true) UpdateGlyph(button, new());
+        var line = new Grid { ColumnDefinitions = { new() { Width = new GridLength(40) }, new() { Width = GridLength.Auto } } };
         Grid.SetColumn(caption, 1);
-        line.Children.Add(new Grid { Children = { icon }, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        line.Children.Add(icon);
         line.Children.Add(caption);
-        button.HorizontalContentAlignment = HorizontalAlignment.Left;
         button.Content = line;
         _labels[button] = caption;
         ToolTipService.SetToolTip(button, target.Title + " · 拖动或右键独立显示");

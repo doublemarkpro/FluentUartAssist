@@ -79,7 +79,8 @@ public sealed partial class MainWindow
         _editingRail = editing;
         FindToolButton.Visibility = RailScroll.Visibility = RailFoot.Visibility = ShowFlash(!editing);
         CancelPages.Visibility = ResetPages.Visibility = PageEditScroll.Visibility = RailEditSurface.Visibility = ShowFlash(editing);
-        SortGlyph.Glyph = editing ? "\uE73E" : "\uE8CB";
+        SortGlyph.Visibility = ShowFlash(!editing);
+        ConfirmGlyph.Visibility = ShowFlash(editing);
         string hint = editing ? "确认页面顺序" : "调整页面顺序";
         AutomationProperties.SetName(SortPages, hint);
         ToolTipService.SetToolTip(SortPages, hint);

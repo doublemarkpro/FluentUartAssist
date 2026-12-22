@@ -94,11 +94,11 @@
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
-                        <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsHitTestVisible="False">
-                            <FontIcon Glyph="&#xE702;" FontSize="32" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                            <TextBlock x:Name="EmptyText" Text="扫描并连接 BLE 设备" HorizontalAlignment="Center"/>
-                            <TextBlock Text="支持 Read、Write、Notify 和 Indicate" Style="{StaticResource Hint}"/>
-                        </StackPanel>
+                        <Grid x:Name="Empty" VerticalAlignment="Center" RowDefinitions="*,Auto,Auto" RowSpacing="8" IsHitTestVisible="False">
+                            <ContentControl x:Name="EmptyArt" Style="{StaticResource WorkspaceArt}" Template="{StaticResource BluetoothArt}"/>
+                            <TextBlock Grid.Row="1" x:Name="EmptyText" Text="扫描并连接 BLE 设备" TextAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Grid.Row="2" Text="支持 Read、Write、Notify 和 Indicate" Style="{StaticResource Hint}" TextAlignment="Center" TextWrapping="Wrap"/>
+                        </Grid>
                     </Grid>
                     <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14" Padding="12,7">
                         <TextBlock x:Name="TxCount" Style="{StaticResource Hint}" FontWeight="SemiBold"/>
