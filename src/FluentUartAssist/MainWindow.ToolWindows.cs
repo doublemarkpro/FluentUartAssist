@@ -195,6 +195,7 @@ public sealed partial class MainWindow
             window.Surface.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(TerminalShortcuts), true);
             _floating.Add(page, new(target, window, parent, index));
             EndReorder(false);
+            if (page == PowerLayout) ReleasePowerDropTarget();
             parent.Children.Remove(page);
             window.Host.Children.Add(page);
             page.Visibility = Visibility.Visible;
@@ -275,6 +276,8 @@ public sealed partial class MainWindow
     {
         var page = entry.Target.Page;
         var window = entry.Window;
+        // Unloaded can arrive after the floating HWND has already been destroyed.
+        if (page == PowerLayout) ReleasePowerDropTarget();
         _floating.Remove(page);
         if (_activeTool == window) _activeTool = null;
         foreach (var bar in new UIElement[] { SerialBar, TcpBar })

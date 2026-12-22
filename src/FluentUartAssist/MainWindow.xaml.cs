@@ -183,6 +183,7 @@ public sealed partial class MainWindow : Window
         SaveFlashProfiles();
         SavePreferences();
         _closed = true;
+        ReleasePowerDropTarget();
         _benchSearch?.Cancel();
         if (_benchRecording) _benchRecorder.Stop();
         _logicJob?.Cancel();
