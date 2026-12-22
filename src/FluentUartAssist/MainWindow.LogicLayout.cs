@@ -32,8 +32,10 @@ public sealed partial class MainWindow
     private int _resizePin;
     private int _resizeHeight;
     private LogicLaneLayout LogicRows() => new(VisibleLogicPins, ChannelHeight);
-    private double ChannelHeight(int pin) => _channelStyles.GetValueOrDefault(pin)?.Height ?? 57;
-    private ChannelStyle StyleOf(int pin) => _channelStyles.TryGetValue(pin, out var style) ? style : new(pin);
+    private int DefaultChannelHeight => _logic is { Pending: true } && _visiblePins.Count > 0
+        ? Math.Clamp((int)(LogicScroll.ActualHeight / _visiblePins.Count), 57, ChannelStyle.Maximum) : 57;
+    private double ChannelHeight(int pin) => _channelStyles.GetValueOrDefault(pin)?.Height ?? DefaultChannelHeight;
+    private ChannelStyle StyleOf(int pin) => _channelStyles.TryGetValue(pin, out var style) ? style : new(pin, Height: DefaultChannelHeight);
     private SolidColorBrush ChannelBrush(int pin) =>
         StyleOf(pin).Rgb is uint rgb ? new(ColorOf(rgb)) : LogicBrush(pin);
 
@@ -60,7 +62,7 @@ public sealed partial class MainWindow
     {
         if (StyleOf(channel.Id).Name is { Length: > 0 } name) return name;
         if (channel.Name != "" && channel.Name != channel.Id.ToString()) return channel.Name;
-        return _byPin.TryGetValue(channel.Id, out var group) ? group[0].Bus : "数字";
+        return _byPin.TryGetValue(channel.Id, out var group) ? group[0].Bus : "";
     }
 
     private void RestorePresentation(LogicPresentation? view)

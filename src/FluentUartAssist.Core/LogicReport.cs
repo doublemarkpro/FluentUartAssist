@@ -13,27 +13,43 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
     public string? Failure { get; init; }
     public string? EmptyReason => Failure != null ? "解码失败 · " + Failure :
         capture.Channels.All(c => c.Edges.Length == 0) ? "所有通道均无跳变，请检查接线和采集区间。" :
+        plan.Buses.Length == 0 ? "请先添加解码器。" :
         Pending ? "尚未解析，请核对通道和参数后点击「立即解析」。" :
         frames.Length != 0 ? null :
         plan.Buses.All(b => capture.Channel(b.A).Edges.Length == 0) ? "所选信号或时钟无跳变，请更换通道。" :
         "没有解出完整报文，请检查信号、速率和协议设置。";
 
-    // A proposed bus is not evidence of a successful decode.
-    public static LogicReport Inspect(LogicCapture data, LogicReport? previous, bool live, CancellationToken token = default)
+    // A new acquisition inherits compatible settings, never decoded data or a speculative bus.
+    public static LogicReport Prepare(LogicCapture data, LogicReport? previous = null)
+    {
+        if (previous != null && previous.Plan.Buses.SelectMany(b => b.Pins).All(id => data.Channels.Any(c => c.Id == id)))
+            return new(data, previous.Plan, [], previous.Field) { Pending = true };
+        return new(data, new(data.Buses), []) { Pending = true };
+    }
+
+    public LogicReport Decode(CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        bool reuse = live && previous != null && previous.Plan.Buses.SelectMany(b => b.Pins)
-            .All(id => data.Channels.Any(c => c.Id == id));
-        var plan = reuse ? previous!.Plan : new LogicPlan(data.Buses.Length > 0 ? data.Buses :
-            [new(LogicKind.Uart, data.Channels.MaxBy(c => c.Edges.Length)!.Id,
-                Baud: (int)Math.Clamp(data.Rate / 4, 1, 115200))]);
-        if (live && !reuse) return new(data, plan, []) { Pending = true };
-        var field = reuse ? previous!.Field : null;
-        try { return new(data, plan, LogicDecoder.Decode(data, plan, token), field); }
+        if (plan.Buses.Length == 0) return this;
+        try { return new(capture, plan, LogicDecoder.Decode(capture, plan, token), field); }
         catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
         {
-            return new(data, plan, [], field) { Failure = ex.Message };
+            return new(capture, plan, [], field) { Failure = ex.Message };
         }
+    }
+
+    public LogicReport WithoutDecoder(int index)
+    {
+        var buses = plan.Buses.ToList();
+        buses.RemoveAt(index);
+        if (buses.Count == 0) return new(capture, new([]), []) { Pending = true };
+        bool Serial(int pin) => buses.Any(b => b.A == pin && b.Kind is LogicKind.Uart or LogicKind.Modbus);
+        bool pair = Serial(plan.Tx) && Serial(plan.Rx);
+        bool mixed = plan.Mixed && buses.Any(b => b.Kind == LogicKind.Uart);
+        bool protocol = buses.Any(b => b.UseProtocol && b.Kind != LogicKind.Modbus && (!mixed || b.Kind == LogicKind.Uart));
+        var remaining = plan with { Buses = buses.ToArray(), Tx = pair ? plan.Tx : -1, Rx = pair ? plan.Rx : -1,
+            Protocol = protocol ? plan.Protocol : null, Mixed = mixed && protocol };
+        return new(capture, remaining, [], field) { Pending = true };
     }
 
     public LogicFrame[] Frames => frames;

@@ -12,11 +12,20 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
     public int Saved => Volatile.Read(ref _saved);
     private int _saved;
     private int _immediate;
-    private int _scale = LiveStrip.DefaultScale(settings.Rate);
+    // Zero is the auto-fit state. A manual zoom always starts from the visible history.
+    private int _scale = rolling ? 0 : LiveStrip.DefaultScale(settings.Rate);
+    private long _previewCount;
+    public bool FullHistory => Volatile.Read(ref _scale) == 0;
+    public void ShowAll() => Volatile.Write(ref _scale, 0);
+    public int Depth => settings.Depth;
     public int Scale
     {
-        get => Volatile.Read(ref _scale);
-        set => Volatile.Write(ref _scale, LiveStrip.ClampScale(settings.Rate, value));
+        get
+        {
+            int scale = Volatile.Read(ref _scale);
+            return scale != 0 ? scale : LiveStrip.Cover(Volatile.Read(ref _previewCount));
+        }
+        set => Volatile.Write(ref _scale, LiveStrip.ClampScale(value));
     }
     public void ResetZoom() => Scale = LiveStrip.DefaultScale(settings.Rate);
 
@@ -65,7 +74,9 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                     if (Interlocked.Exchange(ref _immediate, 0) != 0) current.TriggerNow();
                     if (timer.ElapsedMilliseconds < 65 && !current.Done) return;
                     timer.Restart();
-                    preview(new(current.Received, current.Completed, Saved, current.Waiting, current.Live(Scale)));
+                    Volatile.Write(ref _previewCount, current.Received);
+                    int scale = Volatile.Read(ref _scale);
+                    preview(new(current.Received, current.Completed, Saved, current.Waiting, current.Live(scale, scale == 0)));
                 }
                 try
                 {

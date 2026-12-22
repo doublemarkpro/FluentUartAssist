@@ -82,10 +82,13 @@ public sealed partial class MainWindow
             _resultsMode = mode;
             ArrangeLogicPanels();
         }
-        menu.Items.Add(WaveItem("报文与详情", () => Show(0), LogicBody.ActualWidth >= 550));
-        menu.Items.Add(WaveItem("只看报文列表", () => Show(1)));
-        menu.Items.Add(WaveItem("只看报文详情", () => Show(2)));
-        menu.Items.Add(new MenuFlyoutSeparator());
+        if (_logic is { Pending: false })
+        {
+            menu.Items.Add(WaveItem("报文与详情", () => Show(0), LogicBody.ActualWidth >= 550));
+            menu.Items.Add(WaveItem("只看报文列表", () => Show(1)));
+            menu.Items.Add(WaveItem("只看报文详情", () => Show(2)));
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
         menu.Items.Add(WaveItem("仅显示有跳变的通道", () =>
         {
             _visiblePins.Clear();
@@ -158,10 +161,16 @@ public sealed partial class MainWindow
 
     private async void RunCurrentDecoder(object sender, RoutedEventArgs args)
     {
-        if (_capture is not { } cap || _logic is not { } report) return;
+        if (_logic is not { } report) return;
+        if (report.Plan.Buses.Length == 0)
+        {
+            LogicDecode.IsChecked = true;
+            ToggleLogicPane(LogicDecode, new());
+            return;
+        }
         await LogicWork("解码", async token =>
         {
-            var result = await Task.Run(() => LogicReport.Inspect(cap, report, true, token), token);
+            var result = await Task.Run(() => report.Decode(token), token);
             token.ThrowIfCancellationRequested();
             SetLogicReport(result);
             if (result.Failure != null) Notify(result.EmptyReason!, InfoBarSeverity.Warning);

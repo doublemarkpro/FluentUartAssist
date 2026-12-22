@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && width >= 625);
         LogicHeading.Text = width < 740 ? "逻辑" : "逻辑分析仪";
         LogicLink.Visibility = ShowFlash(width >= 810);
-        LogicFile.Visibility = ShowFlash(width >= 900);
+        LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 900);
         foreach (var button in LogicToolbar.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>())
         {
             button.Padding = new Thickness(width < 560 ? 8 : 11, 5, width < 560 ? 8 : 11, 6);
@@ -68,11 +68,23 @@ public sealed partial class MainWindow
             ToggleLogicPane(this, new());
     }
 
+    private void OpenDecoders(object sender, RoutedEventArgs args)
+    {
+        ToggleLogicPane(sender, args);
+        if (LogicDecode.IsChecked == true && _logic is { Pending: true, Plan.Buses.Length: > 0 })
+            RunCurrentDecoder(sender, args);
+    }
+
     private void RefreshDecoderRows()
     {
-        if (_logic == null || DecodePane.Visibility != Visibility.Visible) return;
-        DecodeNow.Content = _logic.Pending ? "立即解析" : "重新解析";
+        if (_logic == null) return;
+        bool configured = _logic.Plan.Buses.Length > 0;
+        DecoderHint.Visibility = ShowFlash(!configured);
+        DecodeNow.Visibility = ShowFlash(configured);
+        LogicSelect.IsEnabled = configured && _logicJob == null;
         DecoderRows.Children.Clear();
+        if (DecodePane.Visibility != Visibility.Visible) return;
+        DecodeNow.Content = _logic.Pending ? "立即解析" : "重新解析";
         foreach (var shortcut in DecoderShortcuts.Children.OfType<Button>())
         {
             bool needsPair = shortcut.Tag is "Spi" or "I2c";
@@ -89,8 +101,39 @@ public sealed partial class MainWindow
             };
             ToolTipService.SetToolTip(link, "编辑此解码器");
             link.Click += ConfigureLogic;
-            DecoderRows.Children.Add(link);
+            var remove = new Button
+            {
+                Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 }, Tag = link.Tag,
+                Style = (Style)Root.Resources["LogTool"]
+            };
+            ToolTipService.SetToolTip(remove, "删除解码器");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "删除 " + bus.Label);
+            remove.Click += RemoveDecoder;
+            var row = new Grid { ColumnSpacing = 4 };
+            row.ColumnDefinitions.Add(new());
+            row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(link);
+            row.Children.Add(remove);
+            DecoderRows.Children.Add(row);
         }
+    }
+
+    private async void RemoveDecoder(object sender, RoutedEventArgs args)
+    {
+        if (AnalysisBusy || _logic is not { } report || sender is not Button { Tag: int index } ||
+            (uint)index >= report.Plan.Buses.Length) return;
+        var reduced = report.WithoutDecoder(index);
+        await LogicWork("更新解码器", async token =>
+        {
+            var remaining = report.Pending || reduced.Plan.Buses.Length == 0
+                ? reduced : await Task.Run(() => reduced.Decode(token), token);
+            token.ThrowIfCancellationRequested();
+            if (remaining.Plan.Protocol == null && remaining.Field == null) _profileIndex = 0;
+            _logicAuto = false;
+            SetLogicReport(remaining);
+            if (remaining.Failure != null) Notify(remaining.EmptyReason!, InfoBarSeverity.Warning);
+        });
     }
 
     private async void ShowLogicQuality(object sender, RoutedEventArgs args)
@@ -137,6 +180,7 @@ public sealed partial class MainWindow
         LogicDrawer.IsHitTestVisible = enabled;
         DecodePane.IsEnabled = MeasurePane.IsEnabled = enabled;
         LogicDecode.IsEnabled = LogicMeasure.IsEnabled = LogicSettings.IsEnabled =
-            LogicSelect.IsEnabled = LogicAll.IsEnabled = enabled && _capture != null;
+            LogicAll.IsEnabled = enabled && _capture != null;
+        LogicSelect.IsEnabled = enabled && _logic is { Plan.Buses.Length: > 0 };
     }
 }

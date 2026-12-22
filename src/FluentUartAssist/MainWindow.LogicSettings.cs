@@ -54,7 +54,7 @@ public sealed partial class MainWindow
             var drafts = plan.Buses.ToList();
             var decoder = OptionsBox("当前解码器", [], -1);
             var add = new Button { Content = "添加", VerticalAlignment = VerticalAlignment.Bottom };
-            var remove = new Button { Content = "移除", VerticalAlignment = VerticalAlignment.Bottom };
+            var remove = new Button { Content = "删除", VerticalAlignment = VerticalAlignment.Bottom };
             var reset = new Button { Content = "还原", IsEnabled = cap.Buses.Length > 0, VerticalAlignment = VerticalAlignment.Bottom };
             ToolTipService.SetToolTip(reset, "还原文件中的解码器列表");
             var selector = FormLine(decoder, add, remove, reset);
@@ -129,10 +129,12 @@ public sealed partial class MainWindow
                 profile, keep, mixed, fields, values, split, response, note, validation } };
             var scroll = new ScrollViewer { MaxHeight = Math.Max(220, Math.Min(540, Root.ActualHeight - 235)), Content = stack, Padding = new Thickness(0, 0, 14, 0) };
             static void Show(UIElement e, bool yes) => e.Visibility = yes ? Visibility.Visible : Visibility.Collapsed;
-            int current = 0;
+            var dialog = Dialog("解码设置", scroll, "应用并解析", LogicLayout);
+            int current = -1;
             bool filling = false;
             void Update()
             {
+                if (current < 0) return;
                 var kind = (LogicKind)mode.SelectedIndex;
                 bool uart = kind is LogicKind.Uart or LogicKind.Modbus;
                 bool Any(LogicKind k) => kind == k || drafts.Where((_, i) => i != current).Any(d => d.Kind == k);
@@ -164,6 +166,7 @@ public sealed partial class MainWindow
             }
             void SaveDraft()
             {
+                if (current < 0) return;
                 int.TryParse(baud.Text, out int rate);
                 var kind = (LogicKind)mode.SelectedIndex;
                 LogicBus value = kind switch
@@ -183,11 +186,20 @@ public sealed partial class MainWindow
                 filling = true;
                 suggestions.Reset();
                 current = index;
-                var bus = drafts[index];
                 decoder.ItemsSource = drafts.Select((d, i) => DecoderTitle(i, d.Kind, d.A)).ToArray();
                 decoder.SelectedIndex = current;
-                remove.IsEnabled = drafts.Count > 1;
+                remove.IsEnabled = drafts.Count > 0;
                 add.IsEnabled = drafts.Count < 64;
+                foreach (var child in stack.Children.Skip(1)) Show(child, current >= 0);
+                dialog.PrimaryButtonText = current >= 0 ? "应用并解析" : "应用";
+                if (current < 0)
+                {
+                    filling = false;
+                    note.Text = "没有解码器。点击「应用」仅保留原始波形。";
+                    Show(note, true);
+                    return;
+                }
+                var bus = drafts[index];
                 mode.SelectedIndex = (int)bus.Kind;
                 format.SelectedIndex = (int)bus.Format;
                 encoding.SelectedIndex = (int)bus.TextEncoding;
@@ -208,7 +220,7 @@ public sealed partial class MainWindow
                 $"{index + 1} · {busTypes[(int)kind]} · {(pin < 0 ? "未选择" : $"CH{pin}")}";
             void RefreshTitle()
             {
-                if (filling || mode.SelectedIndex < 0) return;
+                if (filling || current < 0 || mode.SelectedIndex < 0) return;
                 filling = true;
                 var labels = drafts.Select((d, i) => DecoderTitle(i, d.Kind, d.A)).ToArray();
                 labels[current] = DecoderTitle(current, (LogicKind)mode.SelectedIndex, Pin(a));
@@ -222,17 +234,8 @@ public sealed partial class MainWindow
                 SaveDraft();
                 Select(decoder.SelectedIndex);
             };
-            bool proposal = _logic.Pending && sender is Button { Tag: string };
             void AddDecoder(LogicKind kind)
             {
-                if (proposal)
-                {
-                    // The initial live proposal is not an additional user-configured bus.
-                    proposal = false;
-                    if (drafts[0].Kind != kind) drafts[0] = LogicBus.Draft(kind, cap, [], ChannelName);
-                    Select(0);
-                    return;
-                }
                 if (drafts.Count >= 64) { validation.Text = "最多可配置 64 个解码器。"; return; }
                 SaveDraft();
                 drafts.Add(LogicBus.Draft(kind, cap, drafts, ChannelName));
@@ -252,33 +255,42 @@ public sealed partial class MainWindow
                 choices.Items.Add(item);
             }
             add.Flyout = choices;
-            remove.Click += (_, _) => { drafts.RemoveAt(current); Select(Math.Min(current, drafts.Count - 1)); };
+            remove.Click += (_, _) =>
+            {
+                drafts.RemoveAt(current);
+                bool Serial(int pin) => drafts.Any(d => d.A == pin && d.Kind is LogicKind.Uart or LogicKind.Modbus);
+                if (!Serial(Pin(tx)) || !Serial(Pin(rx))) tx.SelectedIndex = rx.SelectedIndex = 0;
+                if (drafts.Count == 0 || profile.SelectedIndex is 1 or 2 && !drafts.Any(d => d.UseProtocol && d.Kind != LogicKind.Modbus))
+                    profile.SelectedIndex = 0;
+                Select(Math.Min(current, drafts.Count - 1));
+            };
             reset.Click += (_, _) => { drafts = cap.Buses.ToList(); Select(0); };
             mode.SelectionChanged += (_, _) => { if (!filling) { suggestions.Reset(); RefreshTitle(); Update(); } };
             a.SelectionChanged += (_, _) => { suggestions.Reset(); RefreshTitle(); };
             profile.SelectionChanged += (_, _) => Update();
             mixed.Click += (_, _) => Update();
-            Select(sender is Button { Tag: int index } && index >= 0 && index < drafts.Count ? index : 0);
+            if (drafts.Count > 0)
+                Select(sender is Button { Tag: int index } && index >= 0 && index < drafts.Count ? index : 0);
             if (sender is Button { Tag: string name } && Enum.TryParse<LogicKind>(name, out var requested))
                 AddDecoder(requested);
-            if (sender is LogicBus shortcut)
+            else if (sender is LogicBus shortcut)
             {
                 int match = drafts.FindIndex(d => d.Kind == shortcut.Kind && d.A == shortcut.A);
                 if (match >= 0) Select(match);
-                else if (_logic.Pending) { drafts[0] = shortcut; Select(0); }
                 else if (drafts.Count < 64) { drafts.Add(shortcut); Select(drafts.Count - 1); }
                 else throw new ArgumentException("最多可配置 64 个解码器。");
             }
+            else if (drafts.Count == 0) AddDecoder(LogicKind.Uart);
             LogicPlan? next = null;
             PayloadField? nextField = null;
             int chosen = 0;
-            var dialog = Dialog("解码设置", scroll, "应用并解析", LogicLayout);
             dialog.PrimaryButtonClick += (_, e) =>
             {
                 try
                 {
                     SaveDraft();
                     var buses = drafts.ToArray();
+                    if (buses.Length == 0) { next = new([]); return; }
                     for (int i = 0; i < buses.Length; i++)
                     {
                         var d = buses[i];
@@ -322,7 +334,14 @@ public sealed partial class MainWindow
                     scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
                 }
             };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || next == null || _closed) return;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || next == null || _closed || _capture != cap || AnalysisBusy) return;
+            if (next.Buses.Length == 0)
+            {
+                _profileIndex = 0;
+                _logicAuto = false;
+                SetLogicReport(new(cap, next, []) { Pending = true });
+                return;
+            }
             await LogicWork("解码", async token =>
             {
                 string? selectedPath = _protocolPath;

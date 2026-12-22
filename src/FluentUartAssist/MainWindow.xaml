@@ -381,9 +381,7 @@
             <Grid x:Name="WorkspaceHeader" Height="52" ColumnDefinitions="Auto,Auto,*,Auto">
                 <TextBlock x:Name="Heading" Text="串口终端" Style="{StaticResource PageHeading}"/>
                 <Grid Grid.ColumnSpan="3" x:Name="NetworkGrip" Visibility="Collapsed" Background="Transparent"
-                      ManipulationMode="None" ToolTipService.ToolTip="拖到目标位置松开，独立显示网络调试窗口">
-                    <ContentPresenter ContentTemplate="{StaticResource CommandGrip}" Content="拖动" HorizontalAlignment="Left" Margin="96,0,0,0"/>
-                </Grid>
+                      ManipulationMode="None" ToolTipService.ToolTip="拖动标题，在独立窗口中显示网络调试"/>
                 <Button x:Name="FloatNetwork" Grid.Column="3" VerticalAlignment="Center" Click="DetachNetworkClicked"
                         Visibility="Collapsed" ToolTipService.ToolTip="在独立窗口中显示，主窗口返回串口终端">
                     <StackPanel Orientation="Horizontal" Spacing="7">
@@ -1293,7 +1291,8 @@
                         <ToggleButton x:Name="LogicTrigger" Click="ToggleLogicPane" AutomationProperties.Name="触发">
                             <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Width="14" Height="14" Data="M0,11 H6 V4 L4,6 L3,5 L6.75,1 L10.5,5 L9.5,6 L7.5,4 V12.5 H0 Z M9,1 H14 V2.5 H9 Z"/><TextBlock Text="触发"/></StackPanel>
                         </ToggleButton>
-                        <ToggleButton x:Name="LogicDecode" Click="ToggleLogicPane" AutomationProperties.Name="解码" IsEnabled="False">
+                        <ToggleButton x:Name="LogicDecode" Click="OpenDecoders" AutomationProperties.Name="解码" IsEnabled="False"
+                                      ToolTipService.ToolTip="添加解码器，或使用已配置的解码器解析本次波形">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE943;" FontSize="14"/><TextBlock Text="解码"/></StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="LogicMeasure" Click="ToggleLogicPane" AutomationProperties.Name="测量" IsEnabled="False">
@@ -1424,14 +1423,15 @@
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="1" x:Name="LivePanel" Visibility="Collapsed" Style="{StaticResource Panel}" Background="{ThemeResource Paper}" RowDefinitions="Auto,*,Auto" Padding="14" RowSpacing="8">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="4">
                         <ProgressRing Width="16" Height="16" IsActive="True" Margin="0,0,4,0"/>
                         <TextBlock Grid.Column="1" x:Name="LiveHeading" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <TextBlock Grid.Column="2" x:Name="LiveSpan" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <Button Grid.Column="3" Style="{StaticResource LogTool}" Click="LiveZoom" Tag="out" AutomationProperties.Name="缩小实时波形" ToolTipService.ToolTip="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="14"/></Button>
                         <Button Grid.Column="4" Style="{StaticResource LogTool}" Click="LiveZoom" Tag="in" AutomationProperties.Name="放大实时波形" ToolTipService.ToolTip="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
                         <Button Grid.Column="5" Style="{StaticResource SubtleButtonStyle}" Click="LiveZoom" Tag="reset" Content="复位" ToolTipService.ToolTip="恢复实时视窗的默认跨度"/>
-                        <Button Grid.Column="6" Content="停止" Click="StopAcquisition"/>
+                        <ToggleButton Grid.Column="6" x:Name="LiveAll" Content="全程" Click="ToggleLiveHistory" ToolTipService.ToolTip="显示从开始至今的全部波形概览，随采集自动缩放。保存范围由采集模式决定。"/>
+                        <Button Grid.Column="7" Content="停止" Click="StopAcquisition"/>
                     </Grid>
                     <Canvas x:Name="LiveCanvas" Grid.Row="1" Background="Transparent" PointerWheelChanged="LiveWheel" DoubleTapped="ResetLiveView" AutomationProperties.Name="实时波形，滚轮缩放，双击复位"/>
                     <TextBlock x:Name="LiveStats" Grid.Row="2" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
@@ -1520,6 +1520,7 @@
                                 <Button Grid.Column="3" Tag="Modbus" Content="+ RTU" Click="ConfigureLogic" ToolTipService.ToolTip="添加 Modbus RTU 解码器" Padding="2,4" FontSize="13" HorizontalAlignment="Stretch"/>
                             </Grid>
                             <StackPanel x:Name="DecoderRows" Spacing="4"/>
+                            <TextBlock x:Name="DecoderHint" Style="{StaticResource Caption}" Text="选择上方总线添加解码器，应用后显示报文和详情。" TextWrapping="Wrap"/>
                             <Button x:Name="QualitySummary" AutomationProperties.Name="解码质量" Click="ShowLogicQuality" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     ToolTipService.ToolTip="查看当前列表的通道统计和异常原因" Padding="9,6" Visibility="Collapsed">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">

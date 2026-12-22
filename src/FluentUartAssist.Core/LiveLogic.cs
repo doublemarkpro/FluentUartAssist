@@ -24,21 +24,26 @@ public sealed record SampleProfile(int Channels, long Maximum)
 // at least one transition, even when a single-sample pulse is far below pixel width.
 public sealed record LiveStrip(long Rate, int[] Pins, long First, long End, long Stride, uint[] Columns)
 {
-    public long Span => Stride * Columns.Length;
+    // Full history uses only the populated part of the last bucket, including its newest pulse.
+    public bool FullHistory { get; init; }
+    public long Span => FullHistory ? Math.Max(1, End - First) : Stride * Columns.Length;
+    public const int MaxScale = 62;
     public static int DefaultScale(long rate) => BitOperations.Log2((ulong)rate);
-    public static int ClampScale(long rate, int scale) => Math.Clamp(scale, 6, DefaultScale(rate) + 7);
+    public static int ClampScale(int scale) => Math.Clamp(scale, 6, MaxScale);
+    public static int Cover(long count) => ClampScale(BitOperations.Log2((ulong)Math.Max(1, count - 1)) + 1);
 
     public void Draw(Span<uint> pixels, int width, int stroke, uint[] colors)
     {
         pixels.Clear();
         int height = pixels.Length / width;
         int used = (int)((End - First + Stride - 1) / Stride);
+        double perPixel = Span / (double)Stride / width;
         uint previous = 0;
         for (int x = 0; x < width; x++)
         {
-            int start = x * Columns.Length / width;
+            int start = (int)(x * perPixel);
             if (start >= used) break;
-            int end = Math.Min(used, Math.Max(start + 1, (x + 1) * Columns.Length / width));
+            int end = x == width - 1 ? used : Math.Min(used, Math.Max(start + 1, (int)((x + 1) * perPixel)));
             uint bits = Columns[start];
             for (int i = start + 1; i < end; i++) bits |= Columns[i];
             for (int lane = 0; lane < Pins.Length; lane++)
@@ -61,11 +66,13 @@ public sealed record LiveStrip(long Rate, int[] Pins, long First, long End, long
 
 public sealed partial class LogicSampler
 {
-    private const int StripWidth = 2048;
+    private const int WidthBits = 11;
+    private const int StripWidth = 1 << WidthBits;
     private const int HistorySize = StripWidth * 2;
     // Each level stores complete, aligned groups of 64, 128, 256, ... samples.
     // The producer alone touches this history. UI snapshots have a fixed upper bound.
-    private readonly uint[][] _levels = Enumerable.Range(0, 20).Select(_ => new uint[HistorySize]).ToArray();
+    private readonly uint[][] _levels = Enumerable.Range(0, LiveStrip.MaxScale - WidthBits - 6 + 1)
+        .Select(_ => new uint[HistorySize]).ToArray();
 
     private void AppendLevels(uint levels)
     {
@@ -80,9 +87,9 @@ public sealed partial class LogicSampler
         }
     }
 
-    public LiveStrip Live(int scale)
+    public LiveStrip Live(int scale, bool fullHistory = false)
     {
-        long span = 1L << LiveStrip.ClampScale(_settings.Rate, scale);
+        long span = 1L << (fullHistory ? LiveStrip.Cover(Received) : LiveStrip.ClampScale(scale));
         int width = (int)Math.Min(StripWidth, span);
         long step = span / width;
         long first = Math.Max(0, (Received + step - 1) / step - width) * step;
@@ -119,6 +126,6 @@ public sealed partial class LogicSampler
                 tail += size;
             }
         }
-        return new(_settings.Rate, _pins, first, Received, step, columns);
+        return new(_settings.Rate, _pins, first, Received, step, columns) { FullHistory = fullHistory };
     }
 }

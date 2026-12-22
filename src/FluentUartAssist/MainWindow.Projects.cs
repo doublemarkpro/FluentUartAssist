@@ -57,7 +57,7 @@ public sealed partial class MainWindow
                 _left, _right, _a, _b, _rangeStart, _rangeEnd, LogicSnap.IsChecked == true, LogicFormat,
                 _profileIndex == 2 ? _protocolPath : null, _profileIndex == 1, plan.Mixed,
                 plan.Tx, plan.Rx, plan.TimeoutMs, plan.GapChars, plan.SplitLines, r.Field, _logicOrder,
-                new(_channelStyles.Values.ToArray(), _waveSplit, _timeMarks, _listShare, _drawerWidth));
+                new(_channelStyles.Values.ToArray(), _waveSplit, _timeMarks, _listShare, _drawerWidth), r.Pending);
         }
         if ((all || power || _timeline != null) && _power is { } log && _measuring is { } trace)
             meter = new(_powerPath, log.Count, log.Interval, trace.Key, _powerHidden.ToArray(),

@@ -124,17 +124,14 @@ public sealed partial class MainWindow
 
     private async Task PickLogic()
     {
-        await LogicWork("读取采集并解码", async token =>
+        await LogicWork("读取采集文件", async token =>
         {
             var path = await PickOpen(".dsl");
             if (path == null || _closed) return;
             var cap = await Task.Run(() => LogicCapture.Open(path, token), token);
             token.ThrowIfCancellationRequested();
-            var report = await Task.Run(() => LogicReport.Inspect(cap, null, false, token), token);
-            token.ThrowIfCancellationRequested();
             SetTimeline(null);
-            InstallCapture(path, cap, report);
-            if (report.Failure != null) Notify(report.EmptyReason!, InfoBarSeverity.Warning);
+            InstallCapture(path, cap, LogicReport.Prepare(cap));
         });
     }
 
@@ -143,7 +140,7 @@ public sealed partial class MainWindow
         EndChannelMove(false);
         _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();
         _capture = cap;
-        if (_sampleStop == null && (LogicAcquire.IsChecked == true || LogicTrigger.IsChecked == true))
+        if (LogicDecode.IsChecked == true || _sampleStop == null && (LogicAcquire.IsChecked == true || LogicTrigger.IsChecked == true))
             ToggleLogicPane(this, new());
         SizeLogicToolbar();
         CancelLogicClick();
@@ -176,6 +173,7 @@ public sealed partial class MainWindow
     private void SetLogicReport(LogicReport report, LogicFrame? keep = null)
     {
         _logic = report;
+        LayoutLinked();
         RefreshDecoderRows();
         _byPin.Clear();
         foreach (var group in report.Frames.GroupBy(x => x.Channel)) _byPin[group.Key] = group.ToArray();
@@ -185,6 +183,7 @@ public sealed partial class MainWindow
                 g.Key == LogicKind.Spi ? "SPI" : "I²C")) : string.Join("   ", report.Plan.Buses.Select(x => x.Label));
         var spec = report.Plan.Protocol;
         string profile = spec == null ? report.Field?.Format ?? "" : spec.Name == "" ? "自定义协议" : spec.Name;
+        LogicSummary.Visibility = ShowFlash(!report.Pending);
         LogicSummary.Text = (report.Plan.Mixed ? "混合解析    ·    " : "") + source + (profile == "" ? "" : "    ·    " + profile);
         ToolTipService.SetToolTip(LogicSummary, string.Join("\n", report.Plan.Buses.Select(b => b.Label + " · " + b.Format).Append(profile)).Trim());
         if (keep != null)
@@ -207,6 +206,17 @@ public sealed partial class MainWindow
         if (_logic is not { } report || _capture is not { } cap || _listing) return;
         _logicSearch.Stop();
         _logicFilterJob?.Cancel();
+        if (report.Pending)
+        {
+            _listed = [];
+            LogicList.ItemsSource = null;
+            LogicNoRows.Visibility = QualitySummary.Visibility = Visibility.Collapsed;
+            LogicExport.IsEnabled = LogicPrev.IsEnabled = LogicNext.IsEnabled = false;
+            ShowLogicDetail();
+            LogicFooter.Text = $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Count:N0} 样点   ·   {cap.Ms(cap.Count):0.###} ms";
+            ScheduleLogicDraw();
+            return;
+        }
         int i = LogicFilter.SelectedIndex;
         int pin = i < 0 ? -1 : _filterPins[i];
         bool errors = LogicErrors.IsChecked == true;
@@ -244,7 +254,7 @@ public sealed partial class MainWindow
         QualitySummary.Visibility = ShowFlash(_listed.Length > 0);
         QualityLabel.Text = _listed.Length == 0 ? "" :
             $"当前列表  ·  正常 {100d * (_listed.Length - bad) / _listed.Length:0.##}%  ·  {bad:N0} 异常";
-        string result = report.Failure != null ? "解码失败" : report.Pending ? "尚未解析" :
+        string result = report.Failure != null ? "解码失败" :
             $"{_listed.Length:N0} 帧  ·  {bad:N0} 异常";
         LogicFooter.Text = $"{result}     {scope}     " +
             $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Ms(cap.Count):0.###} ms   ·   离线";

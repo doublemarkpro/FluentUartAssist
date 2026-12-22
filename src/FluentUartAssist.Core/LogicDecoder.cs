@@ -23,7 +23,8 @@ public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int
             var template = existing.LastOrDefault(d => d.Kind == kind) ?? new LogicBus(kind, lines[0].Id);
             int baud = template.Baud > 0 && template.Baud <= capture.Rate / 4
                 ? template.Baud : (int)Math.Clamp(capture.Rate / 4, 1, 115200);
-            return template with { A = lines[0].Id, Baud = baud };
+            var signal = existing.Count == 0 ? lines.MaxBy(ch => ch.Edges.Length)! : lines[0];
+            return template with { A = signal.Id, Baud = baud };
         }
         if (lines.Length < 2) throw new ArgumentException("SPI 和 I²C 至少需要两路信号，请检查采集通道。");
 

@@ -86,6 +86,21 @@ public class BenchTests
         [new LogicBus(LogicKind.Uart, 0)], [0], 50, 8000, 150, 4000, 100, 5000, true, WireDisplay.Hex);
 
     [Fact]
+    public void WaveformOnlyProjectRetainsPendingSettingsWithoutRunningThem()
+    {
+        var capture = new LogicCapture(Setup.Rate, Setup.Count, [new(0, "", true, [10, 20])], []);
+        var saved = Setup with { Pending = true, Decoders = [new(LogicKind.Uart, 0, Baud: 400000)] };
+        var pending = saved.Decode(capture, null, default);
+        Assert.True(pending.Pending);
+        Assert.Null(pending.Failure);
+        Assert.Contains("采样率", pending.Decode().Failure);
+        var cleared = (Setup with { Decoders = [] }).Decode(capture, null, default);
+        Assert.True(cleared.Pending);
+        Assert.Empty(cleared.Plan.Buses);
+        Assert.Throws<ArgumentException>(() => (saved with { Decoders = [new(LogicKind.Uart, 7)] }).Decode(capture, null, default));
+    }
+
+    [Fact]
     public void ProjectReferencesFilesInsteadOfEmbeddingTheirContents()
     {
         var dir = Directory.CreateTempSubdirectory();

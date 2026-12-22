@@ -10,30 +10,61 @@ public sealed class LogicInspectionTests
         [new(2, "idle", true, []), new(4, "TX", true, [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000])], []);
 
     [Fact]
-    public void FreshCaptureIsOnlyAProposalAndDoesNotHideFailures()
+    public void FreshCaptureStartsWithRawWaveformsAndOnlyExplicitDecodeReportsFailure()
     {
-        var first = LogicReport.Inspect(_cap, null, true);
+        var first = LogicReport.Prepare(_cap);
         Assert.True(first.Pending);
-        Assert.Contains("尚未", first.EmptyReason);
-        Assert.Equal(4, first.Plan.Buses.Single().A);
-        var failed = LogicReport.Inspect(_cap with { Rate = 10000 }, first, true);
+        Assert.Empty(first.Plan.Buses);
+        var draft = LogicBus.Draft(LogicKind.Uart, _cap, []);
+        Assert.Equal(4, draft.A);
+        var prepared = LogicReport.Prepare(_cap with { Rate = 10000, Buses = [draft] });
+        Assert.Null(prepared.Failure);
+        Assert.Contains("尚未", prepared.EmptyReason);
+        var failed = prepared.Decode();
         Assert.Contains("采样率", failed.Failure);
         Assert.Contains("解码失败", failed.EmptyReason);
-        var idle = LogicReport.Inspect(_cap with { Channels = [_cap.Channels[0]] }, first, true);
+        var idle = LogicReport.Prepare(_cap with { Channels = [_cap.Channels[0]] }, failed);
         Assert.Contains("无跳变", idle.EmptyReason);
-        Assert.Equal(2, idle.Plan.Buses.Single().A);
+        Assert.Empty(idle.Plan.Buses);
     }
 
     [Fact]
     public void RepeatKeepsDecoderAndFieldAndCanBeCancelled()
     {
         var report = new LogicReport(_cap, new([new(LogicKind.Uart, 4, Baud: 10000)]), [], new());
-        var next = LogicReport.Inspect(_cap, report, true);
+        var prepared = LogicReport.Prepare(_cap, report);
+        Assert.True(prepared.Pending);
+        Assert.Same(report.Plan, prepared.Plan);
+        Assert.Empty(prepared.Frames);
+        var next = prepared.Decode();
         Assert.Same(report.Field, next.Field);
         Assert.False(next.Pending);
         Assert.Null(next.EmptyReason);
         Assert.Equal(0x55, Assert.Single(next.Frames).Bytes.Single());
-        Assert.Throws<OperationCanceledException>(() => LogicReport.Inspect(_cap, report, true, new(true)));
+        var again = LogicReport.Prepare(_cap, next);
+        Assert.Empty(again.Frames);
+        Assert.True(again.Pending);
+        Assert.Throws<OperationCanceledException>(() => again.Decode(new(true)));
+    }
+
+    [Fact]
+    public void DeletingDecoderClearsDependentPairAndLastRemovalSurvivesRecapture()
+    {
+        var plan = new LogicPlan([new(LogicKind.Uart, 2), new(LogicKind.Uart, 4, Baud: 10000)], Tx: 2, Rx: 4);
+        var report = new LogicReport(_cap, plan, [], new());
+        var remaining = report.WithoutDecoder(0);
+        Assert.Equal((-1, -1), (remaining.Plan.Tx, remaining.Plan.Rx));
+        Assert.Equal(4, Assert.Single(remaining.Plan.Buses).A);
+        Assert.Same(report.Field, remaining.Field);
+        var decoded = remaining.Decode();
+        Assert.Single(decoded.Frames);
+        var empty = decoded.WithoutDecoder(0);
+        Assert.Null(empty.Field);
+        Assert.True(empty.Pending);
+        Assert.Empty(empty.Frames);
+        Assert.Empty(LogicReport.Prepare(_cap, empty).Plan.Buses);
+        Assert.Empty(empty.Decode().Frames);
+        Assert.Equal(2, report.Plan.Buses.Length);
     }
 
     [Fact]

@@ -19,19 +19,36 @@ public sealed partial class MainWindow
     {
         var p = args.GetCurrentPoint(LiveCanvas).Properties;
         if (_liveSession == null || p.IsHorizontalMouseWheel || p.MouseWheelDelta == 0) return;
-        _liveSession.Scale -= Math.Sign(p.MouseWheelDelta);
+        ZoomLive(-Math.Sign(p.MouseWheelDelta));
         args.Handled = true;
     }
 
-    private void ResetLiveView(object sender, DoubleTappedRoutedEventArgs args) => _liveSession?.ResetZoom();
+    private void ResetLiveView(object sender, DoubleTappedRoutedEventArgs args) => ZoomLive(0);
+
+    private void ToggleLiveHistory(object sender, RoutedEventArgs args)
+    {
+        if (LiveAll.IsChecked == true) _liveSession?.ShowAll();
+        else ZoomLive(0);
+    }
+
+    private void ZoomLive(int delta)
+    {
+        if (_liveSession is not { } session) return;
+        if (delta == 0) session.ResetZoom();
+        else session.Scale += delta;
+        LiveAll.IsChecked = session.FullHistory;
+    }
 
     private void LiveZoom(object sender, RoutedEventArgs args)
     {
         if (_liveSession == null) return;
         string tag = (string)((Button)sender).Tag;
-        if (tag == "reset") _liveSession.ResetZoom();
-        else _liveSession.Scale += tag == "in" ? -1 : 1;
+        ZoomLive(tag == "reset" ? 0 : tag == "in" ? -1 : 1);
     }
+
+    private static string LiveDuration(double seconds) => seconds >= 86400 ? $"{seconds / 86400:0.###} 天" :
+        seconds >= 60 ? TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss\.fff") :
+        seconds >= 1 ? $"{seconds:0.###} s" : seconds >= .001 ? $"{seconds * 1e3:0.###} ms" : $"{seconds * 1e6:0.###} µs";
 
     private void ShowLiveFrame()
     {
@@ -40,10 +57,11 @@ public sealed partial class MainWindow
         SampleNow.IsEnabled = state.Waiting;
         var strip = state.Preview;
         double span = strip.Span / (double)strip.Rate;
-        LiveSpan.Text = span >= 1 ? $"{span:0.###} s" : span >= .001 ? $"{span * 1e3:0.###} ms" : $"{span * 1e6:0.###} µs";
-        string save = _rollingPreview ? "停止时保存最后一段" : $"已保存 {state.Saved} 段";
-        LiveStats.Text = $"已接收 {state.Received:N0} 样点 · {save}    滚轮缩放 · 双击复位";
-        SampleMessage($"{LiveHeading.Text} · {state.Received / (double)strip.Rate:0.000} s · {save}");
+        LiveSpan.Text = (strip.FullHistory ? "全程 " : "视窗 ") + LiveDuration(span);
+        string elapsed = LiveDuration(state.Received / (double)strip.Rate);
+        string save = _rollingPreview ? $"停止时最多保留最后 {LiveDuration(_liveSession!.Depth / (double)strip.Rate)}" : $"已保存 {state.Saved} 段";
+        LiveStats.Text = $"累计 {elapsed}  ·  {state.Received:N0} 样点  ·  {save}    滚轮缩放 · 双击复位";
+        SampleMessage($"{LiveHeading.Text} · {elapsed} · {save}");
         if (LogicLayout.Visibility != Visibility.Visible || LiveCanvas.XamlRoot == null) return;
 
         const double left = 46, top = 26;

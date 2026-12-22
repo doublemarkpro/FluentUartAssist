@@ -9,13 +9,13 @@ public sealed record LogicSetup(string File, long Rate, long Count, LogicBus[] D
     bool Snap, WireDisplay Display, string? ProtocolFile = null, bool SessionRule = false,
     bool Mixed = false, int Tx = -1, int Rx = -1, int Timeout = 1000, double Gap = 3.5,
     bool SplitLines = true, PayloadField? ManualField = null, int[]? ChannelOrder = null,
-    LogicPresentation? Presentation = null)
+    LogicPresentation? Presentation = null, bool Pending = false)
 {
     public LogicReport Decode(LogicCapture capture, FrameSpec? session, CancellationToken token)
     {
         if (Rate != capture.Rate || Count != capture.Count || !(0 <= Left && Left < Right && Right <= Count) ||
             !(0 <= A && A < B && B <= Count) || !(0 <= RangeStart && RangeStart < RangeEnd && RangeEnd <= Count) ||
-            Decoders is not { Length: > 0 and <= 64 } || Visible is not { Length: > 0 and <= 64 } ||
+            Decoders is not { Length: <= 64 } || Visible is not { Length: > 0 and <= 64 } ||
             !Enum.IsDefined(Display) || Decoders.Any(d => d == null || !Enum.IsDefined(d.Kind) || !Enum.IsDefined(d.Format) ||
                 !Enum.IsDefined(d.TextEncoding) ||
                 d.A < 0 || d.Kind == LogicKind.I2c && d.B < 0 || d.Kind == LogicKind.Spi && d.B < 0 && d.C < 0))
@@ -35,6 +35,12 @@ public sealed record LogicSetup(string File, long Rate, long Count, LogicBus[] D
         if ((SessionRule || Mixed) && spec == null) throw new InvalidDataException("缺少工程需要的解析规则。");
         ManualField?.Validate(FrameSpec.MaxSize);
         var plan = new LogicPlan(Decoders, spec, Tx, Rx, Timeout, Gap, SplitLines, Mixed);
+        if (Pending || Decoders.Length == 0)
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (var pin in Decoders.SelectMany(b => b.Pins)) capture.Channel(pin);
+            return new(capture, plan, [], ManualField) { Pending = true };
+        }
         return new(capture, plan, LogicDecoder.Decode(capture, plan, token), ManualField);
     }
 }

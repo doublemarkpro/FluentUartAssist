@@ -529,10 +529,11 @@ public sealed partial class MainWindow
             _logicLanes.Add(index, lane);
             Shape(plot, lane, 0, y);
             Band(lane, ink, 0, 0, right, 1, .16);
-            double nameY = Math.Max(0, Math.Floor((height - 40) / 2));
+            string name = ChannelName(ch);
+            double nameY = Math.Max(0, Math.Floor((height - (name.Length == 0 ? 22 : 40)) / 2));
             bool flip = StyleOf(pin).Flip;
             Mark(lane, (flip ? "¬CH" : "CH") + pin, 10, nameY, Axis - 36, _channelInk[pin]);
-            Mark(lane, ChannelName(ch), 10, nameY + 17, Axis - 12, ink);
+            if (name.Length != 0) Mark(lane, name, 10, nameY + 17, Axis - 12, ink);
             if (_visiblePins.Count > 1) AddChannelGrip(lane, ChannelLabel(ch));
             AddHeightGrip(lane, ink);
             double labelStart = 0, labelEnd = 0;
@@ -555,7 +556,7 @@ public sealed partial class MainWindow
             DrawSignal(lane, flip ? ch with { Initial = !ch.Initial } : ch, tone.Color, row++);
             if (_edgeTarget is { } edge && edge.Pin == pin && edge.Time >= _left && edge.Time <= _right)
                 Band(lane, tone, LogicX(edge.Time) - 1, 1, 2, height - 2, .9);
-            DrawByteLabels(lane, pin, _channelInk[pin], labelStart, labelEnd);
+            if (_logic is { Pending: false }) DrawByteLabels(lane, pin, _channelInk[pin], labelStart, labelEnd);
         }
         if (_channelMove is { Active: true } drag) ArrangeChannelMove(drag);
         if (_waveRows.Count > row) _waveRows.RemoveRange(row, _waveRows.Count - row);
@@ -578,10 +579,12 @@ public sealed partial class MainWindow
         double scale = LogicLayout.XamlRoot.RasterizationScale;
         int stroke = Math.Max(1, (int)Math.Round(1.4 * scale));
         int x = (int)Math.Round(Axis * scale);
-        double inset = Math.Min(9, Math.Floor((lane.Height - 25) / 3));
+        // Leave room for byte labels only when the decode layer is active.
+        double bottom = _logic is { Pending: true } ? Math.Floor(lane.Height * .2) : 25;
+        double inset = _logic is { Pending: true } ? bottom : Math.Min(9, Math.Floor((lane.Height - bottom) / 3));
         int y = (int)Math.Round(inset * scale) - stroke / 2;
         int width = Math.Max(1, (int)Math.Round((Axis + WaveWidth) * scale) - x);
-        int height = (int)Math.Round((lane.Height - 25 - inset) * scale) + stroke;
+        int height = (int)Math.Round((lane.Height - bottom - inset) * scale) + stroke;
         if (_waveRows.Count == row) _waveRows.Add(new Image { Stretch = Stretch.Fill, IsHitTestVisible = false });
         var image = _waveRows[row];
         if (image.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)

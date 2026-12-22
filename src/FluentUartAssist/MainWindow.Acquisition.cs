@@ -167,7 +167,8 @@ public sealed partial class MainWindow
             $"{ms:0.###} ms/段 · {rate * count / 8e6:0.###} MB/s" +
             (count == _sampleProfile.Channels ? " · 已满，取消勾选可换路" : "");
         if (_sampleStop == null) SampleStart.IsEnabled = SampleNow.IsEnabled = count > 0;
-        SampleHelp.Text = raw ? "连续保存每段，按停止结束。" : "立即滚动至停止，仅保存最后一段。";
+        SampleHelp.Text = raw ? "连续保存每段，按停止结束。请留意磁盘空间。" :
+            $"「立即」持续预览，停止时最多保存最后 {LiveDuration(ms / 1000)}。全程保存请选择「连续记录」。";
     }
 
     private async void PickSampleFolder(object sender, RoutedEventArgs args)
@@ -236,7 +237,11 @@ public sealed partial class MainWindow
         SizeLogicToolbar();
         if (LogicAcquire.IsChecked != true) ToggleLogicPane(this, new());
         CloseLogicOverlay();
-        var previous = _logic;
+        _logicSearch.Stop();
+        _logicFilterJob?.Cancel();
+        string lastFooter = LogicFooter.Text;
+        LogicFooter.Text = $"{settings.Rate / 1e6:0.######} MSa/s   ·   {settings.Pins.Length} 通道   ·   正在采集";
+        LogicFile.Visibility = Visibility.Collapsed;
         SampleStart.Visibility = Visibility.Collapsed;
         SampleStop.Visibility = Visibility.Visible;
         SampleInputs.IsEnabled = LogicTrigger.IsEnabled = false;
@@ -249,6 +254,7 @@ public sealed partial class MainWindow
         LiveHeading.Text = "正在连接 " + probe.Model;
         LiveCanvas.Children.Clear();
         LiveSpan.Text = "";
+        LiveAll.IsChecked = session.FullHistory;
         LiveStats.Text = "";
         SampleHelp.Visibility = Visibility.Collapsed;
         _rollingPreview = rolling;
@@ -265,17 +271,13 @@ public sealed partial class MainWindow
             {
                 _liveTimer.Stop();
                 LiveHeading.Text = "载入最后一段…";
-                var (cap, report) = await Task.Run(() =>
-                {
-                    var data = LogicCapture.Open(path);
-                    return (data, LogicReport.Inspect(data, previous, true));
-                });
+                var cap = await Task.Run(() => LogicCapture.Open(path));
                 if (!_exiting && !_closed)
                 {
                     SetTimeline(null);
-                    InstallCapture(path, cap, report);
+                    InstallCapture(path, cap, LogicReport.Prepare(cap, _logic));
                     foreach (var pin in settings.Pins) _visiblePins.Add(pin.Id);
-                    if (report.Failure != null) Notify(report.EmptyReason!, InfoBarSeverity.Warning);
+                    lastFooter = LogicFooter.Text;
                     ScheduleLogicDraw();
                 }
             }
@@ -300,6 +302,7 @@ public sealed partial class MainWindow
                 _liveImage.Source = null;
                 _livePixels = [];
                 SizeLogicToolbar();
+                LogicFooter.Text = lastFooter;
                 SampleStart.Visibility = Visibility.Visible;
                 SampleStop.Visibility = Visibility.Collapsed;
                 SampleInputs.IsEnabled = true;

@@ -176,7 +176,7 @@ public sealed class LogicSamplingTests
         static bool B(int i) => i % 212 < 90;
         var sampler = new LogicSampler(Settings with { Repeat = 0, Pins = [new(3), new(15)] }, true);
         sampler.Feed(Pack(samples, A, B), _ => throw new Exception("Rolling preview cannot publish segments"));
-        for (int scale = 6; scale <= LiveStrip.ClampScale(Settings.Rate, 100); scale++)
+        for (int scale = 6; scale <= LiveStrip.MaxScale; scale++)
         {
             var strip = sampler.Live(scale);
             Assert.Equal(1L << scale, strip.Span);
@@ -186,12 +186,45 @@ public sealed class LogicSamplingTests
             for (int c = 0; c < strip.Columns.Length; c++)
             {
                 uint expected = 0;
-                int start = (int)(strip.First + c * strip.Stride);
-                for (int i = start; i < Math.Min(samples, start + strip.Stride); i++)
+                long start = strip.First + c * strip.Stride;
+                if (start >= samples) { Assert.Equal(0u, strip.Columns[c]); continue; }
+                for (int i = (int)start; i < Math.Min(samples, start + strip.Stride); i++)
                     expected |= (A(i) ? 1u : 65536u) | (B(i) ? 2u : 131072u);
                 Assert.Equal(expected, strip.Columns[c]);
             }
         }
+    }
+
+    [Fact]
+    public void WholeHistoryRetainsFirstAndLatestPulsePastFormerTwentyMHzZoomLimit()
+    {
+        var cfg = new LogicSampling(20_000_000, 1024, [new(0)], Repeat: 0);
+        var sampler = new LogicSampler(cfg, true);
+        var block = new byte[1024 * 1024];
+        static void NoPublish(LogicWindow frame) => throw new InvalidOperationException();
+        block[0] = 1;
+        sampler.Feed(block, NoPublish);
+        block[0] = 0;
+        for (int i = 1; i < 256; i++) sampler.Feed(block, NoPublish);
+        Assert.Equal(31, LiveStrip.Cover(sampler.Received));
+        sampler.Feed([0, 0, 0, 0, 0, 0, 0, 128], NoPublish);
+        Assert.Equal(32, LiveStrip.Cover(sampler.Received));
+        var strip = sampler.Live(6, fullHistory: true);
+        Assert.Equal((1L << 31) + 64, strip.End);
+        Assert.Equal(0, strip.First);
+        Assert.Equal(strip.End, strip.Span);
+        Assert.Equal(2048, strip.Columns.Length);
+        Assert.Equal(65537u, strip.Columns[0]);
+        Assert.Equal(65537u, strip.Columns[1024]);
+        Assert.Equal(65536u, strip.Columns[1023]);
+        uint[] pixels = new uint[800 * 30];
+        strip.Draw(pixels, 800, 1, [1]);
+        Assert.Equal(1u, pixels[15 * 800]);
+        Assert.Equal(1u, pixels[15 * 800 + 799]);
+        Assert.Equal(0u, pixels[15 * 800 + 400]);
+        Assert.Equal(1024, sampler.Tail(cfg.Depth)!.Count);
+        Assert.Equal(1L << 32, sampler.Live(32).Span);
+        Assert.Equal(64, sampler.Live(6).Span);
     }
 
     [Fact]
@@ -215,6 +248,12 @@ public sealed class LogicSamplingTests
         {
             var cfg = Settings with { Pins = [new(2), new(15)], Repeat = 0 };
             var session = new LogicSession(cfg, dir.FullName, true);
+            Assert.True(session.FullHistory);
+            session.ResetZoom();
+            Assert.False(session.FullHistory);
+            Assert.Equal(LiveStrip.DefaultScale(cfg.Rate), session.Scale);
+            session.ShowAll();
+            Assert.True(session.FullHistory);
             using var cancel = new CancellationTokenSource();
             await session.RunAsync((sampler, send, tick, token) =>
             {
