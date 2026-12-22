@@ -1284,18 +1284,20 @@
                 </Grid>
             </Grid>
             <Grid x:Name="LogicLayout" Background="Transparent" ColumnDefinitions="*,Auto" SizeChanged="SizeLogicDrawer" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" RowSpacing="5">
-                <Grid Grid.ColumnSpan="2" RowDefinitions="*,Auto" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
+                <Grid Grid.ColumnSpan="2" RowDefinitions="*,Auto" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="6">
                     <TextBlock x:Name="LogicHeading" Text="逻辑分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
-                    <StackPanel Grid.Column="1" x:Name="QuickSampling" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                        <ComboBox x:Name="QuickDuration" Width="132" FontSize="13" AutomationProperties.Name="采集时长"
-                                  ToolTipService.ToolTip="长录按总时长自动分段，单次和重复按每段时长采集。"/>
+                    <StackPanel Grid.Column="1" x:Name="QuickSampling" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <ComboBox x:Name="QuickMode" Width="98" FontSize="13" AutomationProperties.Name="采集模式"
+                                  ToolTipService.ToolTip="Buffer 缓冲采集，支持单次或重复。Stream 长时记录，按总时长分段写入磁盘。"/>
+                        <ComboBox x:Name="QuickDuration" Width="140" FontSize="13" AutomationProperties.Name="采集时长"
+                                  ToolTipService.ToolTip="Buffer 选择每段时长，Stream 选择采集总时长。"/>
                         <TextBlock Text="@" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
                         <ComboBox x:Name="QuickRate" Width="108" FontSize="13" AutomationProperties.Name="采样率"
-                                  ToolTipService.ToolTip="采样率上限随通道档位变化，可在「模式」中选择档位。"/>
+                                  ToolTipService.ToolTip="采样率上限随通道档位变化，可在「选项」中选择档位。"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" x:Name="LogicToolbar" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                        <ToggleButton x:Name="LogicAcquire" Click="ToggleLogicPane" AutomationProperties.Name="模式">
-                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE713;" FontSize="14"/><TextBlock Text="模式"/></StackPanel>
+                        <ToggleButton x:Name="LogicAcquire" Click="ToggleLogicPane" AutomationProperties.Name="采集选项">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE713;" FontSize="14"/><TextBlock Text="选项"/></StackPanel>
                         </ToggleButton>
                         <Button x:Name="SampleStart" Click="StartAcquisition" AutomationProperties.Name="开始" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="按当前模式和触发条件采集">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE768;" FontSize="14"/><TextBlock Text="开始"/></StackPanel>
@@ -1474,7 +1476,7 @@
                     <Grid x:Name="SamplePane" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto" Padding="12,8,12,12" RowSpacing="8">
                         <ScrollViewer x:Name="SampleScroll" VerticalScrollBarVisibility="Auto">
                             <ContentControl x:Name="SampleInputs" HorizontalContentAlignment="Stretch" IsTabStop="False">
-                                <StackPanel Spacing="9" Margin="0,0,9,0">
+                                <StackPanel Spacing="7" Margin="0,0,9,0">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                         <ComboBox x:Name="SampleDevice" Header="USB 设备" HorizontalAlignment="Stretch"/>
                                         <Button Grid.Column="1" VerticalAlignment="Bottom" Click="ScanLogicUsb" ToolTipService.ToolTip="刷新 USB 设备" AutomationProperties.Name="刷新 USB 设备">
@@ -1486,16 +1488,19 @@
                                         <Grid x:Name="SampleProfiles" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="4"/>
                                     </StackPanel>
                                     <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                                        <ComboBox x:Name="SampleMode" Header="模式" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="SampleModeChanged">
-                                            <ComboBoxItem Content="单次"/><ComboBoxItem Content="重复"/><ComboBoxItem Content="长时记录"/>
-                                        </ComboBox>
+                                        <ComboBox x:Name="SampleMode" Header="采集模式" FontSize="13" HorizontalAlignment="Stretch"/>
                                         <NumberBox x:Name="SampleVth" Grid.Column="1" Header="阈值 (V)" Minimum="0.1" Maximum="3.3" SmallChange="0.1" Value="1.0" SpinButtonPlacementMode="Compact"/>
                                     </Grid>
                                     <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                                         <ComboBox Header="每段时长" x:Name="SampleDuration" HorizontalAlignment="Stretch" FontSize="13"/>
                                         <ComboBox Grid.Column="1" Header="采样率" x:Name="SampleRateBox" HorizontalAlignment="Stretch" FontSize="13"/>
                                     </Grid>
-                                    <ComboBox Header="每段深度" x:Name="SampleDepth" HorizontalAlignment="Stretch"/>
+                                    <Grid x:Name="BufferOptions" ColumnDefinitions="*,*" ColumnSpacing="6">
+                                        <ComboBox x:Name="SampleRepeatMode" Header="采集方式" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                            <ComboBoxItem Content="单次"/><ComboBoxItem Content="重复"/>
+                                        </ComboBox>
+                                        <ComboBox Grid.Column="1" Header="每段深度" x:Name="SampleDepth" FontSize="13" HorizontalAlignment="Stretch"/>
+                                    </Grid>
                                     <Grid x:Name="CustomTime" Visibility="Collapsed" ColumnDefinitions="*,96" ColumnSpacing="6">
                                         <NumberBox x:Name="CustomLength" Header="自定义总时长" Minimum="1" Maximum="31536000" Value="8" SpinButtonPlacementMode="Compact"/>
                                         <ComboBox Grid.Column="1" x:Name="CustomUnit" SelectedIndex="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" AutomationProperties.Name="时长单位">
@@ -2177,7 +2182,7 @@
                                         <Button Grid.Column="1" Content="浏览" VerticalAlignment="Bottom" Click="PickFlash" Tag="tool"/>
                                     </Grid>
                                     <ComboBox x:Name="FlashPageLayout" Header="内部 Flash 布局（从 0x08000000 连续编号）" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
-                                    <Grid x:Name="FlashMsp" ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                                    <Grid x:Name="FlashMsp" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="5">
                                         <ComboBox x:Name="FlashInterface" Header="接口" SelectedIndex="0" HorizontalAlignment="Stretch">
                                             <ComboBoxItem Content="JTAG / SBW"/><ComboBoxItem Content="JTAG"/><ComboBoxItem Content="SBW"/>
                                         </ComboBox>
@@ -2187,6 +2192,8 @@
                                         <ComboBox Grid.Column="2" x:Name="FlashSpeed" Header="速率" SelectedIndex="0" HorizontalAlignment="Stretch">
                                             <ComboBoxItem Content="默认速率"/><ComboBoxItem Content="高速"/><ComboBoxItem Content="中速"/><ComboBoxItem Content="低速"/>
                                         </ComboBox>
+                                        <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="FlashSupplyHint" Visibility="Collapsed" TextWrapping="Wrap"
+                                                   Text="连接时由 FET 提供 3.3 V。请确认板卡允许且没有外部供电。" Style="{StaticResource Caption}"/>
                                     </Grid>
                                     <Grid x:Name="FlashProbeRow" ColumnDefinitions="*,*" ColumnSpacing="6">
                                         <TextBox x:Name="FlashProbe" Header="端口 / 探针序列号" PlaceholderText="端口（自动选择）"/>

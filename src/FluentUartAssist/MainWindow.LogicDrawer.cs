@@ -17,22 +17,30 @@ public sealed partial class MainWindow
         LogicDrawer.Width = Math.Min(_drawerWidth, Math.Max(300, width - 38));
         bool empty = _capture == null && _sampleStop == null;
         Grid.SetColumn(LogicDrawer, width >= LogicDrawer.Width + 580 || (empty && width >= 540) ? 1 : 0);
-        bool stack = width < 686;
+        bool stack = width < 800;
         LogicLayout.RowDefinitions[0].Height = new GridLength(stack ? 86 : 52);
         Grid.SetRow(QuickSampling, stack ? 1 : 0);
         Grid.SetColumn(QuickSampling, stack ? 0 : 1);
         Grid.SetColumnSpan(QuickSampling, stack ? 5 : 1);
         QuickSampling.Margin = new Thickness(0, 0, 0, stack ? 4 : 0);
-        LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && (stack ? width >= 530 : width >= 880));
+        bool compact = width is >= 970 and < 1090;
+        QuickMode.Width = compact ? 90 : 98;
+        QuickDuration.Width = compact ? 134 : 140;
+        QuickRate.Width = compact ? 100 : 108;
+        LogicToolbar.Spacing = compact ? 3 : 5;
+        LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && (stack ? width >= 530 : width >= 950));
         LogicHeading.Text = width < 580 ? "逻辑" : "逻辑分析仪";
-        LogicLink.Visibility = ShowFlash(stack ? width >= 610 : width >= 790);
-        LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 1130);
+        LogicLink.Visibility = ShowFlash(stack ? width >= 610 : width >= 860);
+        LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 1240);
         foreach (var button in LogicToolbar.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>())
         {
-            int pad = width < 560 || !stack && width < 1010 ? 8 : 11;
+            int pad = compact ? 5 : width < 560 || !stack && width < 1120 ? 8 : 11;
             button.Padding = new Thickness(pad, 5, pad, 6);
             if (button.Content is StackPanel panel)
+            {
+                panel.Spacing = compact ? 3 : 6;
                 panel.Children[0].Visibility = ShowFlash(width >= 970);
+            }
         }
     }
 
@@ -61,7 +69,7 @@ public sealed partial class MainWindow
         bool measure = ReferenceEquals(sender, LogicMeasure) && LogicMeasure.IsChecked == true;
         LogicDecode.IsChecked = decode;
         LogicMeasure.IsChecked = measure;
-        LogicPaneTitle.Text = acquire ? "采集模式" : trigger ? "触发" : decode ? "解码" : "测量";
+        LogicPaneTitle.Text = acquire ? "采集选项" : trigger ? "触发" : decode ? "解码" : "测量";
         DecodePane.Visibility = decode ? Visibility.Visible : Visibility.Collapsed;
         MeasurePane.Visibility = measure ? Visibility.Visible : Visibility.Collapsed;
         LogicDrawer.Visibility = acquire || trigger || decode || measure ? Visibility.Visible : Visibility.Collapsed;
@@ -185,8 +193,9 @@ public sealed partial class MainWindow
 
     private void SetLogicToolsEnabled(bool enabled)
     {
-        LogicAcquire.IsEnabled = LogicTrigger.IsEnabled = LogicProject.IsEnabled = enabled;
-        QuickRate.IsEnabled = QuickDuration.IsEnabled = enabled;
+        LogicAcquire.IsEnabled = LogicProject.IsEnabled = enabled;
+        LogicTrigger.IsEnabled = enabled && !_timing.Streaming;
+        QuickMode.IsEnabled = QuickRate.IsEnabled = QuickDuration.IsEnabled = enabled;
         SampleStart.IsEnabled = SampleNow.IsEnabled = enabled &&
             (_samplePins.Count == 0 || _samplePins.Any(p => p.Use.IsChecked == true));
         LogicDrawer.IsHitTestVisible = enabled;

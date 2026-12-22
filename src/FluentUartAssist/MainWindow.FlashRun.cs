@@ -124,13 +124,12 @@ public sealed partial class MainWindow
                 files = string.Join("\n", plan.Details.Where(x => x.StartsWith("BOOT ·") || x.StartsWith("APP ·") || x.StartsWith("0x"))
                     .Select(line => line.Split('\n')[0]));
             if (selfTest) files += $"\n串口  {serial!.Options.PortName}  ·  {(query == "" ? "监听" : "发送 " + query)}";
-            if (msp ? o.Millivolts != 0 : flow?.Has(MspStep.Erase | MspStep.Write) == true)
+            if (!msp && flow?.Has(MspStep.Erase | MspStep.Write) == true)
             {
                 string connection = IsDsp ? plan.ConnectionInfo : $"{o.Config}\n{o.Probe}";
                 if (IsDsp) connection += "\n使用当前 TI 工具的默认 Flash 时钟设置，请确认与板卡相符。";
-                string caution = msp ? "FET 将提供 3.3 V，请确认板卡允许且没有外部供电。" :
-                    $"请核对实际芯片与探针。{(plan.Warning.Length > 0 ? plan.Warning : "仅执行所选步骤，写入前不会自动擦除。")}\n{connection}";
-                if (!await ConfirmFlash($"{verb} · {plan.Target}", $"{caution.Trim()}\n\n{files}\n\n工具  {o.Tool}", msp ? "连接 FET" : "确认执行"))
+                string caution = $"请核对实际芯片与探针。{(plan.Warning.Length > 0 ? plan.Warning : "仅执行所选步骤，写入前不会自动擦除。")}\n{connection}";
+                if (!await ConfirmFlash($"{verb} · {plan.Target}", $"{caution.Trim()}\n\n{files}\n\n工具  {o.Tool}", "确认执行"))
                     throw new OperationCanceledException();
             }
             token.ThrowIfCancellationRequested();

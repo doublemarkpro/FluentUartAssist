@@ -46,6 +46,11 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) { FlashLine("无法恢复烧录设置 · " + ex.Message, "错误"); }
         BuildFlashSteps();
+        FlashSupply.SelectionChanged += (_, _) =>
+        {
+            FlashSupplyHint.Visibility = ShowFlash(FlashSupply.SelectedIndex == 1);
+            if (IsMsp) RefreshFlash();
+        };
         FlashLog.SizeChanged += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
             if (!_closed) FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true);
@@ -365,7 +370,8 @@ public sealed partial class MainWindow
         FlashBoth.IsChecked = standard && o.Slots == 2;
         FlashJustBoot.IsChecked = standard && o.Slots == 1;
         FlashJustApp.IsChecked = standard && o.Slots == 0;
-        FlashSummary.Text = $"{(standard && o.Slots >= 0 ? "" : "自定义  ·  ")}勾选后按顺序执行，点击卡片单独执行";
+        FlashSummary.Text = IsMsp && o.Millivolts != 0 ? "FET 3.3 V 供电，请确认板卡允许且无外部供电" :
+            $"{(standard && o.Slots >= 0 ? "" : "自定义  ·  ")}勾选后按顺序执行，点击卡片单独执行";
         FlashActivity.Text = "";
         FlashStatus.Text = "就绪";
         if (IsMsp)

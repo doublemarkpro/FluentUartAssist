@@ -36,17 +36,17 @@ public sealed partial class MainWindow
     {
         int request = ++_estimateId;
         var folder = SampleFolder.Text;
-        bool timed = SampleMode.SelectedIndex == 2 && count > 0;
+        bool timed = _timing.Streaming && count > 0;
         try
         {
-            var plan = new RecordingPlan(_timing.Rate, count, timed ? TargetSamples() : 0);
+            var plan = new RecordingPlan(_timing.Rate, count, timed ? _timing.TargetSamples(CustomSeconds) : 0);
             var disk = await Task.Run(() => RecordingDisk.Read(folder));
             if (request != _estimateId || _closed) return;
             var space = $"可用 {Size(disk.Free)}";
             if (timed)
             {
                 string total = plan.Samples == 0 ? "不限时" : $"预计 {Size(plan.EstimatedBytes)}";
-                if (_recordSeconds == Custom) total = $"{LiveDuration(plan.Samples / (double)plan.Rate)} · {total}";
+                if (_timing.StreamSeconds == Custom) total = $"{LiveDuration(plan.Samples / (double)plan.Rate)} · {total}";
                 space = $"{total} · {space}\n按剩余空间约可录 {LiveDuration(plan.AvailableSeconds(disk.Free))}";
                 try { plan.CheckSpace(disk.Free, true); }
                 catch (Exception ex) { space = ex.Message; }
