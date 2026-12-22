@@ -24,6 +24,7 @@ public sealed partial class MainWindow
         public PcbPoint? A, B;
         public HashSet<int> Visible = [];
         public DrawingItem? Selected;
+        public DrawingNet? Net;
         public string Query = "";
         public PourMode Pour;
         public OutlineSource Outline;
@@ -38,7 +39,7 @@ public sealed partial class MainWindow
 
     private void DrawingTabAdd(TabView sender, object args) => GerberPick(sender, new());
 
-    private void AddDrawingTab(DrawingTab tab, string[] paths)
+    private TabViewItem AddDrawingTab(DrawingTab tab, string[] paths)
     {
         var name = paths.Length == 1 ? Path.GetFileName(paths[0]) : $"{Path.GetFileNameWithoutExtension(paths[0])} · {paths.Length} 个文件";
         var caption = name.Length > 24 ? name[..10] + "…" + name[^12..] : name;
@@ -52,8 +53,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(item, string.Join(Environment.NewLine, paths));
         AutomationProperties.SetName(item, name);
         DrawingTabs.TabItems.Add(item);
-        DrawingTabs.SelectedItem = item;
-        ShowDrawingTab(tab);
+        return item;
     }
 
     private void RevealDrawingTab()
@@ -119,10 +119,13 @@ public sealed partial class MainWindow
             _gerberHover = null;
             GerberSurface.ReleasePointerCaptures();
             GerberImage.Source = null;
+            GerberRulers.Visibility = Visibility.Collapsed;
+            HorizontalRuler.Source = VerticalRuler.Source = null;
             GerberMirrorButton.IsChecked = tab.View.Mirror;
             BoardPaletteButton.IsEnabled = _gerber != null;
             GerberOverlay.Children.Clear();
             GerberXY.Text = "";
+            ShowNetInfo();
             GerberList.Items.Clear();
             _gerberEyes.Clear();
             _gerberSwatches.Clear();

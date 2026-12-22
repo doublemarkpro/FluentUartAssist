@@ -643,6 +643,18 @@
                     <Button x:Name="GerberOpen" Style="{StaticResource AccentButtonStyle}" Click="GerberPick" ToolTipService.ToolTip="在新标签页打开一份或多份 SchDoc、PcbDoc、Gerber 和 ZIP">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开文件"/></StackPanel>
                     </Button>
+                    <DropDownButton x:Name="DrawingBatch" Padding="9,5" AutomationProperties.Name="批量打开" ToolTipService.ToolTip="批量打开 SchDoc 和 PcbDoc">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE762;" FontSize="15"/>
+                            <TextBlock x:Name="DrawingBatchLabel" Text="批量打开"/>
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="多选 SchDoc 和 PcbDoc…" Tag="Altium" Click="GerberPick"/>
+                                <MenuFlyoutItem Text="打开文件夹内的 SchDoc 和 PcbDoc…" Click="DrawingFolderPick"/>
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                     <StackPanel x:Name="GerberActions" Orientation="Horizontal" Spacing="7" Visibility="Collapsed">
                         <Button Click="GerberFit" AutomationProperties.Name="适合窗口" ToolTipService.ToolTip="适合窗口">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE740;" FontSize="14"/><TextBlock x:Name="GerberFitLabel" Text="适合窗口"/></StackPanel>
@@ -722,12 +734,30 @@
                                 <Image x:Name="GerberImage" Stretch="Fill">
                                     <Image.RenderTransform><CompositeTransform x:Name="DrawingTransform"/></Image.RenderTransform>
                                 </Image>
+                                <Canvas x:Name="GerberRulers" Visibility="Collapsed">
+                                    <Image x:Name="HorizontalRuler" Stretch="Fill">
+                                        <Image.RenderTransform><CompositeTransform x:Name="HorizontalTicks"/></Image.RenderTransform>
+                                    </Image>
+                                    <Image x:Name="VerticalRuler" Stretch="Fill">
+                                        <Image.RenderTransform><CompositeTransform x:Name="VerticalTicks"/></Image.RenderTransform>
+                                    </Image>
+                                    <Border x:Name="RulerCorner" Width="36" Height="25">
+                                        <TextBlock Text="mm" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </Canvas>
                             </Canvas>
                             <Canvas x:Name="GerberOverlay" IsHitTestVisible="False"/>
                         </Grid>
-                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Padding="12,5,8,6">
-                            <TextBlock x:Name="GerberXY" TextTrimming="CharacterEllipsis" FontFamily="Consolas" VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="4">
+                        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Padding="12,5,8,6">
+                            <Border x:Name="DrawingNetBar" Background="#102537" CornerRadius="5" Padding="9,5" Margin="0,0,10,0" Visibility="Collapsed">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                    <TextBlock x:Name="DrawingNetName" Foreground="White" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" FontSize="13"/>
+                                    <TextBlock Grid.Column="1" Foreground="#FFE650" Text="● 当前面" FontSize="13"/>
+                                    <TextBlock Grid.Column="2" Foreground="#53DCFF" Text="● 其他层" FontSize="13"/>
+                                </Grid>
+                            </Border>
+                            <TextBlock x:Name="GerberXY" Grid.Column="1" TextTrimming="CharacterEllipsis" FontFamily="Consolas" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" Grid.Column="2" Spacing="4">
                                 <Button Style="{StaticResource LogTool}" Click="GerberMinus" AutomationProperties.Name="缩小"><FontIcon Glyph="&#xE738;" FontSize="14"/></Button>
                                 <Button x:Name="GerberZoom" Style="{StaticResource Tool}" Click="GerberFit" ToolTipService.ToolTip="适合窗口"/>
                                 <Button Style="{StaticResource LogTool}" Click="GerberPlus" AutomationProperties.Name="放大"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>

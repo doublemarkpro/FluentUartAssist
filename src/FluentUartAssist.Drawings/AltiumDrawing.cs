@@ -31,8 +31,9 @@ public sealed class AltiumDrawing : IAsyncDisposable
     private SKPicture? _sheetPicture;
     private double _sheetScale;
     internal PcbDocument? Board { get; }
-    private PcbSurface? _surface;
-    internal PcbSurface Surface => _surface ??= new PcbSurface(Board!);
+    internal PcbSurface? Surface { get; }
+    public DrawingNet? NetAt(PcbPoint point, bool back, HashSet<int>? layers = null, double tolerance = 0) =>
+        Surface?.NetAt(point, back, layers, tolerance);
     internal (PcbRegion Region, int Layer)[] Pours { get; } = [];
     public bool HasPours => Pours.Length > 0;
     internal SemaphoreSlim RenderGate { get; } = new(1, 1);
@@ -135,6 +136,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
     {
         Name = name;
         Board = board;
+        Surface = new PcbSurface(board);
         var parts = board.Components.Cast<PcbComponent>().ToArray();
         Pours = board.Regions.OfType<PcbRegion>()
             .Where(r => r.Kind == 0 && r.PolygonIndex != ushort.MaxValue && PcbLayerGroups.IsCopper(r.Layer))

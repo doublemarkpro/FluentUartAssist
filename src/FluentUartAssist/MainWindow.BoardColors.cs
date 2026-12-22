@@ -10,7 +10,7 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private PcbColors? _boardPreview;
-    private PcbColors BoardColors => _boardPreview ?? _appearance.Board;
+    private PcbColors BoardColors => _boardPreview ?? _appearance.Board.ForDisplay();
 
     private void UpdateBoardChip()
     {
@@ -28,18 +28,19 @@ public sealed partial class MainWindow
         RenderGerber();
     }
 
-    private sealed record BoardInk(string Name, Func<PcbColors,uint> Read, Func<PcbColors,uint,PcbColors> Set);
+    private sealed record BoardInk(string Name, Func<PcbColors,uint> Read, Func<PcbColors,uint,PcbColors> Set, bool Back = false);
 
     private void ChooseBoardColors(object sender, RoutedEventArgs args)
     {
         // Edit an immutable draft. Clicking away also cancels, including in a floating window.
-        var draft = _appearance.Board;
+        var draft = _appearance.Board.ForDisplay();
+        var link = new CheckBox { Content = "同步正背面的阻焊与铜箔颜色", IsChecked = draft.LinkSides };
         List<BoardInk> inks =
         [
             new("正面阻焊", p => p.TopMask, (p,c) => p with { TopMask = c }),
-            new("背面阻焊", p => p.BottomMask, (p,c) => p with { BottomMask = c }),
+            new("背面阻焊", p => p.BottomMask, (p,c) => p with { BottomMask = c }, true),
             new("顶层铜箔", p => p.TopCopper, (p,c) => p with { TopCopper = c }),
-            new("底层铜箔", p => p.BottomCopper, (p,c) => p with { BottomCopper = c }),
+            new("底层铜箔", p => p.BottomCopper, (p,c) => p with { BottomCopper = c }, true),
             new("丝印", p => p.Silk, (p,c) => p with { Silk = c }),
             new("钻孔", p => p.Holes, (p,c) => p with { Holes = c }),
             new("基板", p => p.Base, (p,c) => p with { Base = c })
@@ -75,12 +76,12 @@ public sealed partial class MainWindow
         var apply = new Button { Content = "应用", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8, Children = { reset, cancel, apply } };
-        var choices = new ScrollViewer { MaxHeight = Math.Max(130, GerberLayout.ActualHeight - 285),
+        var choices = new ScrollViewer { MaxHeight = Math.Max(130, GerberLayout.ActualHeight - 327),
             HorizontalScrollMode = ScrollMode.Disabled, Content = picker };
         var content = new StackPanel { Spacing = 10, Width = 300, Children =
         {
             new TextBlock { Text = "板图配色", FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-            target, presets, choices, actions
+            target, link, presets, choices, actions
         }};
         var flyout = new Flyout { Content = content, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         bool syncing = false;
@@ -99,14 +100,29 @@ public sealed partial class MainWindow
             RenderGerber();
         }
         target.SelectionChanged += (_, _) => SyncPicker();
+        link.Click += (_, _) =>
+        {
+            draft = link.IsChecked == true ? draft.LinkFrom(inks[target.SelectedIndex].Back)
+                : draft with { LinkSides = false };
+            SyncPicker();
+            Preview();
+        };
         picker.ColorChanged += (_, e) =>
         {
             if (syncing || target.SelectedIndex < 0) return;
             var c = e.NewColor;
-            draft = inks[target.SelectedIndex].Set(draft, (uint)(c.R << 16 | c.G << 8 | c.B));
+            var ink = inks[target.SelectedIndex];
+            draft = ink.Set(draft, (uint)(c.R << 16 | c.G << 8 | c.B));
+            if (draft.LinkSides == true) draft = draft.LinkFrom(ink.Back);
             Preview();
         };
-        reset.Click += (_, _) => { draft = PcbColors.Default; SyncPicker(); Preview(); };
+        reset.Click += (_, _) =>
+        {
+            draft = PcbColors.Default.ForDisplay();
+            link.IsChecked = draft.LinkSides;
+            SyncPicker();
+            Preview();
+        };
         cancel.Click += (_, _) => flyout.Hide();
         apply.Click += (_, _) =>
         {
@@ -115,7 +131,7 @@ public sealed partial class MainWindow
         };
         flyout.Closed += (_, _) =>
         {
-            bool revert = BoardColors != _appearance.Board;
+            bool revert = BoardColors != _appearance.Board.ForDisplay();
             _boardPreview = null;
             if (revert) RefreshBoardColors();
         };

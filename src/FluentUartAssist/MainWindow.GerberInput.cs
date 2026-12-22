@@ -1,4 +1,5 @@
 using FluentUartAssist.Core;
+using FluentUartAssist.Drawings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -11,7 +12,7 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private PcbPoint? _gerberHover;
-    private (uint Id, PcbPoint Start, PcbPoint Origin, bool Right)? _gerberDrag;
+    private (uint Id, PcbPoint Start, PcbPoint Origin, bool Right, bool Control)? _gerberDrag;
     private bool _gerberMoved;
 
     private PcbPoint GerberPosition(PointerRoutedEventArgs args)
@@ -28,7 +29,8 @@ public sealed partial class MainWindow
         var buttons = args.GetCurrentPoint(GerberSurface).Properties;
         if (_tab.View.Scale <= 0 || _gerberDrag != null || !(buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed)) return;
         if (!GerberSurface.CapturePointer(args.Pointer)) return;
-        _gerberDrag = (args.Pointer.PointerId, GerberPosition(args), _tab.View.Origin, buttons.IsRightButtonPressed);
+        _gerberDrag = (args.Pointer.PointerId, GerberPosition(args), _tab.View.Origin, buttons.IsRightButtonPressed,
+            args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control));
         _gerberMoved = false;
         args.Handled = true;
     }
@@ -72,6 +74,15 @@ public sealed partial class MainWindow
         }
         if (!release) return;
         if (drag.Right) { ClearDrawingMarker(); return; }
+        if (drag.Control && _drawing is { IsBoard: true } drawing)
+        {
+            var surface = ActiveSurface;
+            var net = surface?.HasFlag(SurfaceLayers.Pads) == false ? null
+                : drawing.NetAt(_tab.View.Board(pos), _tab.View.Back, surface == null ? _tab.Visible : null,
+                    Math.Min(.25, 2 / _tab.View.Scale));
+            SetNet(net == _tab.Net ? null : net);
+            return;
+        }
         if (GerberMeasure.IsChecked != true) return;
         if (pos.X < 36 || pos.Y < 25) return;
         var p = GerberTarget(pos);
@@ -117,6 +128,7 @@ public sealed partial class MainWindow
 
     private void ClearDrawingMarker()
     {
+        if (_tab.Net != null) { SetNet(null); return; }
         if (_drawing != null) { ClearDrawingLocation(); return; }
         _tab.A = _tab.B = _gerberHover = null;
         DrawGerberMeasurement();

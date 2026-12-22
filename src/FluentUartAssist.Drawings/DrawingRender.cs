@@ -15,6 +15,7 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
     OutlineSource Outline = OutlineSource.Auto, SurfaceLayers? Surface = null)
 {
     public PcbColors Colors { get; init; } = PcbColors.Default;
+    public DrawingNet? Highlight { get; init; }
     // Keep red/blue copper and yellow overlay distinguishable from the substrate in either theme.
     private static readonly float[] Palette =
     [
@@ -101,9 +102,11 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                     var outline = Drawing.Outline(Outline);
                     using var path = OutlinePath(outline, transform);
                     if (Surface is { } layers && outline is { Closed: true } && board.EmbeddedBoards.Count == 0)
-                        Drawing.Surface.Paint(canvas, context, transform, path, View.Back, layers, Colors, token);
+                        Drawing.Surface!.Paint(canvas, context, transform, path, View.Back, layers, Colors, token);
                     else
                         PaintLayers(board, canvas, context, transform, path, outline, token);
+                    if (Highlight != null)
+                        Drawing.Surface!.Highlight(Highlight, canvas, context, transform, path, View.Back, token);
                     if (outline is { Closed: true })
                     {
                         // A contrasting edge above the copper stays legible on both paper colours.

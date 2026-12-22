@@ -31,6 +31,100 @@ public sealed class HardwareDrawingTests : IDisposable
     }
 
     [Fact]
+    public void TopOnlyEditsMigrateToBothFacesAndExplicitSettingsSurviveReload()
+    {
+        var edited = new PcbColors(TopMask: 0x663399, TopCopper: 0x554433);
+        var linked = edited.ForDisplay();
+        Assert.True(linked.LinkSides);
+        Assert.Equal(edited.TopMask, linked.BottomMask);
+        Assert.Equal(edited.TopCopper, linked.BottomCopper);
+        var fromBack = (linked with { BottomMask = 0x121212 }).LinkFrom(true);
+        Assert.Equal(0x121212u, fromBack.TopMask);
+        var custom = (edited with { BottomMask = 0xab1234 }).ForDisplay();
+        Assert.False(custom.LinkSides);
+        Assert.Equal(0xab1234u, custom.BottomMask);
+        var separate = edited with { LinkSides = false };
+        string file = FileIn("options.json");
+        LocalFiles.Save(file, new AppearanceOptions { Board = separate });
+        Assert.Equal(separate, AppearanceOptions.Load(file).Board.ForDisplay());
+    }
+
+    [Fact]
+    public void BatchFolderUsesOnlyTopLevelAltiumFilesAndKeepsMatchingNamesSeparate()
+    {
+        _temp.CreateSubdirectory("History");
+        foreach (string f in new[] { "X.SchDoc", "X.PcbDoc", "Other.schdoc", "~X.SchDoc", "History/X.PcbDoc", "Y.zip", "X.PrjPcb" })
+            File.WriteAllText(FileIn(f), "");
+        var files = DrawingFiles.AltiumFolder(_temp.FullName);
+        Assert.Equal(new[] { "Other.schdoc", "X.PcbDoc", "X.SchDoc" }, files.Select(Path.GetFileName));
+        Assert.Equal(3, DrawingFiles.Group(files.Concat(files)).Count());
+    }
+
+    [Fact]
+    public async Task PadHitAndOverlayFollowNetIndicesAcrossSidesAndRotatedViews()
+    {
+        await using var board = new PcbDocument();
+        board.SetBoardOutline(new CoordRect(At(0,0), At(40,20)));
+        var a = board.GetOrAddNet("SIGNAL");
+        var b = board.GetOrAddNet("GND");
+        board.AddPad(new PcbPad { Layer=1, NetIndex=a, Location=At(5,10), Rotation=90, ShapeTop=PadShape.Rectangular,
+            SizeTop=At(4,1), HoleSize=Coord.Zero });
+        board.AddPad(new PcbPad { Layer=32, NetIndex=b, Location=At(5,10), SizeTop=At(2,2), HoleSize=Coord.Zero });
+        board.AddPad(new PcbPad { Layer=74, NetIndex=a, Location=At(32,10), SizeTop=At(3,3), HoleSize=Coord.FromMm(1) });
+        board.AddPad(new PcbPad { Layer=1, Location=At(6,4), SizeTop=At(2,2), HoleSize=Coord.Zero });
+        board.AddVia(new PcbVia { Location=At(18,10), NetIndex=a, Diameter=Coord.FromMm(2) });
+        board.AddTrack(new PcbTrack { Layer=1, NetIndex=a, Start=At(5,10), End=At(18,10), Width=Coord.FromMm(1) });
+        board.AddTrack(new PcbTrack { Layer=32, NetIndex=a, Start=At(18,10), End=At(32,10), Width=Coord.FromMm(1) });
+        board.AddTrack(new PcbTrack { Layer=1, NetIndex=b, Start=At(12,4), End=At(25,4), Width=Coord.FromMm(1) });
+        var boundary = new[] { At(8,14), At(18,14), At(18,19), At(8,19) };
+        var polygon = new PcbPolygon { Layer=1, Net="SIGNAL", Name="Top" };
+        foreach (var vertex in boundary) polygon.AddVertex(vertex);
+        board.AddPolygon(polygon);
+        var region = new PcbRegion { Layer=1, PolygonIndex=0, NetIndex=ushort.MaxValue };
+        region.SetOutline(boundary);
+        board.AddRegion(region);
+        string file = FileIn("net.PcbDoc");
+        await new PcbDocWriter().WriteAsync(board, file);
+        await using var drawing = await AltiumDrawing.OpenAsync(file);
+        var net = Assert.IsType<DrawingNet>(drawing.NetAt(new(5,11.6), false));
+        Assert.Equal("SIGNAL", net.Name);
+        Assert.Equal(2, net.PadCount);
+        Assert.Equal(1, net.ViaCount);
+        Assert.Null(drawing.NetAt(new(6.2,10), false));
+        Assert.Null(drawing.NetAt(new(5,10), false, [74]));
+        Assert.Null(drawing.NetAt(new(6,4), false));
+        Assert.Null(drawing.NetAt(new(12,10), false));
+        Assert.Equal("GND", drawing.NetAt(new(5,10), true)?.Name);
+        Assert.Equal("GND", drawing.NetAt(new(5,10), false, [32])?.Name);
+        Assert.Same(net, drawing.NetAt(new(18,10), true));
+        Assert.Same(net, drawing.NetAt(new(32,10), true));
+        foreach (bool back in new[] { true, false })
+        {
+            var view = new GerberView(new(20,10), new(160,240), 10, 1, back) { Mirror=true };
+            Assert.Same(net, drawing.NetAt(view.Board(view.Screen(new(32,10))), back));
+            var render = new DrawingRender(drawing, view, 320,480,1,true,drawing.Preset(BoardSide.Stack),
+                Surface: back ? null : SurfaceLayers.All);
+            var baseline = render.Pixels(default);
+            var pixels = (render with { Highlight=net }).Pixels(default);
+            uint Color(int x, int y)
+            {
+                var p = view.Screen(new(x,y));
+                return BitConverter.ToUInt32(pixels, ((int)p.Y*320 + (int)p.X)*4);
+            }
+            Assert.Equal(back ? 0xff53dcff : 0xffffe650, Color(12,10));
+            Assert.Equal(back ? 0xffffe650 : 0xff53dcff, Color(25,10));
+            Assert.NotEqual(0xffffe650, Color(15,4));
+            if (!back)
+            {
+                // Hide the base artwork to isolate the net overlay for the saved pour.
+                pixels = (render with { Highlight=net, Surface=SurfaceLayers.None }).Pixels(default);
+                Assert.NotEqual(Color(24,16), Color(14,16));
+            }
+            Assert.Equal(baseline, render.Pixels(default));
+        }
+    }
+
+    [Fact]
     public async Task PanReusesSchematicAtCorrectOffsetAndRebuildsAfterZoom()
     {
         await using var doc = new SchDocument();

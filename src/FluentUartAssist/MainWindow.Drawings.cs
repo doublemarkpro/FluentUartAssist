@@ -55,7 +55,23 @@ public sealed partial class MainWindow
             { Closed: false } => $"{outline.Title} · 显示原线，未合成板框",
             _ => "未识别闭合板框"
         };
-        GerberFooter.Text = $"{label}   |   {drawing.Summary}   |   滚轮缩放，左右键拖动平移，右键单击清除定位";
+        GerberFooter.Text = $"Ctrl + 左键点焊盘或过孔高亮网络，右键清除   |   {label}   |   {drawing.Summary}";
+    }
+
+    private void SetNet(DrawingNet? net)
+    {
+        if (_tab.Net == net) return;
+        _tab.Net = net;
+        ShowNetInfo();
+        RenderGerber();
+    }
+
+    private void ShowNetInfo()
+    {
+        DrawingNetBar.Visibility = ShowFlash(_tab.Net != null);
+        if (_tab.Net is not { } net) return;
+        DrawingNetName.Text = $"{net.Name}   ·   {net.PadCount} 焊盘   ·   {net.ViaCount} 过孔";
+        ToolTipService.SetToolTip(DrawingNetBar, DrawingNetName.Text + "\n黄色为当前面，青色为其他层。右键单击取消高亮。");
     }
 
     private void DrawingSolidChanged(object sender, RoutedEventArgs args)

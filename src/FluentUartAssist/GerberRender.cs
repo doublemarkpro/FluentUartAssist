@@ -15,11 +15,12 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
 
     internal static uint Color(GerberStyle style, bool light, bool onBoard, PcbColors colors) => style.Layer.Kind switch
     {
-        TopSilk or BottomSilk when colors.Silk != PcbColors.Default.Silk => 0xff000000 | colors.Silk,
+        TopSilk or BottomSilk when onBoard || colors.Silk != PcbColors.Default.Silk => 0xff000000 | colors.Silk,
         TopSilk => light && !onBoard ? 0xff213651 : 0xfff7fbf4,
         BottomSilk => light && !onBoard ? 0xff543178 : 0xffcce9ff,
         TopMask => 0xff000000 | colors.TopMask, BottomMask => 0xff000000 | colors.BottomMask,
         TopCopper => light && !onBoard && colors.TopCopper == PcbColors.Default.TopCopper ? 0xffca6800 : 0xff000000 | colors.TopCopper,
+        BottomCopper when colors.LinkSides == true => light && !onBoard && colors.BottomCopper == PcbColors.Default.TopCopper ? 0xffca6800 : 0xff000000 | colors.BottomCopper,
         BottomCopper => light && !onBoard && colors.BottomCopper == PcbColors.Default.BottomCopper ? 0xff1371d0 : 0xff000000 | colors.BottomCopper,
         Inner => Accents[style.Shade % Accents.Length],
         Drill => onBoard || colors.Holes != PcbColors.Default.Holes ? 0xff000000 | colors.Holes : light ? 0xff7246c9 : 0xffb498e7,
@@ -49,6 +50,24 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
         var data = new byte[bitmap.ByteCount];
         Marshal.Copy(bitmap.GetPixels(), data, 0, data.Length);
         return data;
+    }
+
+    // The viewport scrolls the board in two dimensions but each ruler only
+    // follows its own axis. Rasterize the strips with the same buffered origin.
+    internal void PaintFrame(CancellationToken token, byte[] buffer)
+    {
+        using var bitmap = Paint(true, token, rulers: false);
+        Marshal.Copy(bitmap.GetPixels(), buffer, 0, bitmap.ByteCount);
+    }
+
+    internal void PaintRuler(byte[] buffer, int width, int height)
+    {
+        using var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(new SKColor(Light ? 0xfff2f5f9 : 0xff132238));
+        canvas.Scale((float)Dpi);
+        Rulers(canvas);
+        Marshal.Copy(bitmap.GetPixels(), buffer, 0, bitmap.ByteCount);
     }
 
     internal void Export(string path, bool svg)
@@ -81,7 +100,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
-    private SKBitmap Paint(bool chrome, CancellationToken token)
+    private SKBitmap Paint(bool chrome, CancellationToken token, bool rulers = true)
     {
         var bitmap = new SKBitmap(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul);
         try
@@ -98,7 +117,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
             canvas.Translate(-(float)View.Center.X, -(float)View.Center.Y);
             Draw(canvas, null, token);
             canvas.Restore();
-            if (chrome) Rulers(canvas);
+            if (chrome && rulers) Rulers(canvas);
             return bitmap;
         }
         catch { bitmap.Dispose(); throw; }

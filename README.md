@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.14.1 更新说明](docs/发布说明-2.14.1.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.15.0 更新说明](docs/发布说明-2.15.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -179,7 +179,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 
 ## 硬件图纸
 
-将多份二进制 SchDoc、PcbDoc 和 Gerber 制板 ZIP 一起拖到「硬件图纸」，即可在不同标签页离线查看，无需安装 Altium Designer。每页保留自己的视图，重新启动后清空。
+将多份二进制 SchDoc、PcbDoc 和 Gerber 制板 ZIP 一起拖到「硬件图纸」，即可在不同标签页离线查看，无需安装 Altium Designer。用「批量打开」可混选原理图和 PCB，或直接打开一个文件夹内的 SchDoc 和 PcbDoc。每页保留自己的视图，重新启动后清空。
 
 | 图纸 | 常用操作 |
 | --- | --- |
@@ -187,7 +187,9 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 | PcbDoc | 正反面实体预览，按位号或封装定位元件。关闭「实体」可查看原始图层或淡化铺铜。板框支持内置板形、机械层 1 和禁止布线层 |
 | Gerber / ZIP | 多层叠加、独显、吸附测量、导出 PNG 和 SVG |
 
-按住鼠标左键或右键拖动画面，单击右键清除定位或测量。「镜像」左右反转当前视图，保留已选图层。「翻面」切换正反面。PCB 实体预览和 Gerber 右上角的「配色」可分别设置正背面阻焊、铜箔等颜色，应用后在本机保存。
+在 PcbDoc 中按住 **Ctrl**，用左键点焊盘或过孔高亮整个网络。黄色表示当前面，青色表示其他层。翻面时保留所选网络，单击右键清除。
+
+按住鼠标左键或右键拖动画面，单击右键清除高亮、定位或测量。「镜像」左右反转当前视图，保留已选图层。「翻面」切换正反面。PCB 实体预览和 Gerber 右上角的「配色」默认同步正背面的阻焊和铜箔颜色，也可以取消同步分别设置，应用后在本机保存。
 
 打开「硬件图纸 → 打开 USB-UART 示例」，或直接拖入 [示例 ZIP](docs/examples/USB-UART_RevB.zip)。示例是用于验证显示和测量的合成板图，不能用于生产。
 
@@ -219,7 +221,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.14.1-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.15.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。
