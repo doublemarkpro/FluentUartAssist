@@ -191,7 +191,7 @@
             <Button x:Name="Sessions" Grid.Column="1" Style="{StaticResource Tool}" FocusVisualMargin="0"
                     ToolTipService.ToolTip="查看会话和收发计数，Ctrl+Tab 切换窗口" AutomationProperties.Name="会话列表">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <PathIcon Width="16" Height="16" Data="M1,4 L12,4 12,15 1,15 Z M2.3,5.3 L2.3,13.7 10.7,13.7 10.7,5.3 Z M4,1 H15 V12 H13.7 V2.3 H4 Z"/>
+                    <PathIcon Width="16" Height="16" Data="M1,4 H12 V15 H1 Z M2,5 V14 H11 V5 Z M4,1 H15 V12 H14 V2 H4 Z"/>
                     <TextBlock x:Name="SessionLabel" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="13"
                                TextTrimming="CharacterEllipsis" MaxWidth="176"/>
                     <TextBlock x:Name="ActivePort" VerticalAlignment="Center" FontSize="13" Foreground="{ThemeResource Receive}"/>
@@ -253,7 +253,7 @@
                     <Setter Property="Height" Value="20"/>
                     <Setter Property="Stretch" Value="None"/>
                     <Setter Property="Stroke" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
-                    <Setter Property="StrokeThickness" Value="1.4"/>
+                    <Setter Property="StrokeThickness" Value="1"/>
                     <Setter Property="StrokeLineJoin" Value="Round"/>
                     <Setter Property="StrokeStartLineCap" Value="Round"/>
                     <Setter Property="StrokeEndLineCap" Value="Round"/>
@@ -267,7 +267,7 @@
                     Background="{ThemeResource DrawerSurface}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"/>
             <StackPanel x:Name="RailHeader" Orientation="Horizontal" Spacing="8" Margin="6,6,6,2">
                 <Button x:Name="RailSwitch" Width="40" Height="36" Style="{StaticResource SubtleButtonStyle}" Padding="0" Click="ToggleRail">
-                    <Path Style="{StaticResource RailGlyph}" Data="M2.5,5 H17.5 M2.5,10 H17.5 M2.5,15 H17.5"/>
+                    <Path Style="{StaticResource RailGlyph}" Data="M2.5,4.5 H17.5 M2.5,9.5 H17.5 M2.5,14.5 H17.5"/>
                 </Button>
                 <Button x:Name="FindToolButton" Height="36" Width="40" Style="{StaticResource SubtleButtonStyle}" Padding="0"
                         ToolTipService.ToolTip="查找工具 (Ctrl+K)" AutomationProperties.Name="查找工具">
@@ -296,7 +296,7 @@
                 <Button x:Name="SortPages" Width="40" Height="36" Style="{StaticResource SubtleButtonStyle}" Padding="0"
                         Click="TogglePageOrder" ToolTipService.ToolTip="调整页面顺序" AutomationProperties.Name="调整页面顺序">
                     <Grid>
-                        <Path x:Name="SortGlyph" Style="{StaticResource RailGlyph}" Data="M6,17 V3 M2.3,6.8 L6,3 9.7,6.8 M14,3 V17 M10.3,13.2 L14,17 17.7,13.2"/>
+                        <Path x:Name="SortGlyph" Style="{StaticResource RailGlyph}" Data="M5.5,17 V3 M2,6.5 L5.5,3 9,6.5 M14.5,3 V17 M11,13.5 L14.5,17 18,13.5"/>
                         <Path x:Name="ConfirmGlyph" Visibility="Collapsed" Style="{StaticResource RailGlyph}" Data="M2.8,10 L7.6,14.8 17.2,5.2"/>
                     </Grid>
                 </Button>
@@ -305,28 +305,28 @@
                 <StackPanel x:Name="RailPages" Spacing="4" Padding="6,4">
                     <Grid>
                         <ToggleButton x:Name="NavTerminal" IsChecked="True" Click="OpenSerial" AutomationProperties.Name="串口终端" ToolTipService.ToolTip="串口终端">
-                            <Path Style="{StaticResource RailGlyph}" Data="M3.7,3.2 H16.3 Q18.3,3.2 18.3,5.2 V14.8 Q18.3,16.8 16.3,16.8 H3.7 Q1.7,16.8 1.7,14.8 V5.2 Q1.7,3.2 3.7,3.2 Z
+                            <Path Style="{StaticResource RailGlyph}" Data="M3.5,3.5 H16.5 Q18.5,3.5 18.5,5.5 V14.5 Q18.5,16.5 16.5,16.5 H3.5 Q1.5,16.5 1.5,14.5 V5.5 Q1.5,3.5 3.5,3.5 Z
                                 M5.3,7.5 L8.1,10 5.3,12.5 M10.6,12.5 H14.6"/>
                         </ToggleButton>
                         <Ellipse x:Name="SerialDot" Style="{StaticResource RailIndicator}"/>
                     </Grid>
                     <Grid>
                         <ToggleButton x:Name="NavNetwork" Click="OpenNetwork" AutomationProperties.Name="网络调试" ToolTipService.ToolTip="网络调试 · 拖动可独立显示">
-                            <Path Style="{StaticResource RailGlyph}" Data="M10,1.9 A8.1,8.1 0 1 1 10,18.1 A8.1,8.1 0 1 1 10,1.9 Z M2,10 H18 M10,2 C5.5,6 5.5,14 10,18 C14.5,14 14.5,6 10,2 Z"/>
+                            <Path Style="{StaticResource RailGlyph}" Data="M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 Z M2,9.5 H18 M10,2 C5.5,6 5.5,14 10,18 C14.5,14 14.5,6 10,2 Z"/>
                         </ToggleButton>
                         <Ellipse x:Name="NetworkDot" Style="{StaticResource RailIndicator}"/>
                     </Grid>
                     <Grid>
                         <ToggleButton x:Name="NavBluetooth" Click="OpenBluetooth" AutomationProperties.Name="蓝牙调试">
-                            <Path Style="{StaticResource RailGlyph}" Data="M4.6,5.6 L15.4,14.4 10,18.4 V1.6 L15.4,5.6 4.6,14.4"/>
+                            <Path Style="{StaticResource RailGlyph}" Data="M4.5,5.5 L15.5,14.5 10.5,18.5 V1.5 L15.5,5.5 4.5,14.5"/>
                         </ToggleButton>
                         <Ellipse x:Name="BluetoothDot" Style="{StaticResource RailIndicator}"/>
                     </Grid>
                     <Grid>
                         <ToggleButton x:Name="NavBus" Click="OpenBus" AutomationProperties.Name="Modbus 工作区" ToolTipService.ToolTip="Modbus 工作区">
-                            <Path Style="{StaticResource RailGlyph}" Data="M8.2,2 H11.8 Q12.8,2 12.8,3 V5.7 Q12.8,6.7 11.8,6.7 H8.2 Q7.2,6.7 7.2,5.7 V3 Q7.2,2 8.2,2 Z
-                                M10,6.7 V12.8 M3.7,12.8 V9.7 H16.3 V12.8 M1.6,12.8 H5.8 V17.3 H1.6 Z M7.9,12.8 H12.1 V17.3 H7.9 Z
-                                M14.2,12.8 H18.4 V17.3 H14.2 Z"/>
+                            <Path Style="{StaticResource RailGlyph}" Data="M8.5,2.5 H12.5 Q13.5,2.5 13.5,3.5 V5.5 Q13.5,6.5 12.5,6.5 H8.5 Q7.5,6.5 7.5,5.5 V3.5 Q7.5,2.5 8.5,2.5 Z
+                                M10.5,6.5 V12.5 M4.5,12.5 V9.5 H16.5 V12.5 M2.5,12.5 H6.5 V17.5 H2.5 Z M8.5,12.5 H12.5 V17.5 H8.5 Z
+                                M14.5,12.5 H18.5 V17.5 H14.5 Z"/>
                         </ToggleButton>
                         <Ellipse x:Name="BusDot" Style="{StaticResource RailIndicator}"/>
                     </Grid>
@@ -334,26 +334,26 @@
                         <Path Style="{StaticResource RailGlyph}" Data="M5.8,5.9 L1.7,10 5.8,14.1 M14.2,5.9 L18.3,10 14.2,14.1 M12,3 L8,17"/>
                     </ToggleButton>
                     <ToggleButton x:Name="NavDataFiles" Click="OpenDataFiles" AutomationProperties.Name="数据文件" ToolTipService.ToolTip="数据文件">
-                        <Path Style="{StaticResource RailGlyph}" Data="M5,1.8 H11 L16.6,7.3 V16.6 Q16.6,18.2 15,18.2 H5 Q3.4,18.2 3.4,16.6 V3.4 Q3.4,1.8 5,1.8 Z
-                            M10.8,2 V6.1 Q10.8,7.4 12.1,7.4 H16 M7,11 H13 M7,14.5 H11.3"/>
+                        <Path Style="{StaticResource RailGlyph}" Data="M5,1.5 H10.5 L16.5,7.5 V17 Q16.5,18.5 15,18.5 H5 Q3.5,18.5 3.5,17 V3 Q3.5,1.5 5,1.5 Z
+                            M10.5,2 V6 Q10.5,7.5 12,7.5 H16 M7,10.5 H13 M7,14.5 H11.3"/>
                     </ToggleButton>
                     <Border x:Name="PageDivider" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="5,5"/>
                     <Grid>
                         <ToggleButton x:Name="NavJoint" Click="OpenJoint" AutomationProperties.Name="联合调试">
-                            <Path Style="{StaticResource RailGlyph}" Data="M10,2 V18 M2,5 H6.5 M13.5,5 H18 M4.5,10 H6.5 M13.5,10 H15.5 M2,15 H6.5 M13.5,15 H18"/>
+                            <Path Style="{StaticResource RailGlyph}" Data="M10.5,2 V18 M2,4.5 H6.5 M14.5,4.5 H18 M4.5,9.5 H6.5 M14.5,9.5 H16.5 M2,14.5 H6.5 M14.5,14.5 H18"/>
                         </ToggleButton>
                         <Ellipse x:Name="JointDot" Style="{StaticResource RailIndicator}" Fill="#EB5040"/>
                     </Grid>
                     <ToggleButton x:Name="NavLogic" Click="OpenLogic" AutomationProperties.Name="逻辑分析仪" ToolTipService.ToolTip="逻辑分析仪">
-                        <Path Style="{StaticResource RailGlyph}" Data="M1.5,15.6 H4.1 V4.4 H9.5 V15.6 H14.9 V4.4 H18.5"/>
+                        <Path Style="{StaticResource RailGlyph}" Data="M1.5,15.5 H4.5 V4.5 H9.5 V15.5 H14.5 V4.5 H18.5"/>
                     </ToggleButton>
                     <ToggleButton x:Name="NavPower" Click="OpenPower" AutomationProperties.Name="电源分析仪" ToolTipService.ToolTip="电源分析仪 · Keysight N6705">
                         <Path Style="{StaticResource RailGlyph}" Data="M10,1.7 H16.1 L11.6,8.6 H16.5 L7.7,18.3 9.4,11.2 H3.7 Z"/>
                     </ToggleButton>
                     <ToggleButton x:Name="NavFlash" Click="OpenFlash" AutomationProperties.Name="固件烧录" ToolTipService.ToolTip="固件烧录">
-                        <Path Style="{StaticResource RailGlyph}" Data="M5.7,4 H14.3 Q16,4 16,5.7 V14.3 Q16,16 14.3,16 H5.7 Q4,16 4,14.3 V5.7 Q4,4 5.7,4 Z
-                            M7.6,1.7 V4 M12.4,1.7 V4 M7.6,16 V18.3 M12.4,16 V18.3 M1.7,7.6 H4 M1.7,12.4 H4 M16,7.6 H18.3
-                            M16,12.4 H18.3 M10,7 V12.8 M7.5,10.3 L10,13 12.5,10.3"/>
+                        <Path Style="{StaticResource RailGlyph}" Data="M6,4.5 H14 Q15.5,4.5 15.5,6 V14 Q15.5,15.5 14,15.5 H6 Q4.5,15.5 4.5,14 V6 Q4.5,4.5 6,4.5 Z
+                            M7.5,1.5 V4.5 M12.5,1.5 V4.5 M7.5,15.5 V18.5 M12.5,15.5 V18.5 M1.5,7.5 H4.5 M1.5,12.5 H4.5 M15.5,7.5 H18.5
+                            M15.5,12.5 H18.5 M10.5,7 V12.5 M8,10 L10.5,12.5 13,10"/>
                     </ToggleButton>
                 </StackPanel>
             </ScrollViewer>
@@ -366,7 +366,7 @@
                 <Grid>
                     <ToggleButton x:Name="NavUpdate" Click="OpenUpdates"
                                   AutomationProperties.Name="关于和更新" ToolTipService.ToolTip="关于和更新">
-                        <Path Style="{StaticResource RailGlyph}" Data="M10,1.9 A8.1,8.1 0 1 1 10,18.1 A8.1,8.1 0 1 1 10,1.9 Z M10,5.8 V6.2 M10,9.1 V14.2"/>
+                        <Path Style="{StaticResource RailGlyph}" Data="M10,1.9 A8.1,8.1 0 1 1 10,18.1 A8.1,8.1 0 1 1 10,1.9 Z M10.5,5.8 V6.2 M10.5,9 V14"/>
                     </ToggleButton>
                     <Grid x:Name="UpdateBadge" Width="9" Height="9" HorizontalAlignment="Right" VerticalAlignment="Top"
                           Margin="0,3,3,0" IsHitTestVisible="False" Visibility="Collapsed">
@@ -780,7 +780,7 @@
                     <ToggleButton x:Name="NavLog" Height="32" Padding="12,0" IsChecked="True" Click="OpenTerminal"
                                   ToolTipService.ToolTip="串口收发" AutomationProperties.Name="串口收发">
                         <StackPanel Orientation="Horizontal" Spacing="7">
-                            <PathIcon Width="16" Height="14" Data="M0,3.5 H12.8 L10.2,0.9 L11.1,0 L15.9,4.1 L11.1,8.2 L10.2,7.3 L12.8,4.8 H0 Z M16,10.5 H3.2 L5.8,13.1 L4.9,14 L0.1,9.9 L4.9,5.8 L5.8,6.7 L3.2,9.2 H16 Z"/>
+                            <PathIcon Width="16" Height="14" Data="M0,3 H13.6 L11.3,0.7 L12,0 L15.5,3.5 L12,7 L11.3,6.3 L13.6,4 H0 Z M16,11 H2.4 L4.7,13.3 L4,14 L0.5,10.5 L4,7 L4.7,7.7 L2.4,10 H16 Z"/>
                             <TextBlock Text="收发" FontSize="13"/>
                         </StackPanel>
                     </ToggleButton>
@@ -853,14 +853,14 @@
                         <Border Style="{StaticResource Divider}"/>
                         <ToggleButton x:Name="CompactLayout" Width="32" MinWidth="28" Height="32" Padding="0" Click="LogLayoutChanged"
                                       AutomationProperties.Name="紧凑显示" ToolTipService.ToolTip="紧凑显示 · 收发标记与正文同一行">
-                            <PathIcon Width="16" Height="14" Data="M0,0 H3 V1.2 H0 Z M5,0 H16 V1.2 H5 Z
-                                M0,4 H3 V5.2 H0 Z M5,4 H16 V5.2 H5 Z M0,8 H3 V9.2 H0 Z M5,8 H16 V9.2 H5 Z
-                                M0,12 H3 V13.2 H0 Z M5,12 H16 V13.2 H5 Z"/>
+                            <PathIcon Width="16" Height="13" Data="M0,0 H3 V1 H0 Z M5,0 H16 V1 H5 Z
+                                M0,4 H3 V5 H0 Z M5,4 H16 V5 H5 Z M0,8 H3 V9 H0 Z M5,8 H16 V9 H5 Z
+                                M0,12 H3 V13 H0 Z M5,12 H16 V13 H5 Z"/>
                         </ToggleButton>
                         <ToggleButton x:Name="GroupedLayout" Margin="2,0,0,0" Width="32" MinWidth="28" Height="32" Padding="0" Click="LogLayoutChanged"
                                       AutomationProperties.Name="分组显示" ToolTipService.ToolTip="分组显示 · 收发标记单独一行，正文缩进">
-                            <PathIcon Width="16" Height="14" Data="M0,0 H9 V1.5 H0 Z M3,3.5 H16 V4.7 H3 Z
-                                M0,8.5 H9 V10 H0 Z M3,12 H16 V13.2 H3 Z"/>
+                            <PathIcon Width="16" Height="13" Data="M0,0 H9 V1 H0 Z M3,4 H16 V5 H3 Z
+                                M0,8 H9 V9 H0 Z M3,12 H16 V13 H3 Z"/>
                         </ToggleButton>
                     </StackPanel>
                 </Grid>
@@ -1308,14 +1308,14 @@
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE945;" FontSize="14"/><TextBlock Text="立即"/></StackPanel>
                         </Button>
                         <ToggleButton x:Name="LogicTrigger" Click="ToggleLogicPane" AutomationProperties.Name="触发">
-                            <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Width="14" Height="14" Data="M0,11 H6 V4 L4,6 L3,5 L6.75,1 L10.5,5 L9.5,6 L7.5,4 V12.5 H0 Z M9,1 H14 V2.5 H9 Z"/><TextBlock Text="触发"/></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Width="14" Height="14" Data="M0,11 H6 V3.4 L3.7,5.7 L3,5 L6.5,1.5 L10,5 L9.3,5.7 L7,3.4 V12 H0 Z M9,1 H14 V2 H9 Z"/><TextBlock Text="触发"/></StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="LogicDecode" Click="OpenDecoders" AutomationProperties.Name="解码" IsEnabled="False"
                                       ToolTipService.ToolTip="添加解码器，或使用已配置的解码器解析本次波形">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE943;" FontSize="14"/><TextBlock Text="解码"/></StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="LogicMeasure" Click="ToggleLogicPane" AutomationProperties.Name="测量" IsEnabled="False">
-                            <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Width="14" Height="14" Data="M0,0 H1.4 V14 H0 Z M12.6,0 H14 V14 H12.6 Z M2,7 L5,4 L6,5 L4.7,6.3 H9.3 L8,5 L9,4 L12,7 L9,10 L8,9 L9.3,7.7 H4.7 L6,9 L5,10 Z"/><TextBlock Text="测量"/></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Width="14" Height="14" Data="M0,0 H1 V14 H0 Z M13,0 H14 V14 H13 Z M2,7 L5,4 L5.7,4.7 L3.9,6.5 H10.1 L8.3,4.7 L9,4 L12,7 L9,10 L8.3,9.3 L10.1,7.5 H3.9 L5.7,9.3 L5,10 Z"/><TextBlock Text="测量"/></StackPanel>
                         </ToggleButton>
                         <Button x:Name="LogicProject" Click="ShowProjects" AutomationProperties.Name="文件" ToolTipService.ToolTip="打开波形、采集文件夹与分析工程">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="14"/><TextBlock Text="文件"/></StackPanel>
@@ -1346,7 +1346,7 @@
                             <Button Grid.Column="7" Style="{StaticResource LogTool}" Click="LogicZoomIn" AutomationProperties.Name="放大时间轴" ToolTipService.ToolTip="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
                             <Button Grid.Column="8" Style="{StaticResource SubtleButtonStyle}" Click="LogicOverview" Content="全览" ToolTipService.ToolTip="缩放到整段采集，保留选区"/>
                             <Button Grid.Column="9" Style="{StaticResource LogTool}" Click="WaveOptions" AutomationProperties.Name="波形布局" ToolTipService.ToolTip="面板布局与通道显示">
-                                <PathIcon Width="18" Height="16" Data="M1,1 H17 V15 H1 Z M2.25,2.25 V7 H15.75 V2.25 Z M2.25,8.25 V13.75 H10 V8.25 Z M11.25,8.25 V13.75 H15.75 V8.25 Z"/>
+                                <PathIcon Width="18" Height="16" Data="M1,1 H17 V15 H1 Z M2,2 V7 H16 V2 Z M2,8 V14 H10 V8 Z M11,8 V14 H16 V8 Z"/>
                             </Button>
                             <ToggleButton Grid.Column="10" x:Name="WaveExpand" Width="32" Height="32" Padding="0" Click="ExpandLinked" AutomationProperties.Name="最大化或恢复波形" ToolTipService.ToolTip="最大化或恢复波形"><FontIcon Glyph="&#xE740;" FontSize="15"/></ToggleButton>
                         </Grid>

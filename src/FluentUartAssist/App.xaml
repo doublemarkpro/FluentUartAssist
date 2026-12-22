@@ -9,9 +9,10 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="WorkspaceArt.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
+            <Style x:Key="AlignedComboBox" TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
                 <Setter Property="local:ComboPlacement.Below" Value="True"/>
             </Style>
+            <Style TargetType="ComboBox" BasedOn="{StaticResource AlignedComboBox}"/>
             <!-- Keep the label centered on the check mark at both caption and body sizes. -->
             <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
                 <Setter Property="VerticalContentAlignment" Value="Center"/>

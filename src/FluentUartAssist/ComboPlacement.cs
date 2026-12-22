@@ -71,51 +71,88 @@ public sealed class ComboPlacement : DependencyObject
     [DllImport("user32.dll")]
     private static extern bool ClientToScreen(nint hwnd, ref Windows.Graphics.PointInt32 point);
 
-    private static (double Top, double Bottom) Available(XamlRoot root, Popup popup)
+    private static Rect WorkArea(XamlRoot root, Popup popup)
     {
-        if (popup.IsConstrainedToRootBounds) return (0, root.Size.Height);
+        var window = new Rect(0, 0, root.Size.Width, root.Size.Height);
+        if (popup.IsConstrainedToRootBounds) return window;
         var id = root.ContentIslandEnvironment.AppWindowId;
         var origin = new Windows.Graphics.PointInt32();
-        if (!ClientToScreen(Win32Interop.GetWindowFromWindowId(id), ref origin)) return (0, root.Size.Height);
+        if (!ClientToScreen(Win32Interop.GetWindowFromWindowId(id), ref origin)) return window;
         var area = DisplayArea.GetFromWindowId(id, DisplayAreaFallback.Nearest).WorkArea;
-        return ((area.Y - origin.Y) / root.RasterizationScale, (area.Y + area.Height - origin.Y) / root.RasterizationScale);
+        double scale = root.RasterizationScale;
+        return new Rect((area.X - origin.X) / scale, (area.Y - origin.Y) / scale,
+            area.Width / scale, area.Height / scale);
     }
 
     private static void Opened(object? sender, object args)
     {
-        if (sender is not ComboBox box) return;
+        if (sender is not ComboBox box || box.XamlRoot is not { } root ||
+            VisualTreeHelper.GetChildrenCount(box) == 0 ||
+            VisualTreeHelper.GetChild(box, 0) is not FrameworkElement template ||
+            template.FindName("Popup") is not Popup popup ||
+            template.FindName("PopupBorder") is not FrameworkElement list) return;
         ShowSelection(box);
-        // Wait for the native ComboBox to measure and scroll its selection, including editable boxes.
-        box.DispatcherQueue.TryEnqueue(() =>
+
+        // Headers and descriptions are outside the input. Anchor to the visible field,
+        // and measure its own flyout border, regardless of the native Canvas wrapper.
+        var field = template.FindName("Background") as FrameworkElement ?? box;
+        double maxHeight = box.MaxDropDownHeight;
+        bool limited = false;
+        const double gap = 2;
+        bool queued = false, closed = false;
+        void Schedule()
         {
-            if (!box.IsDropDownOpen || box.XamlRoot is not { } root) return;
-            var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(root).FirstOrDefault(p =>
-                p.Child is FrameworkElement { Name: "PopupBorder" } ||
-                p.Child is Canvas canvas && canvas.Children.OfType<FrameworkElement>().Any(c => c.Name == "PopupBorder"));
-            if (popup?.Child is not FrameworkElement list) return;
-            void Position()
+            if (queued || closed) return;
+            queued = box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Position);
+        }
+
+        void Position()
+        {
+            queued = false;
+            if (closed || !box.IsDropDownOpen || !popup.IsOpen || box.XamlRoot != root || list.ActualHeight < 1) return;
+            var bounds = field.TransformToVisual(root.Content).TransformBounds(new Rect(0, 0, field.ActualWidth, field.ActualHeight));
+            var area = WorkArea(root, popup);
+            double below = area.Bottom - bounds.Bottom - gap;
+            double above = bounds.Top - area.Top - gap;
+            // Keep the menu below whenever at least three rows fit.
+            bool down = below >= Math.Min(124, list.ActualHeight) || below >= above;
+            double room = Math.Floor(down ? below : above) - gap;
+            if (!limited && room > 0 && list.ActualHeight > room)
             {
-                if (!box.IsDropDownOpen || !popup.IsOpen || box.XamlRoot != root || list.ActualHeight < 1) return;
-                var bounds = box.TransformToVisual(root.Content).TransformBounds(new Rect(0, 0, box.ActualWidth, box.ActualHeight));
-                var (top, bottom) = Available(root, popup);
-                double below = bottom - bounds.Bottom - 6;
-                double above = bounds.Top - top - 6;
-                double y = below >= list.ActualHeight ? bounds.Bottom + 2 :
-                    above >= list.ActualHeight ? bounds.Top - list.ActualHeight - 2 :
-                    Math.Clamp(bounds.Bottom, top, Math.Max(top, bottom - list.ActualHeight));
-                double delta = y - list.TransformToVisual(root.Content).TransformPoint(new Point()).Y;
-                if (Math.Abs(delta) > 0.5) popup.VerticalOffset += delta;
+                limited = true;
+                box.MaxDropDownHeight = room;
+                Schedule();
+                return;
             }
-            if (list.ActualHeight > 0) Position();
-            else
+
+            double x = Math.Clamp(bounds.Left, area.Left, Math.Max(area.Left, area.Right - list.ActualWidth));
+            double y = down ? bounds.Bottom + gap : bounds.Top - gap - list.ActualHeight;
+            var current = list.TransformToVisual(root.Content).TransformPoint(new Point());
+            double tolerance = 0.5 / root.RasterizationScale;
+            if (Math.Abs(x - current.X) > tolerance) popup.HorizontalOffset += x - current.X;
+            if (Math.Abs(y - current.Y) > tolerance) popup.VerticalOffset += y - current.Y;
+
+            // The default CarouselPanel scrolls in items, not pixels. After shortening
+            // the list its original scroll offset can leave the selected row clipped.
+            if (limited && box.ItemsPanelRoot is CarouselPanel &&
+                list is Border { Child: ScrollViewer scroll } && scroll.ViewportHeight >= 1 &&
+                box.SelectedIndex >= scroll.VerticalOffset + scroll.ViewportHeight)
             {
-                void Measured(object sender, SizeChangedEventArgs e)
-                {
-                    list.SizeChanged -= Measured;
-                    Position();
-                }
-                list.SizeChanged += Measured;
+                scroll.ChangeView(null, box.SelectedIndex + 1 - scroll.ViewportHeight, null, true);
             }
-        });
+        }
+
+        void Measured(object sender, SizeChangedEventArgs args) => Schedule();
+        void Closed(object? sender, object args)
+        {
+            closed = true;
+            box.DropDownClosed -= Closed;
+            list.SizeChanged -= Measured;
+            if (limited) box.MaxDropDownHeight = maxHeight;
+        }
+        list.SizeChanged += Measured;
+        box.DropDownClosed += Closed;
+        // WinUI may scroll to the selection after the first measure, especially for editable boxes.
+        Schedule();
     }
 }
