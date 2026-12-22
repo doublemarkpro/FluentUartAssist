@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/FluentUartAssist.Core/FluentUartAssist.Core.csproj" />
+    <Project Path="src/FluentUartAssist.Drawings/FluentUartAssist.Drawings.csproj" />
     <Project Path="src/FluentUartAssist/FluentUartAssist.csproj" />
   </Folder>
   <Folder Name="/tests/">

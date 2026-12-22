@@ -163,7 +163,7 @@ public sealed partial class MainWindow : Window
                 OpenLogic(this, new());
                 _ = LoadProjectAsync(path);
             }
-            else if (Path.GetExtension(path).ToLowerInvariant() is ".zip" or ".gbr" or ".ger" or ".grb" or ".gtl" or ".gbl"
+            else if (Drawings.AltiumDrawing.Supports(path) || Path.GetExtension(path).ToLowerInvariant() is ".zip" or ".gbr" or ".ger" or ".grb" or ".gtl" or ".gbl"
                      or ".gto" or ".gbo" or ".gts" or ".gbs" or ".gko" or ".gm1" or ".drl" or ".xln" or ".gtp" or ".gbp")
             {
                 OpenGerber(this, new());
@@ -198,6 +198,7 @@ public sealed partial class MainWindow : Window
         _closed = true;
         _gerberLoad?.Cancel();
         _gerberDrawing?.Cancel();
+        if (_drawing != null) _ = _drawing.DisposeAsync();
         _diskTimer.Stop();
         _storageScan?.Cancel();
         CloseSeries();

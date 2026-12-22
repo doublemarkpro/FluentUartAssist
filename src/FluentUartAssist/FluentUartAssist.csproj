@@ -23,6 +23,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" Condition="'$(WindowsAppSDKSelfContained)' != 'true'" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2526" />
     <ProjectReference Include="../FluentUartAssist.Core/FluentUartAssist.Core.csproj" />
+    <ProjectReference Include="../FluentUartAssist.Drawings/FluentUartAssist.Drawings.csproj" />
     <Content Include="Assets\Logo.ico;Assets\Logo.png" />
     <Content Include="..\..\docs\examples\USB-UART_RevB.zip" Link="Assets\USB-UART_RevB.zip" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

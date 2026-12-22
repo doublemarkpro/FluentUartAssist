@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
-    <Version>2.12.2</Version>
+    <Version>2.13.0</Version>
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(MSBuildThisFileDirectory)src/ThirdParty/Altium</RestoreAdditionalProjectSources>
     <Product>FluentBench</Product>
     <Company>doublemarkpro</Company>
     <RepositoryUrl>https://github.com/doublemarkpro/FluentUartAssist</RepositoryUrl>

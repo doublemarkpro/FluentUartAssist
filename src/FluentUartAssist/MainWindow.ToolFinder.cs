@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         if (page == JointLayout) return "联动 工程 日志 记录 回放 时间轴 对时 fblog fbproj replay";
         if (page == LogicLayout) return "DSL DSLogic UART SPI I2C 采集 解码 logic";
         if (page == PowerLayout) return "Keysight N6705 dlog power";
-        if (page == GerberLayout) return "PCB 电路板 光绘 图层 钻孔 线宽 测量 Gerber RS-274X Excellon ZIP gbr drl";
+        if (page == GerberLayout) return "Altium Designer SchDoc PcbDoc 原理图 元件 位号 PCB 电路板 光绘 图层 钻孔 线宽 测量 Gerber 查看器 RS-274X Excellon ZIP gbr drl";
         if (page == FlashLayout) return "MSP430 STM32 C2000 J-Link ST-Link DSP flash";
         return page == SettingsLayout ? "主题 外观 配置 settings" : "版本 升级 update";
     }

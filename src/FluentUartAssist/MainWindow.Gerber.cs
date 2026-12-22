@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using FluentUartAssist.Core;
+using FluentUartAssist.Drawings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -26,8 +27,8 @@ public sealed partial class MainWindow
 
     private void GerberThemeChanged(FrameworkElement sender, object args)
     {
-        if (_gerber == null || _closed) return;
-        UpdateGerberSwatches();
+        if (_closed || (_gerber == null && _drawing == null)) return;
+        if (_gerber != null) UpdateGerberSwatches();
         RenderGerber();
     }
 
@@ -58,7 +59,7 @@ public sealed partial class MainWindow
             var files = await picker.PickMultipleFilesAsync();
             if (!_closed && files.Count != 0) await LoadGerber(files.Select(f => f.Path).ToArray());
         }
-        catch (Exception ex) { if (!_closed) Notify("无法选择板图。" + ex.Message); }
+        catch (Exception ex) { if (!_closed) Notify("无法选择图纸。" + ex.Message); }
     }
 
     private async void GerberExample(object sender, RoutedEventArgs args) =>
@@ -73,36 +74,63 @@ public sealed partial class MainWindow
         GerberOpen.IsEnabled = GerberDemo.IsEnabled = false;
         try
         {
-            var board = await Task.Run(() => GerberBoard.Open(paths, source.Token));
-            if (_closed || source.IsCancellationRequested) return;
-            _gerber = board;
+            if (paths.Length > 1 && paths.Any(AltiumDrawing.Supports))
+                throw new InvalidDataException("每次请打开一份 SchDoc 或 PcbDoc。多选用于同一块板的 Gerber 和钻孔文件。");
+            AltiumDrawing? drawing = null;
+            GerberBoard? board = null;
+            if (paths.Length == 1 && AltiumDrawing.Supports(paths[0]))
+                drawing = await Task.Run(() => AltiumDrawing.OpenAsync(paths[0], source.Token));
+            else
+                board = await Task.Run(() => GerberBoard.Open(paths, source.Token));
+            if (_closed || source.IsCancellationRequested)
+            {
+                if (drawing != null) await drawing.DisposeAsync();
+                return;
+            }
             _gerberDrawing?.Cancel();
+            if (_drawing != null) _ = _drawing.DisposeAsync();
+            _drawing = drawing;
+            _gerber = board;
+            _gerberBeforeSolo = null;
+            _gerberLayers = [];
+            _drawingSelected = null;
+            _drawingVisible = [];
             GerberImage.Source = null;
             _gerberView = default;
             _gerberDrag = null;
             GerberXY.Text = "";
             _gerberA = _gerberB = _gerberHover = null;
             GerberMeasure.IsChecked = false;
-            GerberFilename.Text = board.Name;
-            ToolTipService.SetToolTip(GerberFilename, board.Name);
-            GerberIssues.Text = string.Join(Environment.NewLine, board.Warnings);
-            GerberWarnings.Content = $"提示 {board.Warnings.Length}";
-            GerberWarnings.Visibility = ShowFlash(board.Warnings.Length > 0);
+            var warnings = drawing?.Warnings ?? board!.Warnings;
+            GerberFilename.Text = drawing?.Name ?? board!.Name;
+            ToolTipService.SetToolTip(GerberFilename, GerberFilename.Text);
+            GerberIssues.Text = string.Join(Environment.NewLine, warnings);
+            GerberWarnings.Content = $"提示 {warnings.Length}";
+            GerberWarnings.Visibility = ShowFlash(warnings.Length > 0);
+            GerberSides.Visibility = GerberFlipButton.Visibility = ShowFlash(drawing?.IsBoard != false);
+            GerberInspector.Visibility = GerberMeasure.Visibility = GerberSnap.Visibility = GerberExportMenu.Visibility = ShowFlash(board != null);
+            DrawingPourButton.Visibility = ShowFlash(drawing?.HasPours == true);
+            DrawingInspector.Visibility = DrawingExportButton.Visibility = ShowFlash(drawing != null);
             GerberEmpty.Visibility = Visibility.Collapsed;
             GerberBody.Visibility = GerberActions.Visibility = Visibility.Visible;
+            SizeGerber();
+            if (board == null)
+            {
+                SetupDrawing(drawing!);
+                return;
+            }
+            DrawingResults.ItemsSource = null;
             var side = !board.Layers.Any(l => l.Kind is GerberKind.TopCopper or GerberKind.TopMask or GerberKind.TopSilk)
                 && board.Layers.Any(l => l.Kind is GerberKind.BottomCopper or GerberKind.BottomMask or GerberKind.BottomSilk)
                 ? BoardSide.Back : BoardSide.Front;
-            _gerberBeforeSolo = null;
             _gerberLayers = GerberStyle.Preset(board, side);
             BuildGerberList();
             GerberPreset(side);
-            SizeGerber();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!_closed) Notify("打开板图失败。" + ex.Message);
+            if (!_closed) Notify("打开图纸失败。" + ex.Message);
         }
         finally
         {
@@ -156,6 +184,7 @@ public sealed partial class MainWindow
 
     private void GerberPreset(BoardSide side)
     {
+        if (_drawing != null) { DrawingPreset(side); return; }
         if (_gerber == null) return;
         GerberSolo.IsChecked = false;
         _gerberBeforeSolo = null;
@@ -286,9 +315,11 @@ public sealed partial class MainWindow
     private void SizeGerber()
     {
         double width = GerberLayout.ActualWidth;
-        GerberInspector.Width = Math.Clamp(width*.246, 196, 294);
+        GerberInspector.Width = DrawingInspector.Width = Math.Clamp(width*.246, 196, 294);
+        DrawingLayerScroll.MaxHeight = 32 * Math.Clamp(Math.Floor(GerberLayout.ActualHeight / 94), 3, 9);
         GerberLayerDetail.Visibility = ShowFlash(GerberLayout.ActualHeight >= 650);
-        GerberTitle.Visibility = ShowFlash(!_floating.ContainsKey(GerberLayout) && (width >= 870 || _gerber == null));
+        double titleThreshold = _gerber != null ? 870 : _drawing != null ? 700 : 0;
+        GerberTitle.Visibility = ShowFlash(!_floating.ContainsKey(GerberLayout) && width >= titleThreshold);
         GerberFitLabel.Visibility = GerberRotateLabel.Visibility = ShowFlash(width >= 680);
     }
 
@@ -301,9 +332,11 @@ public sealed partial class MainWindow
 
     private void FitGerber()
     {
-        if (_gerber == null || GerberSurface.ActualWidth < 60 || GerberSurface.ActualHeight < 60) return;
-        _gerberView = GerberView.Fit(GerberStyle.VisibleBounds(_gerber, _gerberLayers), GerberSurface.ActualWidth, GerberSurface.ActualHeight,
-            _gerberView.Turns, _gerberView.Back);
+        if ((_gerber == null && _drawing == null) || GerberSurface.ActualWidth < 60 || GerberSurface.ActualHeight < 60) return;
+        _gerberView = _drawing != null
+            ? FitDrawing(_drawing.Bounds, GerberSurface.ActualWidth, GerberSurface.ActualHeight)
+            : GerberView.Fit(GerberStyle.VisibleBounds(_gerber!, _gerberLayers), GerberSurface.ActualWidth, GerberSurface.ActualHeight,
+                _gerberView.Turns, _gerberView.Back);
         _gerberFitScale = _gerberView.Scale;
         RenderGerber();
     }
@@ -313,7 +346,7 @@ public sealed partial class MainWindow
     private async void RenderGerber()
     {
         double w = GerberSurface.ActualWidth, h = GerberSurface.ActualHeight;
-        if (_closed || _gerber == null || w < 60 || h < 60 || _gerberView.Scale <= 0) return;
+        if (_closed || (_gerber == null && _drawing == null) || w < 60 || h < 60 || _gerberView.Scale <= 0) return;
         GerberZoom.Content = $"{_gerberView.Scale / _gerberFitScale:P0}";
         DrawGerberMeasurement();
         if (GerberImage.Source != null && _gerberFrame.Scale > 0 && _gerberFrame.Turns == _gerberView.Turns && _gerberFrame.Back == _gerberView.Back)
@@ -324,23 +357,27 @@ public sealed partial class MainWindow
             GerberImage.RenderTransform = new CompositeTransform { TranslateX = origin.X, TranslateY = origin.Y, ScaleX = scale, ScaleY = scale };
         }
         double dpi = Math.Min(GerberSurface.XamlRoot?.RasterizationScale ?? 1, Math.Sqrt(12_000_000/(w*h)));
-        var render = new GerberRender([.._gerberLayers], _gerberView, (int)Math.Ceiling(w*dpi), (int)Math.Ceiling(h*dpi), dpi, GerberLight);
+        var view = _gerberView;
+        int width = (int)Math.Ceiling(w*dpi), height = (int)Math.Ceiling(h*dpi);
+        Func<CancellationToken, byte[]> pixels = _drawing != null
+            ? new DrawingRender(_drawing, view, width, height, dpi, GerberLight, [.._drawingVisible], _drawingSelected, _drawingPour).Pixels
+            : new GerberRender([.._gerberLayers], view, width, height, dpi, GerberLight).Pixels;
         _gerberDrawing?.Cancel();
         using var source = _gerberDrawing = new();
         try
         {
             await Task.Delay(12,source.Token);
-            var bytes = await Task.Run(() => render.Pixels(source.Token),source.Token);
+            var bytes = await Task.Run(() => pixels(source.Token),source.Token);
             if (_closed || source.IsCancellationRequested) return;
-            if (GerberImage.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != render.Width || bitmap.PixelHeight != render.Height)
-                GerberImage.Source = bitmap = new WriteableBitmap(render.Width,render.Height);
+            if (GerberImage.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
+                GerberImage.Source = bitmap = new WriteableBitmap(width,height);
             using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(bytes);
-            _gerberFrame = render.View;
+            _gerberFrame = view;
             GerberImage.RenderTransform = null;
             bitmap.Invalidate();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!_closed && !source.IsCancellationRequested) Notify("绘制板图失败。" + ex.Message); }
+        catch (Exception ex) { if (!_closed && !source.IsCancellationRequested) Notify("绘制图纸失败。" + ex.Message); }
         finally { if (_gerberDrawing == source) _gerberDrawing = null; }
     }
 

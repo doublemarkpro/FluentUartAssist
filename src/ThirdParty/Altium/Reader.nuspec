@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package>
+  <metadata>
+    <id>FluentBench.AltiumReader</id>
+    <version>2.0.0-alpha.5.974dadb.1</version>
+    <authors>Original Circuit</authors>
+    <description>Local build of AltiumSharp and its EDA dependencies for FluentBench.</description>
+    <license type="file">LICENSE.txt</license>
+    <repository type="git" url="https://github.com/issus/AltiumSharp" commit="974dadb93d01f645e077080039206b84c2a4e434" />
+    <dependencies>
+      <group targetFramework="net10.0">
+        <dependency id="Clipper2" version="1.5.4" />
+        <dependency id="OpenMcdf" version="3.1.4" />
+        <dependency id="SkiaSharp" version="3.119.4" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="OriginalCircuit.*.dll" target="lib/net10.0" />
+    <file src="LICENSE.txt" target="" />
+  </files>
+</package>

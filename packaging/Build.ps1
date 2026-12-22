@@ -48,6 +48,9 @@ try {
             if (!(Test-Path -LiteralPath "$app/$file")) { throw "Missing Gerber dependency: $file" }
         }
         if (Test-Path "$app/libSkiaSharp.pdb") { throw 'Unexpected native debug symbols' }
+        foreach ($file in 'FluentUartAssist.Drawings','OriginalCircuit.Altium','OriginalCircuit.Altium.Rendering.Core','OriginalCircuit.Eda.Abstractions','OriginalCircuit.Eda.Rendering.Core','OriginalCircuit.Eda.Rendering.Raster','OpenMcdf','Clipper2Lib') {
+            if (!(Test-Path -LiteralPath "$app/$file.dll")) { throw "Missing drawing dependency: $file" }
+        }
         foreach ($dll in 'coreclr.dll','Microsoft.UI.Xaml.dll','DWriteCore.dll') {
             if ((Test-Path "$app/$dll") -ne $Standalone) { throw "Incorrect runtime payload: $dll" }
         }
@@ -72,6 +75,8 @@ try {
         $deps | Set-Content "$licenses/Dependencies.txt"
         Copy-Item -LiteralPath 'packaging/ExcelDataReader-LICENSE.txt' -Destination $licenses
         Copy-Item -LiteralPath 'packaging/N6705-LICENSE.txt' -Destination $licenses
+        Copy-Item -LiteralPath 'packaging/OpenMcdf-LICENSE.txt' -Destination $licenses
+        Copy-Item -LiteralPath 'src/ThirdParty/Altium/LICENSE.txt' -Destination "$licenses/AltiumSharp-LICENSE.txt"
         foreach ($dep in $deps) {
             $path = Join-Path $nuget ($dep.ToLowerInvariant() -replace '^runtimepack\.','')
             if (!(Test-Path $path)) { continue }
@@ -80,6 +85,7 @@ try {
             }
         }
         if (!(Test-Path "$licenses/MQTTnet-*-LICENSE*") -or !(Test-Path "$licenses/ExcelDataReader-LICENSE.txt")) { throw 'Missing debugger dependency licenses' }
+        if (!(Test-Path "$licenses/Clipper2-*-License*")) { throw 'Missing Clipper2 license' }
         if (($Standalone -and !(Test-Path "$licenses/runtimepack.Microsoft.NETCore.App.Runtime.win-x64-*-LICENSE*")) -or !(Test-Path "$licenses/Microsoft.WindowsAppSDK.WinUI-*-NOTICE*")) { throw 'Missing dependency notices' }
     }
 

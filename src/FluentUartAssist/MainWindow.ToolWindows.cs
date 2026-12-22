@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         Add(NavLogic, "逻辑分析仪", LogicLayout, OpenLogic);
         Add(NavPower, "电源分析仪", PowerLayout, OpenPower);
         Add(NavFlash, "固件烧录", FlashLayout, OpenFlash);
-        Add(NavGerber, "Gerber 查看器", GerberLayout, OpenGerber);
+        Add(NavGerber, "硬件图纸", GerberLayout, OpenGerber);
         WatchHandle(GerberTitle, _targets[GerberLayout]);
         Add(NavSettings, "设置", SettingsLayout, OpenSettings);
         Add(NavUpdate, "关于和更新", UpdateLayout, OpenUpdates);

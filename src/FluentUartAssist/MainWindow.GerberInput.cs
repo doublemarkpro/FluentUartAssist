@@ -98,6 +98,7 @@ public sealed partial class MainWindow
 
     private void GerberClear(object sender, RightTappedRoutedEventArgs args)
     {
+        if (_drawing != null) { ClearDrawingLocation(); return; }
         _gerberA = _gerberB = _gerberHover = null;
         DrawGerberMeasurement();
     }

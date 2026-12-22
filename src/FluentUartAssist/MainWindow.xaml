@@ -3,6 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:FluentUartAssist"
     xmlns:core="using:FluentUartAssist.Core"
+    xmlns:draw="using:FluentUartAssist.Drawings"
     Title="FluentBench">
     <Window.SystemBackdrop><MicaBackdrop/></Window.SystemBackdrop>
     <Grid x:Name="Root" RowDefinitions="32,*,38" Loaded="OnLoaded" ActualThemeChanged="ThemeChanged">
@@ -358,7 +359,7 @@
                             M7.5,1.5 V4.5 M12.5,1.5 V4.5 M7.5,15.5 V18.5 M12.5,15.5 V18.5 M1.5,7.5 H4.5 M1.5,12.5 H4.5 M15.5,7.5 H18.5
                             M15.5,12.5 H18.5 M10.5,7 V12.5 M8,10 L10.5,12.5 13,10"/>
                     </ToggleButton>
-                    <ToggleButton x:Name="NavGerber" Click="OpenGerber" AutomationProperties.Name="Gerber 查看器">
+                    <ToggleButton x:Name="NavGerber" Click="OpenGerber" AutomationProperties.Name="硬件图纸">
                         <Path Style="{StaticResource RailGlyph}" Data="M4.5,2.5 H15.5 Q17.5,2.5 17.5,4.5 V15.5 Q17.5,17.5 15.5,17.5 H4.5 Q2.5,17.5 2.5,15.5 V4.5 Q2.5,2.5 4.5,2.5 Z
                             M2.5,12.5 H6.5 L10.5,8.5 V2.5 M10.5,17.5 V14.5 L13.5,11.5 H17.5
                             M5,6.5 A1.5,1.5 0 1 1 8,6.5 A1.5,1.5 0 1 1 5,6.5 Z M13.5,14.5 H15"/>
@@ -638,8 +639,8 @@
             </Grid>
             <Grid x:Name="GerberLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*" Background="Transparent" SizeChanged="GerberResize" ActualThemeChanged="GerberThemeChanged">
                 <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                    <TextBlock x:Name="GerberTitle" Text="Gerber 查看器" Style="{StaticResource PageHeading}" Margin="0,0,8,0"/>
-                    <Button x:Name="GerberOpen" Style="{StaticResource AccentButtonStyle}" Click="GerberPick" ToolTipService.ToolTip="多选 Gerber、钻孔文件或 ZIP">
+                    <TextBlock x:Name="GerberTitle" Text="硬件图纸" Style="{StaticResource PageHeading}" Margin="0,0,8,0"/>
+                    <Button x:Name="GerberOpen" Style="{StaticResource AccentButtonStyle}" Click="GerberPick" ToolTipService.ToolTip="打开 SchDoc、PcbDoc、制板 ZIP 或多选 Gerber 和钻孔文件">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开文件"/></StackPanel>
                     </Button>
                     <StackPanel x:Name="GerberActions" Orientation="Horizontal" Spacing="7" Visibility="Collapsed">
@@ -649,12 +650,21 @@
                         <Button Click="GerberRotate" AutomationProperties.Name="顺时针旋转 90°" ToolTipService.ToolTip="顺时针旋转 90°">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72C;" FontSize="14"/><TextBlock x:Name="GerberRotateLabel" Text="旋转"/></StackPanel>
                         </Button>
-                        <Button Content="翻面" Click="GerberFlip"/>
+                        <Button x:Name="GerberFlipButton" Content="翻面" Click="GerberFlip"/>
+                        <DropDownButton x:Name="DrawingPourButton" Content="淡化铺铜" Visibility="Collapsed">
+                            <DropDownButton.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                    <MenuFlyoutItem Text="淡化铺铜" Tag="Dimmed" Click="DrawingPourChanged"/>
+                                    <MenuFlyoutItem Text="原色铺铜" Tag="Full" Click="DrawingPourChanged"/>
+                                    <MenuFlyoutItem Text="隐藏铺铜" Tag="Hidden" Click="DrawingPourChanged"/>
+                                </MenuFlyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
                         <ToggleButton x:Name="GerberMeasure" Click="GerberMeasureChanged" ToolTipService.ToolTip="点击两点测量，右键清除">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xED5E;" FontSize="15"/><TextBlock Text="测量"/></StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="GerberSnap" IsChecked="True" Content="吸附" ToolTipService.ToolTip="吸附可见焊盘中心、孔心和板框端点"/>
-                        <DropDownButton Content="导出">
+                        <DropDownButton x:Name="GerberExportMenu" Content="导出">
                             <DropDownButton.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                     <MenuFlyoutItem Text="导出板图 PNG…" Tag=".png" Click="GerberExport"/>
@@ -662,6 +672,7 @@
                                 </MenuFlyout>
                             </DropDownButton.Flyout>
                         </DropDownButton>
+                        <Button x:Name="DrawingExportButton" Content="导出 PNG" Click="DrawingExport" Visibility="Collapsed"/>
                     </StackPanel>
                     <Button x:Name="GerberWarnings" Visibility="Collapsed">
                         <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><ScrollViewer MaxHeight="360" MaxWidth="420"><TextBlock x:Name="GerberIssues" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer></Flyout></Button.Flyout>
@@ -679,9 +690,10 @@
                                 <Rectangle Width="27" Height="27" Canvas.Left="58.5" Canvas.Top="36.5" Stroke="White" StrokeThickness="1.5"/>
                             </Canvas>
                         </Viewbox>
-                        <TextBlock Text="打开 Gerber 板图" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="拖入单个图层或 ZIP，也可以使用「打开文件」多选图层" HorizontalAlignment="Center"/>
-                        <Button x:Name="GerberDemo" HorizontalAlignment="Center" Click="GerberExample" Content="打开 USB-UART 示例"/>
+                        <TextBlock Text="打开硬件图纸" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="原理图 SchDoc     ·     电路板 PcbDoc     ·     Gerber / ZIP"/>
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="将文件拖到这里，或用「打开文件」多选 Gerber 图层和钻孔文件" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+                        <Button x:Name="GerberDemo" HorizontalAlignment="Center" Click="GerberExample" Content="打开 USB-UART 示例" ToolTipService.ToolTip="查看 Gerber 示例板"/>
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="GerberBody" Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10" Visibility="Collapsed">
@@ -689,7 +701,7 @@
                         <Grid ColumnDefinitions="Auto,*,Auto" Padding="12,8" ColumnSpacing="8">
                             <FontIcon Glyph="&#xE8A5;" FontSize="15"/>
                             <TextBlock x:Name="GerberFilename" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+                            <StackPanel x:Name="GerberSides" Grid.Column="2" Orientation="Horizontal" Spacing="4">
                                 <ToggleButton x:Name="GerberFront" Content="正面" Tag="0" Click="GerberSide"/>
                                 <ToggleButton x:Name="GerberBack" Content="背面" Tag="1" Click="GerberSide"/>
                                 <ToggleButton x:Name="GerberStack" Content="叠层" Tag="2" Click="GerberSide"/>
@@ -708,6 +720,40 @@
                                 <Button x:Name="GerberZoom" Style="{StaticResource Tool}" Click="GerberFit" ToolTipService.ToolTip="适合窗口"/>
                                 <Button Style="{StaticResource LogTool}" Click="GerberPlus" AutomationProperties.Name="放大"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
                             </StackPanel>
+                        </Grid>
+                    </Grid>
+                    <Grid x:Name="DrawingInspector" Grid.Column="1" RowDefinitions="Auto,*" Width="268" Visibility="Collapsed">
+                        <Grid x:Name="DrawingLayerCard" Style="{StaticResource Panel}" Padding="13" RowDefinitions="Auto,Auto" RowSpacing="6" Margin="0,0,0,10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <FontIcon Glyph="&#xE81E;" FontSize="16"/>
+                                <TextBlock Grid.Column="1" Text="PCB 图层" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" x:Name="DrawingLayerCount" Style="{StaticResource Caption}"/>
+                            </Grid>
+                            <ScrollViewer x:Name="DrawingLayerScroll" Grid.Row="1" MaxHeight="212" HorizontalScrollMode="Disabled">
+                                <StackPanel x:Name="DrawingLayers"/>
+                            </ScrollViewer>
+                        </Grid>
+                        <Grid Grid.Row="1" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9" Padding="13">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <FontIcon Glyph="&#xE721;" FontSize="16"/>
+                                <TextBlock x:Name="DrawingSearchTitle" Grid.Column="1" Text="图纸定位" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" x:Name="DrawingCount" Style="{StaticResource Caption}"/>
+                            </Grid>
+                            <TextBox x:Name="DrawingSearch" Grid.Row="1" PlaceholderText="查找位号、型号或网络标签" TextChanged="DrawingSearchChanged"
+                                     KeyDown="DrawingSearchKey" AutomationProperties.Name="查找图纸对象"/>
+                            <ListView x:Name="DrawingResults" Grid.Row="2" IsItemClickEnabled="True" ItemClick="DrawingLocate" SelectionMode="Single">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="draw:DrawingItem">
+                                        <StackPanel Padding="0,5" Spacing="2">
+                                            <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{x:Bind Detail}" ToolTipService.ToolTip="{x:Bind Detail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock Grid.Row="2" x:Name="DrawingNoMatches" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource Caption}" Visibility="Collapsed"/>
+                            <TextBlock Grid.Row="3" x:Name="DrawingHint" Style="{StaticResource Caption}" TextWrapping="Wrap" MaxLines="3"
+                                       Text="选择对象以放大定位" IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis"/>
                         </Grid>
                     </Grid>
                     <Grid x:Name="GerberInspector" Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="10" Width="268">
@@ -2422,7 +2468,7 @@
                 <TextBlock x:Name="ToolDragText" Text="松开以独立显示" FontSize="13"/>
             </Border>
         </Canvas>
-        <TextBlock x:Name="GerberFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Gerber RS-274X / X2   ·   Excellon   ·   ZIP" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="GerberFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Altium SchDoc / PcbDoc   ·   Gerber RS-274X / X2   ·   Excellon   ·   ZIP" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="PowerFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Keysight N6705  ·  离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="LogicFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
