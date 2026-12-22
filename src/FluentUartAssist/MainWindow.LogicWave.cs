@@ -137,6 +137,10 @@ public sealed partial class MainWindow
         LogicPlot.Unloaded += (_, _) => { EndChannelMove(false); TimeSurface.ShowMarkerCursor(false); };
         foreach (var surface in new[] { LogicPlot, LogicRuler, LogicFlags, LogicMap, LinkedChart })
         {
+            surface.PointerCanceled += (_, e) =>
+            {
+                if (_dragLogic == LogicDrag.Flag && e.Pointer.PointerId == _dragPointer) CancelMarkerDrag();
+            };
             surface.PointerEntered += UpdateMarkerCursor;
             surface.PointerExited += (_, _) => TimeSurface.ShowMarkerCursor(false);
             surface.PointerPressed += LogicPressed;
@@ -146,9 +150,9 @@ public sealed partial class MainWindow
             {
                 if (e.Pointer.PointerId != _dragPointer) return;
                 if (_dragLogic == LogicDrag.Channel) EndChannelMove(false);
+                else if (_dragLogic == LogicDrag.Flag) CancelMarkerDrag();
                 else if (_dragLogic != LogicDrag.None)
                 {
-                    FinishMarkerDrag();
                     _dragLogic = LogicDrag.None;
                     _dragMark = 0;
                     TimeSurface.ShowMarkerCursor(false);
@@ -421,10 +425,12 @@ public sealed partial class MainWindow
         area.Children.Add(child);
     }
 
-    private static void Band(Canvas area, Brush ink, double x, double y, double width, double height, double opacity)
+    private static void Band(Canvas area, Brush ink, double x, double y, double width, double height, double opacity, int zIndex = 0)
     {
         if (width <= 0 || height <= 0) return;
-        Shape(area, new Rectangle { Fill = ink, Width = width, Height = height, Opacity = opacity, IsHitTestVisible = false }, x, y);
+        var rect = new Rectangle { Fill = ink, Width = width, Height = height, Opacity = opacity, IsHitTestVisible = false };
+        if (zIndex != 0) Canvas.SetZIndex(rect, zIndex);
+        Shape(area, rect, x, y);
     }
 
     private static bool Mark(Canvas area, string text, double x, double y, double width, Brush? ink = null,
@@ -529,12 +535,8 @@ public sealed partial class MainWindow
             _logicLanes.Add(index, lane);
             Shape(plot, lane, 0, y);
             Band(lane, ink, 0, 0, right, 1, .16);
-            string name = ChannelName(ch);
-            double nameY = Math.Max(0, Math.Floor((height - (name.Length == 0 ? 22 : 40)) / 2));
             bool flip = StyleOf(pin).Flip;
-            Mark(lane, (flip ? "¬CH" : "CH") + pin, 10, nameY, Axis - 36, _channelInk[pin]);
-            if (name.Length != 0) Mark(lane, name, 10, nameY + 17, Axis - 12, ink);
-            if (_visiblePins.Count > 1) AddChannelGrip(lane, ChannelLabel(ch));
+            DrawChannelHeader(lane, ch, ink);
             AddHeightGrip(lane, ink);
             double labelStart = 0, labelEnd = 0;
             if (SelectedLogic is { } f && f.Channel == pin)

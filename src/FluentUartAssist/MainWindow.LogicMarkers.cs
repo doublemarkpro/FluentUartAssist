@@ -92,25 +92,91 @@ public sealed partial class MainWindow
         return button;
     }
 
+    private Button EndpointButton(MarkerDistance pair, bool end)
+    {
+        int id = end ? pair.End : pair.Start;
+        string role = end ? "终点" : "起点";
+        var button = new Button
+        {
+            Style = (Style)Application.Current.Resources["SubtleButtonStyle"], Content = MarkChip(id),
+            Padding = new Thickness(2), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(button, $"更换{role}标记 {id}");
+        ToolTipService.SetToolTip(button, $"更换{role}标记");
+        button.Click += (_, _) => PickEndpoint(button, pair, end);
+        return button;
+    }
+
+    private void PickEndpoint(Button anchor, MarkerDistance pair, bool end)
+    {
+        if (_capture is not { } cap || AnalysisBusy || _dragLogic != LogicDrag.None) return;
+        var before = _timeMarks;
+        var groups = before.Groups;
+        int index = Array.IndexOf(groups, pair);
+        if (index < 0) return;
+        int current = end ? pair.End : pair.Start;
+        int opposite = end ? pair.Start : pair.End;
+        var list = new StackPanel { Spacing = 2, MinWidth = 182 };
+        var scroll = new ScrollViewer { Content = list, MaxHeight = Math.Clamp(LogicLayout.ActualHeight - 200, 112, 294) };
+        var panel = new StackPanel { Spacing = 7, Children =
+        {
+            new TextBlock { Text = end ? "选择终点" : "选择起点", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }, scroll
+        } };
+        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        foreach (var mark in before.Items)
+        {
+            var candidate = before.ReplaceEndpoint(pair, end, mark.Id);
+            bool duplicate = candidate != pair && groups.Contains(candidate);
+            string suffix = duplicate ? "已存在" : mark.Id == opposite ? "对调" : mark.Id == current ? "当前" : "";
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, Children =
+            {
+                MarkChip(mark.Id),
+                new TextBlock { Text = $"{cap.Ms(mark.Sample):0.#########} ms", VerticalAlignment = VerticalAlignment.Center, FontSize = 13 },
+                new TextBlock { Text = suffix, Opacity = .75, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 }
+            } };
+            var item = new Button
+            {
+                Style = (Style)Application.Current.Resources["SubtleButtonStyle"], Content = content,
+                Padding = new Thickness(4, 3, 12, 3), HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left, IsEnabled = !duplicate
+            };
+            AutomationProperties.SetName(item, $"标记 {mark.Id}，{cap.Ms(mark.Sample):0.#########} ms {suffix}");
+            item.Click += (_, _) =>
+            {
+                flyout.Hide();
+                if (_closed || _capture != cap || before != _timeMarks || AnalysisBusy || candidate == pair) return;
+                ChangeMarkers(before.SetDistance(candidate, index));
+                UpdateLogicMeasure();
+            };
+            list.Children.Add(item);
+        }
+        flyout.ShowAt(anchor);
+    }
+
     private TextBlock MeasureRow(StackPanel rows, StackPanel chips, string hint, Action open, Action remove, Action? zoom = null)
     {
         var value = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             FontFamily = new FontFamily("Consolas,Microsoft YaHei UI"), FontSize = 12 };
-        var content = FormLine(chips, value);
-        content.ColumnDefinitions[0].Width = GridLength.Auto;
-        content.ColumnSpacing = 7;
         var button = new Button
         {
-            Style = (Style)Application.Current.Resources["SubtleButtonStyle"], Content = content,
+            Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(4, 4, 1, 4)
         };
         button.Click += (_, _) => open();
         ToolTipService.SetToolTip(button, hint);
         var delete = MeasureTool("\uE711", zoom == null ? "删除标记及关联测量" : "仅移除本组测量", remove);
-        var row = zoom == null ? FormLine(button, delete) : FormLine(button, MeasureTool("\uE71F", "放大两点之间", zoom), delete);
+        if (zoom == null)
+        {
+            var target = FormLine(chips, value);
+            target.ColumnDefinitions[0].Width = GridLength.Auto;
+            button.Content = target;
+        }
+        else button.Content = value;
+        var row = zoom == null ? FormLine(button, delete) : FormLine(chips, button, MeasureTool("\uE71F", "放大两点之间", zoom), delete);
         row.ColumnSpacing = 1;
-        for (int i = 1; i < row.ColumnDefinitions.Count; i++) row.ColumnDefinitions[i].Width = GridLength.Auto;
+        for (int i = 0; i < row.ColumnDefinitions.Count; i++)
+            if (i != (zoom == null ? 0 : 1)) row.ColumnDefinitions[i].Width = GridLength.Auto;
         rows.Children.Add(row);
         return value;
     }
@@ -150,8 +216,8 @@ public sealed partial class MainWindow
                 FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 8, 4, 12) });
         foreach (var pair in groups)
         {
-            var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3,
-                Children = { MarkChip(pair.End), new TextBlock { Text = "−", VerticalAlignment = VerticalAlignment.Center }, MarkChip(pair.Start) } };
+            var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+                Children = { EndpointButton(pair, true), new TextBlock { Text = "−", VerticalAlignment = VerticalAlignment.Center }, EndpointButton(pair, false) } };
             _distanceValues[pair] = MeasureRow(DistanceRows, chips, "编辑测量端点或解析区间",
                 () => EditDistance(pair),
                 () => { ChangeMarkers(_timeMarks.RemoveDistance(pair)); UpdateLogicMeasure(); },
@@ -226,35 +292,25 @@ public sealed partial class MainWindow
         _flagHits.Clear();
         if (_timeMarks.Items.Length == 0) return;
         Mark(LogicFlags, $"标记 ({_timeMarks.Items.Length})", 10, 1, Axis - 12, ink);
-        bool Selected(TimeMark m) => m.Id == _timeMarks.Start || m.Id == _timeMarks.End;
-        var visible = _timeMarks.Items.Where(m => m.Sample >= _left && m.Sample <= _right)
-            .OrderByDescending(m => m.Id == _dragMark).ThenByDescending(Selected).ThenBy(m => m.Sample);
-        foreach (var mark in visible)
+        foreach (var flag in LogicFlag.Arrange(_timeMarks, _left, _right, WaveWidth, _dragMark))
         {
-            var brush = MarkBrush(mark.Id);
-            double x = LogicX(mark.Sample);
-            double opacity = Selected(mark) ? .85 : .54;
-            Band(LogicPlot, brush, x, 0, 1, LogicPlot.Height, opacity);
+            int id = flag.Id;
+            var brush = MarkBrush(id);
+            double x = Axis + flag.X;
+            bool selected = id == _timeMarks.Start || id == _timeMarks.End;
+            double opacity = id == _dragMark ? 1 : selected ? .85 : .54;
+            Band(LogicPlot, brush, x, 0, 1, LogicPlot.Height, opacity, 2);
             if (_timeline != null) Band(LinkedChart, brush, x, 0, 1, LinkedChart.ActualHeight, opacity);
-            double width = Math.Max(24, 10 + mark.Id.ToString().Length * 8);
-            double left = Math.Clamp(x - width / 2, Axis, Axis + WaveWidth - width);
-            bool Occupied(double a) => _flagHits.Any(h => h.Left < a + width + 2 && h.Right + 2 > a);
-            if (Occupied(left))
-            {
-                double after = _flagHits.Where(h => h.Left < left + width + 2 && h.Right + 2 > left).Max(h => h.Right) + 3;
-                double before = _flagHits.Where(h => h.Left < left + width + 2 && h.Right + 2 > left).Min(h => h.Left) - width - 3;
-                if (after + width <= Axis + WaveWidth && !Occupied(after)) left = after;
-                else if (before >= Axis && !Occupied(before)) left = before;
-                else { Band(LogicFlags, brush, x, 16, 1, 7, .7); continue; }
-            }
-            _flagHits.Add((mark.Id, left, left + width));
+            double width = flag.Width, left = Axis + flag.Left;
+            if (width == 0) { Band(LogicFlags, brush, x, 16, 1, 7, .7); continue; }
+            _flagHits.Add((id, left, left + width));
             Shape(LogicFlags, new Line { X1 = left + width / 2, Y1 = 18, X2 = x, Y2 = 23,
                 Stroke = brush, StrokeThickness = 1, IsHitTestVisible = false }, 0, 0);
-            var badge = new Border { Background = brush, Opacity = Selected(mark) ? .23 : .15,
+            var badge = new Border { Background = brush, Opacity = selected ? .23 : .15,
                 Width = width, Height = 18, CornerRadius = new CornerRadius(4) };
             Shape(LogicFlags, badge, left, 0);
-            Mark(LogicFlags, mark.Id.ToString(), left, 0, width, brush, true);
-            ToolTipService.SetToolTip(LogicFlags.Children.Last(), $"#{mark.Id} · {_capture!.Ms(mark.Sample):0.#########} ms  拖动微调");
+            Mark(LogicFlags, id.ToString(), left, 0, width, brush, true);
+            ToolTipService.SetToolTip(LogicFlags.Children.Last(), $"#{id} · {_capture!.Ms(_timeMarks.Sample(id)):0.#########} ms  拖动微调");
         }
     }
 }

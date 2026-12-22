@@ -54,6 +54,13 @@ public sealed record TimeMarkers(TimeMark[] Items, int Start, int End, int NextI
 
     public long Difference(MarkerDistance pair) => Sample(pair.End) - Sample(pair.Start);
 
+    // Picking the opposite endpoint swaps the pair, so even two markers can be reversed in one click.
+    public MarkerDistance ReplaceEndpoint(MarkerDistance pair, bool end, int id)
+    {
+        if (id == (end ? pair.Start : pair.End)) return new(pair.End, pair.Start);
+        return end ? pair with { End = id } : pair with { Start = id };
+    }
+
     public void Validate(long count)
     {
         if (Items is not { Length: <= Limit } || NextId is < 1 or >= int.MaxValue ||

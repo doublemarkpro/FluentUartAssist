@@ -20,6 +20,80 @@ public sealed class LogicSamplingTests
     }
 
     [Fact]
+    public void SamplingPresetsFollowTheChosenTimeOrDepthAndRespectLimits()
+    {
+        var timing = new SampleTiming(50000, 30000000, true);
+        Assert.Contains(timing.Depth, new SampleTiming(50000, 1048576).Durations(false));
+        Assert.Equal("10 min", timing.DurationLabel(timing.Depth));
+        Assert.Equal("30 MSa", SampleTiming.DepthLabel(timing.Depth));
+        Assert.Equal(SampleTiming.MaxDepth, timing.ChangeRate(1000000, false).Depth);
+        var second = timing with { Depth = 50000 };
+        Assert.Equal(2000000, second.ChangeRate(2000000, false).Depth);
+        Assert.Equal(50000, (second with { KeepDuration = false }).ChangeRate(2000000, false).Depth);
+        Assert.Equal(1048576, second.ChangeRate(50000, true).Depth);
+        foreach (long rate in LogicSampling.Rates)
+        foreach (bool continuous in new[] { false, true })
+        {
+            var choice = second.ChangeRate(rate, continuous);
+            var sizes = choice.Durations(continuous);
+            Assert.Equal(sizes.Order().Distinct(), sizes);
+            Assert.All(sizes, n => Assert.InRange(n, SampleTiming.Minimum(continuous), SampleTiming.MaxDepth));
+            Assert.Contains(choice.Depth, sizes);
+            Assert.Equal(sizes.Length, sizes.Select(choice.DurationLabel).Distinct().Count());
+        }
+    }
+
+    [Theory]
+    [InlineData(50000)]
+    [InlineData(12500)]
+    [InlineData(100001)]
+    public void ExactDurationWindowsKeepEverySampleAcrossWordAndRingBoundaries(int depth)
+    {
+        var config = Settings with { Depth = depth, Repeat = 4, Pins = [new(0), new(1)] };
+        var sampler = new LogicSampler(config);
+        var frames = new List<LogicWindow>();
+        static bool A(int i) => i % 17 < 4;
+        static bool B(int i) => i % 43 >= 21;
+        foreach (var bytes in Pack((depth * 4 + 63) / 64 * 64, A, B).Chunk(197)) sampler.Feed(bytes, frames.Add);
+        Assert.True(sampler.Done);
+        Assert.Equal(4, frames.Count);
+        for (int n = 0; n < frames.Count; n++)
+        {
+            var frame = frames[n];
+            Assert.Equal(n * depth, frame.First);
+            Assert.Equal(depth, frame.Count);
+            for (int i = 0; i < frame.Data[0].Length * 8; i++)
+            {
+                int index = n * depth + i;
+                Assert.Equal(i < depth && A(index), (frame.Data[0][i / 8] & (1 << (i % 8))) != 0);
+                Assert.Equal(i < depth && B(index), (frame.Data[1][i / 8] & (1 << (i % 8))) != 0);
+            }
+        }
+    }
+
+    [Fact]
+    public void TenMinutesAtFiftyKHzRoundTripsWithoutDroppingTheLastPoint()
+    {
+        var config = new LogicSampling(50_000, 30_000_000, [new(0)]);
+        var sampler = new LogicSampler(config);
+        var bytes = new byte[config.Depth / 8];
+        bytes[0] = 1;
+        bytes[^1] = 128;
+        var frames = new List<LogicWindow>();
+        sampler.Feed(bytes, frames.Add);
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(dir.FullName, "duration.dsl");
+            Assert.Single(frames).Save(path);
+            var capture = LogicCapture.Open(path);
+            Assert.Equal(600000, capture.Ms(capture.Count));
+            Assert.Equal(new long[] { 1, 29999999 }, capture.Channel(0).Edges);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void OnlyMatchExactDevices()
     {
         Assert.Null(DsLogic.FromPath("usb#vid_0483&pid_0020#123"));

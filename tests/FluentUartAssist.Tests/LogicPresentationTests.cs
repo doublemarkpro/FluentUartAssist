@@ -77,6 +77,42 @@ public class LogicPresentationTests
     }
 
     [Fact]
+    public void AdjacentFlagsStayOrderedWhenDraggedAcrossOneAnotherAndAtViewportEdges()
+    {
+        var m = TimeMarkers.Empty.Add(525670).Add(511851).Add(0).Add(1).Add(1048576).Add(1048574);
+        foreach (int drag in new[] { 0, 1, 2, 5 })
+        {
+            var flags = LogicFlag.Arrange(m, 0, 1048576, 1000, drag);
+            Assert.Equal(new[] { 3, 4, 2, 1, 6, 5 }, flags.Select(f => f.Id));
+            Assert.All(flags, f => Assert.InRange(f.Left, 0, 1000 - f.Width));
+            Assert.All(flags, f => Assert.Equal(m.Sample(f.Id) * 1000d / 1048576, f.X));
+            for (int i = 1; i < flags.Length; i++)
+                Assert.True(flags[i].Left >= flags[i-1].Left + flags[i-1].Width + 2);
+        }
+        var crossed = LogicFlag.Arrange(m.Move(1,511850), 500000, 550000, 500, 1);
+        Assert.Equal(new[] { 1, 2 }, crossed.Select(f => f.Id));
+        Assert.True(crossed[0].Left < crossed[1].Left);
+        var tiny = LogicFlag.Arrange(m, 0, 1048576, 30, 2);
+        Assert.Equal(2, Assert.Single(tiny, f => f.Width > 0).Id);
+        Assert.Empty(LogicFlag.Arrange(m, 0, 0, 500, 0));
+    }
+
+    [Fact]
+    public void ChoosingEitherMeasurementEndpointAllowsSwapAndPreventsDuplicates()
+    {
+        var m = TimeMarkers.Empty.Add(525670).Add(511851).Add(720000);
+        var pair = m.Groups[0];
+        Assert.Equal(-13819, m.Difference(pair));
+        Assert.Equal(pair, m.ReplaceEndpoint(pair, true, 2));
+        Assert.Equal(13819, m.Difference(m.ReplaceEndpoint(pair, true, 1)));
+        Assert.Equal(new MarkerDistance(2,1), m.ReplaceEndpoint(pair, false, 2));
+        var updated = m.SetDistance(m.ReplaceEndpoint(pair, false, 3), 0);
+        Assert.Equal(new MarkerDistance(3,2), updated.Groups[0]);
+        Assert.Equal(m.Groups[1], updated.Groups[1]);
+        Assert.Throws<ArgumentException>(() => updated.SetDistance(updated.ReplaceEndpoint(updated.Groups[0], true, 3), 0));
+    }
+
+    [Fact]
     public void SeveralDistancesCanShareLiveMarkersWithoutChangingIds()
     {
         var m = TimeMarkers.Empty.Add(130).Add(220).Add(330).SetDistance(new(1, 3));

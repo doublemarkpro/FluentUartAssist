@@ -17,7 +17,7 @@ public sealed record LogicSampling(long Rate, int Depth, LogicPin[] Pins, int Po
 
     public void Validate()
     {
-        if (!Rates.Contains(Rate) || Depth is < 1024 or > 16_777_216 || Depth % 64 != 0 ||
+        if (!Rates.Contains(Rate) || Depth is < 1024 or > SampleTiming.MaxDepth ||
             Position is < 0 or > 99 || Repeat is < 0 or > 10000 || !(Threshold >= 0.1 && Threshold <= 3.3))
             throw new ArgumentException("请检查采样率、深度、阈值、触发位置和重复次数。");
         if (Pins.Length is < 1 or > 16 || !Pins.Select(p => p.Id).SequenceEqual(Pins.Select(p => p.Id).Distinct().Order()) ||
@@ -106,7 +106,7 @@ public sealed partial class LogicSampler
         settings.Validate();
         _settings = settings;
         _pins = settings.Pins.Select(p => p.Id).ToArray();
-        _rows = Math.Max(settings.Depth / 64, StripWidth / 2) + 2;
+        _rows = Math.Max((settings.Depth + 63) / 64, StripWidth / 2) + 2;
         _ring = _pins.Select(_ => new ulong[_rows]).ToArray();
         _carry = new byte[settings.Width];
         _eligible = Math.Max(1, settings.Pre);
@@ -214,6 +214,7 @@ public sealed partial class LogicSampler
                 ulong v = lane[p] >> offset;
                 if (++p == _rows) p = 0;
                 if (offset != 0) v |= lane[p] << (64 - offset);
+                if (j + 8 == outBytes.Length && count % 64 != 0) v &= (1UL << (count % 64)) - 1;
                 BinaryPrimitives.WriteUInt64LittleEndian(outBytes.AsSpan(j), v);
             }
         }

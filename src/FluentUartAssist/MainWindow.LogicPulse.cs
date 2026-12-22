@@ -110,6 +110,16 @@ public sealed partial class MainWindow
         _timeMarks = value;
     }
 
+    private void CancelMarkerDrag()
+    {
+        if (_beforeDrag != null) _timeMarks = _beforeDrag;
+        _beforeDrag = null;
+        _dragLogic = LogicDrag.None;
+        _dragMark = 0;
+        CancelLogicClick();
+        UpdateLogicMeasure();
+    }
+
     private void FinishMarkerDrag()
     {
         if (_beforeDrag == null) return;

@@ -24,13 +24,30 @@ public sealed partial class MainWindow
         public readonly Dictionary<int, double> Positions = [];
     }
 
-    private void AddChannelGrip(Canvas lane, string label)
+    private void DrawChannelHeader(Canvas lane, LogicChannel channel, Brush ink)
     {
-        var grip = (Border)((DataTemplate)Root.Resources["CommandGrip"]).LoadContent();
-        grip.Height = 20;
-        AutomationProperties.SetName(grip, "调整通道顺序 " + label);
-        ToolTipService.SetToolTip(grip, "上下拖动通道名称或手柄调整顺序，Esc 取消");
-        Shape(lane, grip, Axis - 27, Math.Max(0, lane.Height / 2 - 23));
+        int pin = channel.Id;
+        var name = ChannelName(channel);
+        double top = Math.Floor((lane.Height - (name.Length == 0 ? 20 : 38)) / 2);
+        var row = new Grid { Width = Axis - 13, Height = 20 };
+        var title = new TextBlock
+        {
+            Text = (StyleOf(pin).Flip ? "¬CH" : "CH") + pin, Foreground = _channelInk[pin],
+            FontFamily = new FontFamily("Consolas,Microsoft YaHei UI"), FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left
+        };
+        row.Children.Add(title);
+        if (_visiblePins.Count > 1)
+        {
+            var grip = (Border)((DataTemplate)Root.Resources["CommandGrip"]).LoadContent();
+            grip.HorizontalAlignment = HorizontalAlignment.Right;
+            grip.VerticalAlignment = VerticalAlignment.Center;
+            AutomationProperties.SetName(grip, "调整通道顺序 " + ChannelLabel(channel));
+            ToolTipService.SetToolTip(grip, "上下拖动通道名称或手柄调整顺序，Esc 取消");
+            row.Children.Add(grip);
+        }
+        Shape(lane, row, 10, top);
+        if (name.Length != 0) Mark(lane, name, 10, top + 20, Axis - 12, ink);
     }
 
     private void BeginChannelMove(int from, double y)
@@ -42,6 +59,15 @@ public sealed partial class MainWindow
     private void CancelChannelKey(object sender, KeyRoutedEventArgs args)
     {
         if (args.Key != VirtualKey.Escape) return;
+        if (_dragLogic == LogicDrag.Flag)
+        {
+            CancelMarkerDrag();
+            LogicFlags.ReleasePointerCaptures();
+            LogicPlot.ReleasePointerCaptures();
+            LinkedChart.ReleasePointerCaptures();
+            args.Handled = true;
+            return;
+        }
         if (_dragLogic == LogicDrag.Height)
         {
             ResizeLogicChannel(0);

@@ -16,9 +16,10 @@ public sealed partial class MainWindow
     private Task _samplingDrain = Task.CompletedTask;
     private SamplingView? _preview;
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    private static readonly int[] Depths = [16384, 65536, 262144, 1048576, 4194304, 8388608, 16777216];
+    private static readonly int[] Depths = [16384, 65536, 262144, 1048576, 4194304, 8388608, 16777216, SampleTiming.MaxDepth];
+    private SampleTiming _timing = new(1_000_000, 1048576);
+    private int[] _durationDepths = [];
     private int[] _sampleDepths = Depths;
-    private int SampleSize => _sampleDepths[SampleDepth.SelectedIndex];
     private bool _loadingSamples;
 
     private void PrepareSampling()
@@ -69,20 +70,31 @@ public sealed partial class MainWindow
             use.Click += (_, _) => UpdateSampleMode();
         }
         _liveTimer.Tick += (_, _) => ShowLiveFrame();
-        SampleRateBox.SelectionChanged += SampleModeChanged;
-        SampleDepth.SelectionChanged += SampleModeChanged;
-        SetDepthOptions(1048576);
+        foreach (var box in new[] { QuickRate, QuickDuration, SampleRateBox, SampleDuration, SampleDepth })
+            box.SelectionChanged += SampleModeChanged;
         UseSampleProfile(_sampleProfile, true);
         ScanLogicUsb(this, new());
     }
 
-    private void SetDepthOptions(int depth)
+    private void ShowSampleTiming(bool refreshRates = false)
     {
+        bool continuous = SampleMode.SelectedIndex == 2;
+        var rates = _sampleProfile.Rates;
         _loadingSamples = true;
-        _sampleDepths = SampleMode.SelectedIndex == 2 ? Depths.Where(d => d >= 1048576).ToArray() : Depths;
-        SampleDepth.ItemsSource = _sampleDepths.Select(d => d < 1048576 ? $"{d / 1024} KiSa" : $"{d / 1048576} MiSa").ToArray();
-        SampleDepth.SelectedIndex = Math.Max(0, Array.IndexOf(_sampleDepths, depth));
-        _loadingSamples = false;
+        try
+        {
+            if (refreshRates)
+                QuickRate.ItemsSource = SampleRateBox.ItemsSource = rates.Select(r =>
+                    r < 1_000_000 ? $"{r / 1000} kHz" : $"{r / 1_000_000} MHz").ToArray();
+            QuickRate.SelectedIndex = SampleRateBox.SelectedIndex = Array.IndexOf(rates, _timing.Rate);
+            _durationDepths = _timing.Durations(continuous);
+            QuickDuration.ItemsSource = SampleDuration.ItemsSource = _durationDepths.Select(_timing.DurationLabel).ToArray();
+            QuickDuration.SelectedIndex = SampleDuration.SelectedIndex = Array.IndexOf(_durationDepths, _timing.Depth);
+            _sampleDepths = Depths.Where(d => d >= SampleTiming.Minimum(continuous)).Append(_timing.Depth).Distinct().Order().ToArray();
+            SampleDepth.ItemsSource = _sampleDepths.Select(SampleTiming.DepthLabel).ToArray();
+            SampleDepth.SelectedIndex = Array.IndexOf(_sampleDepths, _timing.Depth);
+        }
+        finally { _loadingSamples = false; }
     }
 
     private IEnumerable<LogicPin> EnabledPins() => _samplePins
@@ -94,10 +106,8 @@ public sealed partial class MainWindow
         var enabled = EnabledPins().ToArray();
         var keep = profile.Select(enabled, false);
         _sampleProfile = profile;
-        _loadingSamples = true;
-        SampleRateBox.ItemsSource = profile.Rates.Select(r => r < 1_000_000 ? $"{r / 1000} kHz" : $"{r / 1_000_000} MHz").ToArray();
-        SampleRateBox.SelectedIndex = initial ? Array.IndexOf(profile.Rates, 1_000_000L) : profile.Rates.Length - 1;
-        _loadingSamples = false;
+        _timing = _timing.ChangeRate(initial ? 1_000_000 : profile.Maximum, SampleMode.SelectedIndex == 2);
+        ShowSampleTiming(true);
         ApplyPins(keep);
         if (enabled.Length > keep.Length)
             SampleMessage("已停用 " + string.Join("、", enabled.Where(p => !keep.Contains(p.Id)).Select(p => $"CH{p.Id}")) + "，请核对通道。");
@@ -135,8 +145,22 @@ public sealed partial class MainWindow
 
     private void SampleModeChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_loadingSamples || _samplePins.Count == 0) return;
-        if (ReferenceEquals(sender, SampleMode) && SampleDepth.SelectedIndex >= 0) SetDepthOptions(SampleSize);
+        if (_loadingSamples || _samplePins.Count == 0 || sender is not ComboBox { SelectedIndex: >= 0 } box) return;
+        int index = box.SelectedIndex;
+        bool continuous = SampleMode.SelectedIndex == 2;
+        if (box == SampleDepth)
+            _timing = new(_timing.Rate, _sampleDepths[index]);
+        else if (box == QuickDuration || box == SampleDuration)
+            _timing = new(_timing.Rate, _durationDepths[index], true);
+        else
+        {
+            var before = _timing;
+            long rate = box == SampleMode ? before.Rate : _sampleProfile.Rates[index];
+            _timing = before.ChangeRate(rate, continuous);
+            if (before.KeepDuration && Math.Abs(before.Depth * rate - _timing.Depth * before.Rate) > before.Rate / 2)
+                Notify($"受采样深度限制，每段时长已调整为 {_timing.DurationLabel(_timing.Depth)}。", InfoBarSeverity.Informational);
+        }
+        ShowSampleTiming();
         UpdateSampleMode();
     }
 
@@ -161,14 +185,13 @@ public sealed partial class MainWindow
         }
         SampleCount.Text = $"通道  {count} / {_sampleProfile.Channels}";
         if (SampleState.Text.StartsWith("已停用 ")) SampleMessage("");
-        long rate = LogicSampling.Rates[SampleRateBox.SelectedIndex];
-        double ms = 1000.0 * SampleSize / rate;
+        string duration = _timing.DurationLabel(_timing.Depth);
         SampleHint.Text = count == 0 ? "请选择至少一个通道。" :
-            $"{ms:0.###} ms/段 · {rate * count / 8e6:0.###} MB/s" +
+            $"{duration}/段 · {_timing.Rate * count / 8e6:0.###} MB/s" +
             (count == _sampleProfile.Channels ? " · 已满，取消勾选可换路" : "");
         if (_sampleStop == null) SampleStart.IsEnabled = SampleNow.IsEnabled = count > 0;
         SampleHelp.Text = raw ? "连续保存每段，按停止结束。请留意磁盘空间。" :
-            $"「立即」持续预览，停止时最多保存最后 {LiveDuration(ms / 1000)}。全程保存请选择「连续记录」。";
+            $"「立即」持续预览，停止时最多保存最后 {duration}。全程保存请选择「连续记录」。";
     }
 
     private async void PickSampleFolder(object sender, RoutedEventArgs args)
@@ -218,7 +241,7 @@ public sealed partial class MainWindow
             bool rolling = now && SampleMode.SelectedIndex != 2;
             int repeat = now ? 0 : SampleMode.SelectedIndex switch { 2 => 0, 1 => checked((int)SampleRepeats.Value), _ => 1 };
             var pins = EnabledPins().Select(p => repeat == 0 ? new LogicPin(p.Id) : p).ToArray();
-            var settings = new LogicSampling(LogicSampling.Rates[SampleRateBox.SelectedIndex], SampleSize,
+            var settings = new LogicSampling(_timing.Rate, _timing.Depth,
                 pins, checked((int)SamplePosition.Value), repeat, SampleCombine.SelectedIndex == 1, SampleVth.Value);
             settings.Validate();
             _samplingDrain = RunAcquisition(probe, settings, rolling);
@@ -244,7 +267,7 @@ public sealed partial class MainWindow
         LogicFile.Visibility = Visibility.Collapsed;
         SampleStart.Visibility = Visibility.Collapsed;
         SampleStop.Visibility = Visibility.Visible;
-        SampleInputs.IsEnabled = LogicTrigger.IsEnabled = false;
+        QuickRate.IsEnabled = QuickDuration.IsEnabled = SampleInputs.IsEnabled = LogicTrigger.IsEnabled = false;
         SampleStart.IsEnabled = LogicProject.IsEnabled = LogicLink.IsEnabled = LogicOpen.IsEnabled = false;
         SampleNow.IsEnabled = settings.Triggered;
         SampleStop.IsEnabled = true;

@@ -40,7 +40,8 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
         string prefix = Path.Combine(directory, $"Logic-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..6]}");
         string journal = prefix + ".txt";
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        int capacity = Math.Clamp(64 * 1024 * 1024 / (settings.Depth / 8 * settings.Pins.Length), 2, 32);
+        int windowBytes = ((settings.Depth + 63) / 64) * 8 * settings.Pins.Length;
+        int capacity = Math.Clamp(64 * 1024 * 1024 / windowBytes, 1, 32);
         var queue = Channel.CreateBounded<LogicWindow>(new BoundedChannelOptions(capacity) { SingleReader = true, SingleWriter = true });
         string status = "已完成";
         var timer = Stopwatch.StartNew();
