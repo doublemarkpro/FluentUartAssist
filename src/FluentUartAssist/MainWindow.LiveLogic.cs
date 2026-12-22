@@ -39,12 +39,6 @@ public sealed partial class MainWindow
 
     private void RefreshPausedPreview()
     {
-        if (_series != null)
-        {
-            if (_shownStrip != null) DrawLiveStrip(_shownStrip);
-            else RefreshSeries();
-            return;
-        }
         if (_sampleStop == null && _liveSession?.PausedPreview() is { } strip) DrawLiveStrip(strip);
     }
 
@@ -53,10 +47,8 @@ public sealed partial class MainWindow
     private void LiveWheel(object sender, PointerRoutedEventArgs args)
     {
         var p = args.GetCurrentPoint(LiveCanvas).Properties;
-        if ((_liveSession == null && _series == null) || p.IsHorizontalMouseWheel || p.MouseWheelDelta == 0) return;
-        if (_series != null) ZoomSeries(-Math.Sign(p.MouseWheelDelta),
-            (args.GetCurrentPoint(LiveCanvas).Position.X - 46) / Math.Max(1, LiveCanvas.ActualWidth - 50));
-        else ZoomLive(-Math.Sign(p.MouseWheelDelta));
+        if (_liveSession == null || p.IsHorizontalMouseWheel || p.MouseWheelDelta == 0) return;
+        ZoomLive(-Math.Sign(p.MouseWheelDelta));
         args.Handled = true;
     }
 
@@ -64,7 +56,6 @@ public sealed partial class MainWindow
 
     private void ToggleLiveHistory(object sender, RoutedEventArgs args)
     {
-        if (_series != null) { ZoomSeries(0); return; }
         if (LiveAll.IsChecked == true)
         {
             _liveSession?.ShowAll();
@@ -75,7 +66,6 @@ public sealed partial class MainWindow
 
     private void ZoomLive(int delta)
     {
-        if (_series != null) { ZoomSeries(delta); return; }
         if (_liveSession is not { } session) return;
         if (delta == 0) session.ResetZoom();
         else session.Scale += delta;
@@ -85,7 +75,7 @@ public sealed partial class MainWindow
 
     private void LiveZoom(object sender, RoutedEventArgs args)
     {
-        if (_liveSession == null && _series == null) return;
+        if (_liveSession == null) return;
         string tag = (string)((Button)sender).Tag;
         ZoomLive(tag == "reset" ? 0 : tag == "in" ? -1 : 1);
     }
@@ -116,7 +106,7 @@ public sealed partial class MainWindow
     private void DrawLiveStrip(LiveStrip strip)
     {
         double span = strip.Span / (double)strip.Rate;
-        LiveSpan.Text = ((_series != null ? strip.Span == _series.Count : strip.FullHistory) ? "全程 " : "视窗 ") + LiveDuration(span);
+        LiveSpan.Text = (strip.FullHistory ? "全程 " : "视窗 ") + LiveDuration(span);
         if (LogicLayout.Visibility != Visibility.Visible || LiveCanvas.XamlRoot == null) return;
 
         const double left = 46, top = 26;
@@ -125,9 +115,8 @@ public sealed partial class MainWindow
         LiveCanvas.Children.Clear();
         var ink = LiveStats.Foreground;
         double unit = span >= 1 ? 1 : span >= .001 ? 1e3 : 1e6;
-        bool relative = _series != null && strip.First > 0 && span < 1;
-        Mark(LiveCanvas, (relative ? "+" : "") + (unit == 1 ? "s" : unit == 1e3 ? "ms" : "µs"), 0, 1, left - 3, ink);
-        double first = relative ? 0 : strip.First * unit / strip.Rate;
+        Mark(LiveCanvas, unit == 1 ? "s" : unit == 1e3 ? "ms" : "µs", 0, 1, left - 3, ink);
+        double first = strip.First * unit / strip.Rate;
         double ideal = span * unit * 110 / width;
         double power = Math.Pow(10, Math.Floor(Math.Log10(ideal)));
         double step = power * (ideal <= power ? 1 : ideal <= 2 * power ? 2 : ideal <= 5 * power ? 5 : 10);

@@ -107,8 +107,17 @@ public sealed class LongRecordingTests : IDisposable
         var fine = series.View(new(9L * depth, 10L * depth));
         Assert.Contains(65537u, fine.Columns);
         Assert.True(fine.Stride < LogicSeries.Step);
+        var plan = new LogicPlan([new(LogicKind.Uart, 2)]);
+        Assert.True(series.Count > SampleTiming.MaxDepth);
+        Assert.NotNull(series.Page(new(0, series.Count)).Summary);
+        var wide = series.DecoderInput(new(0, series.Count), plan);
+        Assert.Equal([9L * depth + 889, 9L * depth + 890], wide.Channel(2).Edges);
         File.Delete(Path.Combine(_dir, "test-00001.dsl"));
         Assert.Throws<InvalidDataException>(() => series.Window(new(0, 128)));
+        Assert.Throws<InvalidDataException>(() => series.Page(new(0, 128)));
+        var zoom = new LogicViewport(9L * depth + 885, 9L * depth + 995);
+        Assert.Equal(wide.Channel(2).Edges, series.Page(zoom).Detail!.Channel(2).Edges);
+        Assert.Equal(wide.Channel(2).Edges, series.DecoderInput(zoom, plan).Channel(2).Edges);
         Assert.Equal(1, series.Window(new(9L * depth + 889, 9L * depth + 890)).Data[0][0]);
     }
 
@@ -134,6 +143,156 @@ public sealed class LongRecordingTests : IDisposable
         Assert.True(series.Incomplete);
         Assert.Equal(2, series.Segments);
         Assert.True(series.Window(new(depth, depth + 64)).Wave().Channel(3).High(3));
+    }
+
+    [Fact]
+    public async Task PageAndPulseUseAbsolutePositionsEvenWhenEdgesStraddleFiles()
+    {
+        int split = Config().Depth;
+        var run = await Record(split + 5000, split - 1, split, split + 1, split + 11, split + 12);
+        using var series = LogicSeries.Open(run.SeriesFile!);
+        var timeline = series.Timeline();
+        Assert.Equal(series.Count, timeline.Count);
+        Assert.Equal([3, 12], timeline.Channels.Select(c => c.Id));
+        Assert.True(series.Active(3));
+        Assert.False(series.Active(12));
+        var view = new LogicViewport(split - 50, split + 50);
+        var page = series.Page(view);
+        Assert.True(page.Covers(new(split - 20, split + 16)));
+        Assert.False(page.Covers(new(0, 100)));
+        var line = page.Detail!.Channel(3);
+        Assert.Equal([split - 1L, split + 2L, split + 11L, split + 13L], line.Edges);
+        var marks = TimeMarkers.Empty.Add(view.Snap(split, 2, [line])).Add(split + 2);
+        Assert.Equal(split - 1, marks.Sample(1));
+        Assert.Equal(3, marks.Sample(2) - marks.Sample(1));
+        Assert.Equal(split - 1, series.AdjacentEdge(3, split, false));
+        Assert.Equal(split + 2, series.AdjacentEdge(3, split, true));
+        Assert.Equal(split + 2, series.AdjacentEdge(3, split + 11, false));
+        Assert.Null(series.AdjacentEdge(3, split + 13, true));
+        Assert.Null(series.Pulse(12, split));
+        Assert.Null(series.Pulse(3, 0));
+        Assert.Null(series.Pulse(3, split + 14));
+        foreach (long sample in line.Edges.SelectMany(t => new[] { t - 1, t, t + 1 }))
+            foreach (bool flip in new[] { false, true })
+                Assert.Equal(LogicPulse.At(line, sample, flip), series.Pulse(3, sample, flip));
+        Assert.Equal(new LogicPulse(3, split - 1, split + 2, true, 9), series.Pulse(3, split));
+    }
+
+    [Fact]
+    public async Task IdleSegmentsAndPartialWordsDoNotTruncateAPulseOrInventEdges()
+    {
+        int d = Config().Depth;
+        var run = await Record(d * 4 + 5, d - 1, d * 3, d * 4 + 4);
+        using var series = LogicSeries.Open(run.SeriesFile!);
+        var pulse = series.Pulse(3, d * 2);
+        Assert.Equal(new LogicPulse(3, d, d * 3, false, 1), pulse);
+        Assert.Equal(d, series.AdjacentEdge(3, d * 3, false));
+        Assert.Equal(d * 3, series.AdjacentEdge(3, d, true));
+        Assert.Null(series.Pulse(3, series.Count - 1));
+        Assert.Null(series.Pulse(3, series.Count));
+        var detail = series.Page(new(d * 2, d * 2 + 15)).Detail!;
+        Assert.Empty(detail.Channel(3).Edges);
+        Assert.True(detail.Channel(12).Initial);
+        Assert.False(detail.Channel(3).Initial);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        Assert.Throws<OperationCanceledException>(() => series.Page(new(0, 50), cancel.Token));
+        Assert.Throws<OperationCanceledException>(() => series.Pulse(3, d, token: cancel.Token));
+        Assert.Throws<ArgumentOutOfRangeException>(() => series.Page(new(1, series.Count + 1)));
+    }
+
+    [Fact]
+    public async Task DecoderReadsSelectedLinesAndCurrentWindowWithAStartBitExactlyAtLeft()
+    {
+        int split = Config().Depth;
+        int start = split - 30;
+        var raw = Payload(split + 500);
+        // CH12 is idle high. Put one UART byte on each side of the selected one.
+        void Byte(int at, int value)
+        {
+            for (int i = 0; i < 90; i++)
+            {
+                if (i >= 10 && (value & (1 << (i / 10 - 1))) != 0) continue;
+                int t = at + i;
+                raw[t / 64 * 16 + 8 + t % 64 / 8] &= (byte)~(1 << (t % 8));
+            }
+        }
+        Byte(start - 200, 65);
+        Byte(start, 66);
+        Byte(start + 200, 67);
+        var session = new LogicSession(Config(split + 500), _dir);
+        await session.RunAsync((s, send, _, _) => s.Feed(raw, send), _ => { }, default);
+        using var series = LogicSeries.Open(session.SeriesFile!);
+        var plan = new LogicPlan([new(LogicKind.Uart, 12, Baud: 5000)]);
+        var view = new LogicViewport(start, start + 200);
+        var input = series.DecoderInput(view, plan);
+        Assert.Equal(12, Assert.Single(input.Channels).Id);
+        Assert.Equal(start, input.Channel(12).Edges.First());
+        Assert.All(input.Channel(12).Edges, t => Assert.InRange(t, view.Left, view.Right - 1));
+        Assert.Equal(view.Right, input.Count);
+        var report = new LogicReport(input, plan, []).Decode();
+        var frame = Assert.Single(report.Filter(view.Left, view.Right, -1, false, ""));
+        Assert.Equal(start, frame.Start);
+        Assert.Equal(start + 100, frame.End);
+        Assert.Equal([66], frame.Bytes);
+        Assert.Empty(LogicDecoder.Decode(series.DecoderInput(new(start, start + 91), plan), plan));
+        var next = series.DecoderInput(new(start + 150, start + 350), plan);
+        Assert.Equal([67], Assert.Single(LogicDecoder.Decode(next, plan)).Bytes);
+        Assert.Equal(start, frame.Start);
+        Assert.Throws<OperationCanceledException>(() => series.DecoderInput(view, plan, new(true)));
+    }
+
+    [Fact]
+    public async Task DenseOverviewFallsBackToLevelBinsAndZoomRestoresRawTransitions()
+    {
+        int count = Config().Depth;
+        var raw = Payload(count);
+        for (int i = 0; i < raw.Length; i += 16) Array.Fill(raw, (byte)0x55, i, 8);
+        var session = new LogicSession(Config(count), _dir);
+        await session.RunAsync((s, send, _, _) => s.Feed(raw, send), _ => { }, default);
+        using var series = LogicSeries.Open(session.SeriesFile!);
+        var all = new LogicViewport(0, count);
+        var page = series.Page(all);
+        Assert.Null(page.Detail);
+        Assert.NotNull(page.Summary);
+        var pixels = new uint[80 * 12];
+        page.Summary.DrawLane(all, 3, false, pixels, 80, 1, 5);
+        Assert.All(pixels, p => Assert.Equal(5u, p));
+        page.Summary.DrawLane(all, 12, true, pixels, 80, 1, 5);
+        Assert.All(pixels.Take(80 * 11), p => Assert.Equal(0u, p));
+        Assert.All(pixels.TakeLast(80), p => Assert.Equal(5u, p));
+        page.Summary.DrawActivity([12], pixels, 80, 1, 5);
+        Assert.All(pixels.Take(80 * 11), p => Assert.Equal(0u, p));
+        page.Summary.DrawActivity([3], pixels, 80, 1, 5);
+        Assert.Contains(5u, pixels.Take(80));
+        var zoom = new LogicViewport(65421, 65594);
+        Assert.False(page.Covers(zoom));
+        var line = series.Page(zoom).Detail!.Channel(3);
+        Assert.Equal(LogicPulse.At(line, 65535), series.Pulse(3, 65535));
+        Assert.Equal(2049, series.ProbeInput(all, 3).Channel(3).Edges.Length);
+    }
+
+    [Fact]
+    public async Task UnalignedDecoderAndHoverReadsMatchAContinuousCapture()
+    {
+        int d = Config().Depth;
+        var random = new Random(2111);
+        int count = d + 401;
+        var samples = Enumerable.Range(0, 90).Select(_ => random.Next(d - 500, count)).Distinct().ToArray();
+        using var series = LogicSeries.Open((await Record(count, samples)).SeriesFile!);
+        var original = series.Window(new(0, count)).Wave().Channel(3);
+        var plan = new LogicPlan([new(LogicKind.Uart, 3)]);
+        for (int i = 0; i < 40; i++)
+        {
+            long first = random.Next(d - 450, count - 2), end = random.Next((int)first + 1, count + 1);
+            var line = series.DecoderInput(new(first, end), plan).Channel(3);
+            Assert.Equal(original.Edges.Where(t => t >= first && t < end), line.Edges);
+            Assert.Equal(original.High(first), line.High(first));
+            Assert.Equal(original.High(end - 1), line.High(end - 1));
+            Assert.Equal(LogicPulse.At(original, first), series.Pulse(3, first));
+            Assert.Equal(original.AdjacentEdge(first, false), series.AdjacentEdge(3, first, false));
+            Assert.Equal(original.AdjacentEdge(first, true), series.AdjacentEdge(3, first, true));
+        }
     }
 
     [Fact]

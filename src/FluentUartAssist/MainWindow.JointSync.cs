@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     {
         if (AnalysisBusy || _benchRecording || _changingReplay) { Notify("请等待载入完成，并先停止联合记录。"); return; }
         var replay = _replay;
-        var cap = _capture;
+        var cap = ReplayCapture;
         var power = _power;
         var serial = InputBox("串口参考 (ms)", _alignment.SerialMs, 24);
         var net = InputBox("网络参考 (ms)", _alignment.NetworkMs, 24);
@@ -77,7 +77,7 @@ public sealed partial class MainWindow
             catch (Exception ex) { message.Text = ex.Message; e.Cancel = true; }
         };
         StopPlayback();
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || chosen == null || cap != _capture ||
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || chosen == null || cap != ReplayCapture ||
             power != _power || replay != _replay || AnalysisBusy || _benchRecording) return;
         _alignment = chosen;
         if (cap != null && power != null)
@@ -92,7 +92,7 @@ public sealed partial class MainWindow
 
     private void PushJointView()
     {
-        if (_capture is { } cap)
+        if (ReplayCapture is { } cap)
         {
             double start = Math.Max(0, _jointStart + _alignment.LogicMs);
             double end = Math.Min(cap.Ms(cap.Count), _jointEnd + _alignment.LogicMs);
@@ -120,7 +120,7 @@ public sealed partial class MainWindow
 
     private void FollowLogicView()
     {
-        if (Linked && _capture is { } cap && !_projectBusy)
+        if (Linked && ReplayCapture is { } cap && !_projectBusy)
             JointView(cap.Ms(_left) - _alignment.LogicMs, cap.Ms(_right - _left), false);
     }
 
@@ -133,7 +133,7 @@ public sealed partial class MainWindow
 
     private void FollowLogicCursor(long sample)
     {
-        if (!Linked || _capture is not { } cap || _projectBusy) return;
+        if (!Linked || ReplayCapture is not { } cap || _projectBusy) return;
         StopPlayback();
         MoveJoint(cap.Ms(sample) - _alignment.LogicMs);
     }
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
     {
         if (_logicHead != null && _logicHead.Parent == LogicPlot)
         {
-            var sample = _capture == null ? null : _alignment.Sample(_cursorMs, _capture.Rate, _capture.Count);
+            var sample = ReplayCapture == null ? null : _alignment.Sample(_cursorMs, ReplayCapture.Rate, ReplayCapture.Count);
             bool visible = Linked && sample.HasValue && sample >= _left && sample < _right;
             _logicHead.Visibility = ShowFlash(visible);
             if (visible) Canvas.SetLeft(_logicHead, LogicX(sample!.Value));

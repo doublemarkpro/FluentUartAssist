@@ -142,6 +142,25 @@ public sealed partial class MainWindow
             throw new InvalidDataException("联合参考点或所选通道与文件不匹配。");
     }
 
+    private void ClearLogicSource()
+    {
+        _logicFilterJob?.Cancel();
+        CancelLogicClick();
+        CloseSeries();
+        ClosePausedPreview();
+        _capture = null;
+        _logic = null;
+        _logicPath = LogicFile.Text = "";
+        LogicBody.Visibility = Visibility.Collapsed;
+        LogicEmpty.Visibility = Visibility.Visible;
+        LogicFooter.Text = "离线分析";
+        _byPin.Clear();
+        _listed = [];
+        _profileIndex = 0;
+        _protocolPath = null;
+        _importedLogic = null;
+    }
+
     private void PrepareWorkspace(bool logic, bool power)
     {
         StopPlayback();
@@ -156,22 +175,7 @@ public sealed partial class MainWindow
         HideWorkspaces();
         CloseDock(this, new());
         _logicFilterJob?.Cancel();
-        if (!logic)
-        {
-            CloseSeries();
-            ClosePausedPreview();
-            _capture = null;
-            _logic = null;
-            _logicPath = LogicFile.Text = "";
-            LogicBody.Visibility = Visibility.Collapsed;
-            LogicEmpty.Visibility = Visibility.Visible;
-            LogicFooter.Text = "离线分析";
-            _byPin.Clear();
-            _listed = [];
-            _profileIndex = 0;
-            _protocolPath = null;
-            _importedLogic = null;
-        }
+        if (!logic) ClearLogicSource();
         if (!power)
         {
             _power = null;

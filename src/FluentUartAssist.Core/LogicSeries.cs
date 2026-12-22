@@ -6,7 +6,7 @@ namespace FluentUartAssist.Core;
 // The index never contains paths. Segment i is always a sibling numbered DSL.
 // Each committed row stores the sample count, file size and two level bits per lane per Step.
 // Short pulses therefore survive zooming out without expanding every edge into a long.
-public sealed class LogicSeries : IDisposable
+public sealed partial class LogicSeries : IDisposable
 {
     public const string Extension = ".fbseries";
     internal const int FineStep = 2048, Step = 64 * FineStep;
@@ -16,6 +16,7 @@ public sealed class LogicSeries : IDisposable
     private readonly int _depth, _rowSize;
     private readonly int[] _pins, _sizes;
     private readonly uint[] _overview;
+    private readonly uint _levels;
     public long Rate { get; }
     public long Count { get; }
     public int Segments => _sizes.Length;
@@ -100,18 +101,21 @@ public sealed class LogicSeries : IDisposable
             Count += row[0];
             _sizes[i] = (int)row[1];
             for (int j = 2; j < row.Length; j++) _overview[i] |= row[j];
+            _levels |= _overview[i];
         }
         if (Target > 0 && Count > Target) throw new InvalidDataException("长时记录长度超出计划。");
     }
 
-    private ZipArchive Segment(int i)
+    private string SegmentPath(int i)
     {
         string file = Path[..^Extension.Length] + $"-{i + 1:D5}.dsl";
         var info = new FileInfo(file);
         if (!info.Exists || info.Length != _sizes[i] || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException($"第 {i + 1} 段缺失或已变更，请检查 {info.Name}。");
-        return ZipFile.OpenRead(file);
+        return file;
     }
+
+    private ZipArchive Segment(int i) => ZipFile.OpenRead(SegmentPath(i));
 
     // Read only referenced entries. A deflated entry need not support Seek.
     private static void Read(ZipArchive zip, string name, int bytes, int offset, Span<byte> result, CancellationToken token)
@@ -119,6 +123,11 @@ public sealed class LogicSeries : IDisposable
         var entry = zip.GetEntry(name);
         if (entry == null || entry.Length != bytes) throw new InvalidDataException($"记录数据块 {name} 长度异常。");
         using var input = entry.Open();
+        if (input.CanSeek)
+        {
+            input.Seek(offset, SeekOrigin.Begin);
+            offset = 0;
+        }
         Span<byte> skip = stackalloc byte[8192];
         while (offset > 0)
         {

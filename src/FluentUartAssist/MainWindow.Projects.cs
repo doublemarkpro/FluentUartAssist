@@ -27,8 +27,20 @@ public sealed partial class MainWindow
         if (logic)
         {
             Item("打开波形或长时记录…", OpenCapture);
-            if (_returnSeries != null) Item("返回长时记录", ReturnToSeries);
-            if (_series != null) Item("导出当前视窗为 DSL…", ExportSeriesWindow, _seriesView.Width <= SampleTiming.MaxDepth);
+            if (_series != null)
+            {
+                Item("导出当前视窗为 DSL…", ExportSeriesWindow, CurrentView.Width <= SampleTiming.MaxDepth);
+                Item("关闭长时记录", (_, _) =>
+                {
+                    if (AnalysisBusy || _series == null) return;
+                    SetTimeline(null);
+                    ToggleLogicPane(this, new());
+                    ClearLogicSource();
+                    SetLogicToolsEnabled(true);
+                    JointSources();
+                    ReloadStorage();
+                });
+            }
             Item("打开采集文件夹", (_, _) => { PrepareSampling(); BrowseSamples(this, new()); });
             menu.Items.Add(new MenuFlyoutSeparator());
         }
@@ -37,7 +49,7 @@ public sealed partial class MainWindow
         Item("联合调试与回放", OpenJoint);
         bool power = PowerLayout.Visibility == Visibility.Visible && PowerLayout.XamlRoot == ActiveRoot.XamlRoot;
         Item(_timeline == null ? "保存当前分析为工程…" : "保存联合分析工程…", SaveProject,
-            power ? _power != null : _capture != null);
+            power ? _power != null && (_timeline == null || _series == null) : _capture != null && _series == null);
         menu.Items.Add(new MenuFlyoutSeparator());
         if (_timeline != null)
         {
@@ -57,6 +69,7 @@ public sealed partial class MainWindow
         PowerSetup? meter = null;
         if ((all || !power || _timeline != null) && _capture is { } cap && _logic is { } r)
         {
+            if (_series != null) throw new InvalidOperationException("工程暂不支持引用长时记录。可将当前视窗导出为 DSL 并打开，再保存工程。");
             if (_logicPath.Length == 0) throw new InvalidOperationException("当前波形未成功保存，无法在工程中引用。");
             var plan = r.Plan;
             if (_profileIndex == 2 && _protocolPath == null) throw new InvalidOperationException("请重新打开本地协议包。");

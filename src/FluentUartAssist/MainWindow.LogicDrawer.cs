@@ -26,8 +26,7 @@ public sealed partial class MainWindow
         LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && (stack ? width >= 530 : width >= 880));
         LogicHeading.Text = width < 580 ? "逻辑" : "逻辑分析仪";
         LogicLink.Visibility = ShowFlash(stack ? width >= 610 : width >= 790);
-        LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 1130 && _returnSeries == null);
-        BackToSeries.Visibility = ShowFlash(_sampleStop == null && width >= 1090 && _returnSeries != null);
+        LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 1130);
         foreach (var button in LogicToolbar.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>())
         {
             int pad = width < 560 || !stack && width < 1010 ? 8 : 11;
@@ -78,8 +77,10 @@ public sealed partial class MainWindow
 
     private void OpenDecoders(object sender, RoutedEventArgs args)
     {
+        if (_series != null && _logic is { Pending: false, Plan.Buses.Length: > 0 } &&
+            CurrentView != new LogicViewport(_rangeStart, _rangeEnd)) LogicDecode.IsChecked = true;
         ToggleLogicPane(sender, args);
-        if (LogicDecode.IsChecked == true && _logic is { Pending: true, Plan.Buses.Length: > 0 })
+        if (LogicDecode.IsChecked == true && _logic is { Plan.Buses.Length: > 0 } && (_logic.Pending || _series != null))
             RunCurrentDecoder(sender, args);
     }
 
@@ -92,7 +93,9 @@ public sealed partial class MainWindow
         LogicSelect.IsEnabled = configured && _logicJob == null;
         DecoderRows.Children.Clear();
         if (DecodePane.Visibility != Visibility.Visible) return;
-        DecodeNow.Content = _logic.Pending ? "立即解析" : "重新解析";
+        DecodeNow.Content = _series != null ? "解码当前视窗" : _logic.Pending ? "立即解析" : "重新解析";
+        DecoderHint.Text = _series != null ? "选择上方总线添加解码器，应用后解析当前视窗。"
+            : "选择上方总线添加解码器，应用后显示报文和详情。";
         foreach (var shortcut in DecoderShortcuts.Children.OfType<Button>())
         {
             bool needsPair = shortcut.Tag is "Spi" or "I2c";
@@ -135,7 +138,7 @@ public sealed partial class MainWindow
         await LogicWork("更新解码器", async token =>
         {
             var remaining = report.Pending || reduced.Plan.Buses.Length == 0
-                ? reduced : await Task.Run(() => reduced.Decode(token), token);
+                ? reduced : await DecodeWave(reduced, token);
             token.ThrowIfCancellationRequested();
             if (remaining.Plan.Protocol == null && remaining.Field == null) _profileIndex = 0;
             _logicAuto = false;

@@ -8,6 +8,8 @@ namespace FluentUartAssist;
 internal sealed class LogicUartPanel : IDisposable
 {
     private readonly LogicCapture _capture;
+    private readonly LogicSeries? _series;
+    private readonly LogicViewport _view;
     private readonly Func<(int Pin, bool Reverse, bool Reject)> _read;
     private readonly Action<LogicBus> _fill;
     private readonly Button _detect = new() { Content = "识别串口参数", Padding = new Thickness(10, 5, 10, 5) };
@@ -17,9 +19,12 @@ internal sealed class LogicUartPanel : IDisposable
     private CancellationTokenSource? _job;
     public StackPanel View { get; } = new() { Spacing = 4 };
 
-    public LogicUartPanel(LogicCapture capture, Func<(int, bool, bool)> read, Action<LogicBus> fill)
+    public LogicUartPanel(LogicCapture capture, Func<(int, bool, bool)> read, Action<LogicBus> fill,
+        LogicSeries? series, LogicViewport view)
     {
         _capture = capture;
+        _series = series;
+        _view = view;
         _read = read;
         _fill = fill;
         var line = new Grid { ColumnSpacing = 10, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() } };
@@ -46,13 +51,17 @@ internal sealed class LogicUartPanel : IDisposable
         Reset();
         var (pin, reverse, reject) = _read();
         if (pin < 0) { _message.Text = "请先选择串口通道。"; return; }
-        if (_capture.Channel(pin).Edges.Length == 0) { _message.Text = $"CH{pin} 无跳变，请更换通道。"; return; }
+        if (_series == null && _capture.Channel(pin).Edges.Length == 0) { _message.Text = $"CH{pin} 无跳变，请更换通道。"; return; }
         using var job = _job = new CancellationTokenSource();
         _detect.IsEnabled = false;
         _message.Text = $"正在分析 CH{pin}…";
         try
         {
-            var choices = await Task.Run(() => LogicUartProbe.Suggest(_capture, pin, reverse, reject, job.Token), job.Token);
+            var choices = await Task.Run(() =>
+            {
+                var waveform = _series?.ProbeInput(_view, pin, job.Token) ?? _capture;
+                return LogicUartProbe.Suggest(waveform, pin, reverse, reject, job.Token);
+            }, job.Token);
             if (_job != job) return;
             if (choices.Length == 0)
             {

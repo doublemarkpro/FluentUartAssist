@@ -92,9 +92,9 @@ public sealed partial class MainWindow
         menu.Items.Add(WaveItem("仅显示有跳变的通道", () =>
         {
             _visiblePins.Clear();
-            _visiblePins.UnionWith(cap.Channels.Where(c => c.Edges.Length > 0).Select(c => c.Id));
+            _visiblePins.UnionWith(cap.Channels.Where(HasTransitions).Select(c => c.Id));
             ScheduleLogicDraw();
-        }, cap.Channels.Any(c => c.Edges.Length > 0)));
+        }, cap.Channels.Any(HasTransitions)));
         menu.Items.Add(WaveItem("显示全部通道", () =>
         {
             _visiblePins.UnionWith(cap.Channels.Select(c => c.Id));
@@ -132,9 +132,18 @@ public sealed partial class MainWindow
                 Notify($"CH{pin}  ·  {cap.Ms(time):0.#########} ms  ·  采样点 {time:N0}", InfoBarSeverity.Informational);
             }, target.HasValue));
         }
-        Jump($"首次跳变  ·  共 {ch.Edges.Length:N0} 次", ch.Edges.Length == 0 ? null : ch.Edges[0]);
-        Jump("上一边沿", ch.AdjacentEdge(origin, false));
-        Jump("下一边沿", ch.AdjacentEdge(origin, true));
+        if (_series is { } series)
+        {
+            menu.Items.Add(WaveItem("首次跳变", () => JumpSeriesEdge(series, pin, 0, true), series.Active(pin)));
+            menu.Items.Add(WaveItem("上一边沿", () => JumpSeriesEdge(series, pin, origin, false), series.Active(pin)));
+            menu.Items.Add(WaveItem("下一边沿", () => JumpSeriesEdge(series, pin, origin, true), series.Active(pin)));
+        }
+        else
+        {
+            Jump($"首次跳变  ·  共 {ch.Edges.Length:N0} 次", ch.Edges.Length == 0 ? null : ch.Edges[0]);
+            Jump("上一边沿", ch.AdjacentEdge(origin, false));
+            Jump("下一边沿", ch.AdjacentEdge(origin, true));
+        }
         menu.Items.Add(new MenuFlyoutSeparator());
         var decoder = new MenuFlyoutSubItem { Text = $"解码 CH{pin}" };
         foreach (var (kind, name) in new[] { (LogicKind.Uart, "UART"), (LogicKind.Modbus, "Modbus RTU"),
@@ -159,7 +168,9 @@ public sealed partial class MainWindow
         menu.ShowAt(LogicPlot, at);
     }
 
-    private async void RunCurrentDecoder(object sender, RoutedEventArgs args)
+    private void RunCurrentDecoder(object sender, RoutedEventArgs args) => DecodeRange(null);
+
+    private async void DecodeRange(LogicViewport? selection)
     {
         if (_logic is not { } report) return;
         if (report.Plan.Buses.Length == 0)
@@ -170,7 +181,7 @@ public sealed partial class MainWindow
         }
         await LogicWork("解码", async token =>
         {
-            var result = await Task.Run(() => report.Decode(token), token);
+            var result = await DecodeWave(report, token, selection);
             token.ThrowIfCancellationRequested();
             SetLogicReport(result);
             if (result.Failure != null) Notify(result.EmptyReason!, InfoBarSeverity.Warning);

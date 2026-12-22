@@ -142,7 +142,7 @@ public sealed partial class MainWindow
                     _jointPixels.AsSpan(i * stride + y * width + x, Math.Min(stroke + 1, width - x)).Fill(tone);
             }
         }
-        if (JointPin is { } pin && _capture is { } cap)
+        if (JointPin is { } pin && ReplayCapture is { } cap)
         {
             double offset = _alignment.LogicMs;
             double start = Math.Max(_jointStart, -offset), end = Math.Min(_jointEnd, cap.Ms(cap.Count) - offset);
@@ -207,7 +207,7 @@ public sealed partial class MainWindow
         JointHint.Text = JointLayout.ActualWidth < 700 ? hint :
             hint + (JointLayout.ActualWidth < 860 ? "   ·   上 TX / 下 RX" : "   ·   上 TX / 下 RX   ·   滚轮缩放，拖动平移");
         ToolTipService.SetToolTip(JointGraph, "上 TX / 下 RX，点击定位，拖动平移，滚轮缩放，双击全览");
-        JointPlay.IsEnabled = !_benchRecording && (_pointsAll.Length > 0 || _capture != null || _power != null);
+        JointPlay.IsEnabled = !_benchRecording && (_pointsAll.Length > 0 || ReplayCapture != null || _power != null);
         SaveReplayButton.IsEnabled = !_benchRecording && _pointsAll.Length > 0;
         ShowJointCursor();
     }

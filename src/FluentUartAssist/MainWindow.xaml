@@ -1321,7 +1321,6 @@
                         </Button>
                     </StackPanel>
                     <TextBlock Grid.Column="3" x:Name="LogicFile" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-                    <Button Grid.Column="3" x:Name="BackToSeries" Content="返回全程" Visibility="Collapsed" Click="ReturnToSeries" HorizontalAlignment="Left"/>
                     <Button Grid.Column="4" x:Name="LogicLink" Content="联动" Click="ConfigureLink" ToolTipService.ToolTip="与 N6705 电源记录设置同步参考点"/>
                 </Grid>
                 <StackPanel Grid.Row="1" x:Name="LogicEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
@@ -1460,15 +1459,7 @@
                         <Button Grid.Column="7" x:Name="LiveStop" Content="停止" Click="StopAcquisition"/>
                     </Grid>
                     <Canvas x:Name="LiveCanvas" Grid.Row="1" Background="Transparent" SizeChanged="ResizeLivePreview" PointerWheelChanged="LiveWheel" DoubleTapped="ResetLiveView" AutomationProperties.Name="实时波形，滚轮缩放，双击复位"/>
-                    <StackPanel Grid.Row="2" Spacing="4">
-                        <Grid x:Name="SeriesControls" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
-                            <Button Style="{StaticResource LogTool}" Click="SeriesLeft" ToolTipService.ToolTip="向前半屏" AutomationProperties.Name="向前半屏"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
-                            <Slider Grid.Column="1" x:Name="SeriesPosition" Minimum="0" Maximum="1000000" StepFrequency="1" IsThumbToolTipEnabled="False" ValueChanged="SeekSeries" AutomationProperties.Name="全程位置"/>
-                            <Button Grid.Column="2" Style="{StaticResource LogTool}" Click="SeriesRight" ToolTipService.ToolTip="向后半屏" AutomationProperties.Name="向后半屏"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
-                            <Button Grid.Column="3" x:Name="SeriesAnalyze" Click="AnalyzeSeries" Content="分析视窗" ToolTipService.ToolTip="按当前视窗载入真实样点，支持跨段测量与解码"/>
-                        </Grid>
-                        <TextBlock x:Name="LiveStats" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                    </StackPanel>
+                    <TextBlock Grid.Row="2" x:Name="LiveStats" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                 </Grid>
                 <Grid x:Name="LogicDrawer" Grid.Row="1" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource Panel}"
                       Width="320" HorizontalAlignment="Right" Margin="8,0,0,0" RowDefinitions="Auto,*"

@@ -73,7 +73,7 @@ public sealed partial class MainWindow
     }
 
     private bool ProtectedRecording(LogicRecording entry) => _windows.Members.Any(w =>
-        entry.Contains(w._logicPath) || entry.Contains(w._series?.Path) || entry.Contains(w._returnSeries) ||
+        entry.Contains(w._logicPath) || entry.Contains(w._series?.Path) ||
         entry.Contains(w._liveSession?.Journal));
 
     private void RefreshStorage(object sender, RoutedEventArgs args) => ReloadStorage();

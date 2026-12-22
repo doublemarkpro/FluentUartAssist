@@ -26,6 +26,8 @@ public sealed partial class MainWindow
     private int _previewCount;
     private double _jointStart, _jointEnd = 1000, _cursorMs, _fullStart, _fullEnd = 1000;
     private BenchAlignment _alignment = new();
+    // The replay chart requires a complete edge list, never the timeline placeholder.
+    private LogicCapture? ReplayCapture => _series == null ? _capture : null;
     private LogicCapture? _jointCapture;
     private PowerLog? _jointPower;
     private bool Linked => _jointReady && JointLink.IsChecked == true;
@@ -82,17 +84,17 @@ public sealed partial class MainWindow
 
     private void JointSources(bool reset = false)
     {
-        if (!_jointReady || !reset && _jointCapture == _capture && _jointPower == _power) return;
+        if (!_jointReady || !reset && _jointCapture == ReplayCapture && _jointPower == _power) return;
         _jointUpdating = true;
-        _jointCapture = _capture;
+        _jointCapture = ReplayCapture;
         _jointPower = _power;
-        JointChannel.ItemsSource = _capture?.Channels.Select(ch => ch.Label).ToArray() ?? ["未载入 DSL"];
+        JointChannel.ItemsSource = ReplayCapture?.Channels.Select(ch => ch.Label).ToArray() ?? ["未载入 DSL"];
         JointTrace.ItemsSource = _power?.Traces.Select(t => t.Label).ToArray() ?? ["未载入 DLOG"];
-        JointChannel.SelectedIndex = _capture == null ? 0 : Array.IndexOf(_capture.Channels, _capture.Channels.MaxBy(ch => ch.Edges.Length));
+        JointChannel.SelectedIndex = ReplayCapture == null ? 0 : Array.IndexOf(ReplayCapture.Channels, ReplayCapture.Channels.MaxBy(ch => ch.Edges.Length));
         JointTrace.SelectedIndex = _power == null ? 0 : Math.Max(0, Array.IndexOf(_power.Traces, _measuring));
-        JointChannel.IsEnabled = _capture != null;
+        JointChannel.IsEnabled = ReplayCapture != null;
         JointTrace.IsEnabled = _power != null;
-        JointLink.IsEnabled = _capture != null || _power != null;
+        JointLink.IsEnabled = ReplayCapture != null || _power != null;
         _alignment = _alignment with { LogicMs = _timeline?.Reference.LogicMs ?? 0, PowerSeconds = _timeline?.Reference.PowerSeconds ?? 0 };
         JointLink.IsChecked = _timeline != null;
         _jointUpdating = false;
@@ -109,7 +111,7 @@ public sealed partial class MainWindow
             _fullEnd = Math.Max(_fullEnd, end);
         }
         if (_pointsAll.Length > 0) Include(_benchRecording ? 0 : _pointsAll[0].Ms, _pointsAll[^1].Ms);
-        if (_capture is { } c) Include(-_alignment.LogicMs, c.Ms(c.Count) - _alignment.LogicMs);
+        if (ReplayCapture is { } c) Include(-_alignment.LogicMs, c.Ms(c.Count) - _alignment.LogicMs);
         if (_power is { } p) Include(-_alignment.PowerSeconds * 1000, ((p.Count - 1) * p.Interval - _alignment.PowerSeconds) * 1000);
         if (!double.IsFinite(_fullStart)) (_fullStart, _fullEnd) = (0, 1000);
         if (_fullEnd <= _fullStart) _fullEnd = _fullStart + 1;
@@ -362,7 +364,7 @@ public sealed partial class MainWindow
             _jointUpdating = false;
         }
         var details = new List<string>();
-        if (_capture is { } c && JointPin is { } pin)
+        if (ReplayCapture is { } c && JointPin is { } pin)
         {
             long? n = _alignment.Sample(_cursorMs, c.Rate, c.Count);
             details.Add(n is long i ? $"CH{pin.Id}   {c.Ms(i):0.######} ms   {(pin.High(i) ? "高" : "低")}" : "逻辑   范围外");

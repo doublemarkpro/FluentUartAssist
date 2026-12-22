@@ -61,9 +61,8 @@ public sealed partial class MainWindow
         SyncRail();
         EnsureLogic();
         PrepareSampling();
-        if (_capture == null && _series == null && _sampleStop == null && LogicDrawer.Visibility != Visibility.Visible)
+        if (_capture == null && _sampleStop == null && LogicDrawer.Visibility != Visibility.Visible)
             ShowAcquisition();
-        if (_series != null) RefreshSeries();
         LayoutLinked();
         ScheduleLogicDraw();
     }
@@ -145,11 +144,16 @@ public sealed partial class MainWindow
         });
     }
 
-    private void InstallCapture(string path, LogicCapture cap, LogicReport report, LogicPresentation? view = null)
+    private void InstallCapture(string path, LogicCapture cap, LogicReport report, LogicPresentation? view = null,
+        LogicSeries? series = null, LiveStrip? overview = null)
     {
         CloseSeries();
         ClosePausedPreview();
         EndChannelMove(false);
+        _series = series;
+        _seriesOverview = overview;
+        ToolTipService.SetToolTip(LogicDecode, series == null ? "添加解码器，或使用已配置的解码器解析本次波形" :
+            "添加解码器，或使用已配置的解码器解析当前视窗");
         _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();
         _capture = cap;
         if (LogicDecode.IsChecked == true || _sampleStop == null && (LogicAcquire.IsChecked == true || LogicTrigger.IsChecked == true))
@@ -164,7 +168,7 @@ public sealed partial class MainWindow
         _a = _left = _rangeStart = 0;
         _b = _right = _rangeEnd = cap.Count;
         _visiblePins.Clear();
-        foreach (var ch in cap.Channels) if (ch.Edges.Length > 0) _visiblePins.Add(ch.Id);
+        foreach (var ch in cap.Channels) if (series != null || ch.Edges.Length > 0) _visiblePins.Add(ch.Id);
         if (_visiblePins.Count == 0) _visiblePins.Add(cap.Channels[0].Id);
         if (view == null && cap.TriggerSample is long trigger)
         {
@@ -198,6 +202,7 @@ public sealed partial class MainWindow
         LogicSummary.Visibility = ShowFlash(!report.Pending);
         LogicSummary.Text = (report.Plan.Mixed ? "混合解析    ·    " : "") + source + (profile == "" ? "" : "    ·    " + profile);
         ToolTipService.SetToolTip(LogicSummary, string.Join("\n", report.Plan.Buses.Select(b => b.Label + " · " + b.Format).Append(profile)).Trim());
+        if (_series != null) ShowSeriesState(_seriesState);
         if (keep != null)
         {
             ListLogic(keep: keep);
@@ -225,7 +230,9 @@ public sealed partial class MainWindow
             LogicNoRows.Visibility = QualitySummary.Visibility = Visibility.Collapsed;
             LogicExport.IsEnabled = LogicPrev.IsEnabled = LogicNext.IsEnabled = false;
             ShowLogicDetail();
-            LogicFooter.Text = $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Count:N0} 样点   ·   {cap.Ms(cap.Count):0.###} ms";
+            LogicFooter.Text = _series is { } series
+                ? $"全程 {LiveDuration(series.Count / (double)series.Rate)}   ·   {series.Rate / 1e6:0.######} MSa/s   ·   {series.Segments:N0} 段{(series.Incomplete ? "   ·   提前结束" : "")}   ·   {series.Path}"
+                : $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Count:N0} 样点   ·   {cap.Ms(cap.Count):0.###} ms";
             ScheduleLogicDraw();
             return;
         }

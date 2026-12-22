@@ -70,11 +70,6 @@ public sealed partial class MainWindow
             use.Click += (_, _) => UpdateSampleMode();
         }
         _liveTimer.Tick += (_, _) => ShowLiveFrame();
-        LiveCanvas.PointerPressed += StartSeriesPan;
-        LiveCanvas.PointerMoved += MoveSeriesPan;
-        LiveCanvas.PointerReleased += EndSeriesPan;
-        LiveCanvas.PointerCaptureLost += EndSeriesPan;
-        LiveCanvas.PointerCanceled += EndSeriesPan;
         foreach (var box in new[] { QuickRate, QuickDuration, SampleRateBox, SampleDuration, SampleDepth })
             box.SelectionChanged += SampleModeChanged;
         UseSampleProfile(_sampleProfile, true);
@@ -263,7 +258,6 @@ public sealed partial class MainWindow
 
     private void StopAcquisition(object sender, RoutedEventArgs args)
     {
-        if (_series != null && _sampleStop == null) { CloseSeries(); ReloadStorage(); return; }
         if (_sampleStop == null) { ClosePausedPreview(); return; }
         if (_sampleStop.IsCancellationRequested) return;
         _liveTimer.Stop();
@@ -307,7 +301,7 @@ public sealed partial class MainWindow
     private async Task RunAcquisition(DsLogic probe, LogicSampling settings, bool rolling)
     {
         using var stop = _sampleStop = new();
-        CloseSeries();
+        CancelSeriesRead();
         var session = _liveSession = new LogicSession(settings, SampleFolder.Text, rolling);
         StorageChoose.IsEnabled = false;
         SizeLogicToolbar();
@@ -417,12 +411,7 @@ public sealed partial class MainWindow
                 ReloadStorage();
                 UpdateRecordingEstimate(EnabledPins().Count());
                 SampleMessage(status);
-                if (_series != null)
-                {
-                    LogicLink.IsEnabled = false;
-                    _liveSession = null;
-                }
-                else if ((session.HistoryOverflow || !installed) && session.PausedPreview() is { } paused)
+                if ((session.HistoryOverflow || !installed) && session.PausedPreview() is { } paused)
                 {
                     LogicBody.Visibility = LogicEmpty.Visibility = Visibility.Collapsed;
                     LiveHeading.Text = "已停止 · 波形概览";
@@ -436,6 +425,7 @@ public sealed partial class MainWindow
                     ClearLivePreview();
                     LogicBody.Visibility = ShowFlash(_capture != null);
                     LogicEmpty.Visibility = ShowFlash(_capture == null);
+                    ScheduleLogicDraw();
                 }
             }
         }

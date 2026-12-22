@@ -13,11 +13,12 @@ public sealed partial class MainWindow
         if (_capture is not { } cap) return;
         var box = new StackPanel();
         var channels = _logicOrder.Select(cap.Channel).ToArray();
-        var checks = channels.Select(c => new CheckBox { Content = $"{ChannelLabel(c)}    ·    {c.Edges.Length:N0} 次跳变", IsChecked = _visiblePins.Contains(c.Id) }).ToArray();
+        string Activity(LogicChannel c) => _series == null ? $"{c.Edges.Length:N0} 次跳变" : HasTransitions(c) ? "有跳变" : "无跳变";
+        var checks = channels.Select(c => new CheckBox { Content = $"{ChannelLabel(c)}    ·    {Activity(c)}", IsChecked = _visiblePins.Contains(c.Id) }).ToArray();
         box.Children.Add(new TextBlock { Text = "双击左侧通道名称修改名称、颜色和高度。拖动名称排序，拖动名称下方的短线调整高度。", TextWrapping = TextWrapping.Wrap, FontSize = 13 });
-        var active = new Button { Content = "仅选有跳变的通道", IsEnabled = channels.Any(c => c.Edges.Length > 0) };
+        var active = new Button { Content = "仅选有跳变的通道", IsEnabled = channels.Any(HasTransitions) };
         var all = new Button { Content = "全选" };
-        active.Click += (_, _) => { for (int i = 0; i < checks.Length; i++) checks[i].IsChecked = channels[i].Edges.Length > 0; };
+        active.Click += (_, _) => { for (int i = 0; i < checks.Length; i++) checks[i].IsChecked = HasTransitions(channels[i]); };
         all.Click += (_, _) => { foreach (var check in checks) check.IsChecked = true; };
         box.Children.Add(FormLine(active, all));
         foreach (var check in checks) box.Children.Add(check);
@@ -83,7 +84,7 @@ public sealed partial class MainWindow
                 parity.SelectedIndex = candidate.Parity;
                 stops.SelectedIndex = candidate.Stops - 1;
                 invert.IsChecked = candidate.Invert;
-            });
+            }, _series, CurrentView);
             reverse.Click += (_, _) => suggestions.Reset();
             reject.Click += (_, _) => suggestions.Reset();
             var lineBreak = new CheckBox { Content = "按 LF 分行", IsChecked = plan.SplitLines, MinWidth = 0,
@@ -238,7 +239,7 @@ public sealed partial class MainWindow
             {
                 if (drafts.Count >= 64) { validation.Text = "最多可配置 64 个解码器。"; return; }
                 SaveDraft();
-                drafts.Add(LogicBus.Draft(kind, cap, drafts, ChannelName));
+                drafts.Add(LogicBus.Draft(kind, VisibleDetail ?? cap, drafts, ChannelName));
                 Select(drafts.Count - 1);
                 validation.Text = "";
                 scroll.ChangeView(null, 0, null, true);
@@ -357,13 +358,14 @@ public sealed partial class MainWindow
                     }
                     next = next with { Protocol = spec };
                 }
-                var decoded = await Task.Run(() => LogicDecoder.Decode(cap, next, token), token);
+                var decoded = await DecodeWave(new(cap, next, [], nextField), token);
                 token.ThrowIfCancellationRequested();
                 if (chosen == 2) { _importedLogic = next.Protocol; _protocolPath = selectedPath; }
                 _profileIndex = chosen;
                 _logicAuto = next.Buses.SequenceEqual(cap.Buses);
                 foreach (var bus in next.Buses) foreach (var pin in bus.Pins) _visiblePins.Add(pin);
-                SetLogicReport(new(cap, next, decoded, nextField));
+                SetLogicReport(decoded);
+                if (decoded.Failure != null) Notify(decoded.EmptyReason!, InfoBarSeverity.Warning);
             });
         }
         catch (Exception ex) { Notify("解码设置失败。" + ex.Message); }

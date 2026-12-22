@@ -103,6 +103,12 @@ public sealed partial class MainWindow
     {
         if (!ReadBounds()) return;
         CloseLogicOverlay();
+        if (_series != null)
+        {
+            SetView((_a + _b) / 2.0, (_b - _a) * 1.10);
+            DecodeRange(new(_a, _b));
+            return;
+        }
         _rangeStart = _a; _rangeEnd = _b;
         if (_logic is { Pending: true } or { Failure: not null }) RunCurrentDecoder(sender, args);
         SetView((_a + _b) / 2.0, (_b - _a) * 1.10);
@@ -112,6 +118,14 @@ public sealed partial class MainWindow
     private void DecodeAll(object sender, RoutedEventArgs args)
     {
         CloseLogicOverlay();
+        if (_series != null)
+        {
+            _a = 0;
+            _b = _capture!.Count;
+            ShowBounds();
+            LogicOverview(sender, args);
+            return;
+        }
         _a = _rangeStart = 0; _b = _rangeEnd = _capture!.Count;
         if (_logic is { Pending: true } or { Failure: not null }) RunCurrentDecoder(sender, args);
         ShowBounds();
@@ -190,7 +204,7 @@ public sealed partial class MainWindow
     private long CursorSample(double x)
     {
         long sample = PickSample(x);
-        if (_capture is not { } cap || LogicSnap.IsChecked != true || IsDown(Windows.System.VirtualKey.Menu)) return sample;
+        if (VisibleDetail is not { } cap || LogicSnap.IsChecked != true || IsDown(Windows.System.VirtualKey.Menu)) return sample;
         if (_snapPin == -2 && _timeline is { } axis)
         {
             if (axis.Marker(sample) is int i && axis.Cursor(i) is long snapped &&
@@ -470,8 +484,9 @@ public sealed partial class MainWindow
             var pixels = new uint[width * height];
             var color = brush.Color;
             uint bgra = 0xFF000000u | (uint)color.R << 16 | (uint)color.G << 8 | color.B;
-            LogicViewport.DrawOverview(_visiblePins.Select(cap.Channel), cap.Count, pixels, width,
-                Math.Max(1, (int)Math.Round(1.5 * scale)), bgra);
+            int stroke = Math.Max(1, (int)Math.Round(1.5 * scale));
+            if (_seriesOverview is { } overview) overview.DrawActivity(_visiblePins, pixels, width, stroke, bgra);
+            else LogicViewport.DrawOverview(_visiblePins.Select(cap.Channel), cap.Count, pixels, width, stroke, bgra);
             using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(MemoryMarshal.AsBytes(pixels.AsSpan()));
             bitmap.Invalidate();
             _activity.Source = bitmap;
@@ -484,13 +499,18 @@ public sealed partial class MainWindow
 
     private void DrawLogic(LogicCapture cap)
     {
+        bool resumePulse = _refreshSeriesPulse && _requestedPage == CurrentView &&
+            (_pulseTimer.IsEnabled || _hoverPulse != null || _pulseRead is { IsCancellationRequested: false });
+        _refreshSeriesPulse = false;
         HidePulse();
+        if (resumePulse) QueuePulse(_pulsePoint);
         var map = LogicMap;
         var ruler = LogicRuler;
         var plot = LogicPlot;
         var layout = LogicRows();
         plot.Height = Math.Max(layout.Total, Math.Floor(LogicScroll.ActualHeight));
         if (plot.ActualWidth < 180) return;
+        if (_series is { } series && _sampleStop == null) LoadSeriesPage(series, CurrentView);
         plot.Children.Clear(); ruler.Children.Clear(); map.Children.Clear(); LogicFlags.Children.Clear();
         var ink = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.LightGray : Microsoft.UI.Colors.DimGray);
         var blue = LogicBrush(0);
@@ -510,17 +530,20 @@ public sealed partial class MainWindow
             Band(plot, blue, x, 0, span, plot.Height, .08);
             Band(ruler, blue, x, 23, span, 3, .75);
         }
-        double perTick = cap.Ms(_right - _left) * 90 / WaveWidth;
+        // At the end of a multi-hour capture a microsecond tick still needs all
+        // its digits. Step in decimal milliseconds to avoid cumulative drift.
+        double tickWidth = _series != null && cap.Ms(_right) >= 100000 && cap.Ms(_right - _left) < 100 ? 130 : 90;
+        double perTick = cap.Ms(_right - _left) * tickWidth / WaveWidth;
         double magnitude = Math.Pow(10, Math.Floor(Math.Log10(perTick)));
-        double step = magnitude * new[] { 1, 2, 5, 10 }.FirstOrDefault(k => magnitude * k >= perTick, 10);
-        double startMs = cap.Ms(_left);
-        for (double tick = Math.Ceiling(startMs / step) * step; tick <= cap.Ms(_right); tick += step)
+        decimal step = (decimal)(magnitude * new[] { 1, 2, 5, 10 }.FirstOrDefault(k => magnitude * k >= perTick, 10));
+        decimal startMs = _left * 1000m / cap.Rate, endMs = _right * 1000m / cap.Rate;
+        for (decimal tick = Math.Ceiling(startMs / step) * step; tick <= endMs; tick += step)
         {
-            double x = Axis + (tick - startMs) * WaveWidth / cap.Ms(_right - _left);
+            double x = Axis + (double)((tick - startMs) / (endMs - startMs)) * WaveWidth;
             Band(plot, ink, x, 0, 1, plot.Height, .16);
             Band(ruler, ink, x, 21, 1, 5, .55);
-            if (x < Axis + 50 || x > right - 50) continue;
-            Mark(ruler, tick.ToString("0.#########"), x - 45, 2, 90, ink, true);
+            if (x < Axis + tickWidth / 2 || x > right - tickWidth / 2) continue;
+            Mark(ruler, tick.ToString("0.#########"), x - tickWidth / 2, 2, tickWidth, ink, true);
         }
         foreach (var previous in _logicLanes.Values) previous.Children.Clear();
         _logicLanes.Clear();
@@ -528,7 +551,7 @@ public sealed partial class MainWindow
         for (int index = 0; index < layout.Pins.Length; index++)
         {
             int pin = layout.Pins[index];
-            var ch = cap.Channel(pin);
+            var ch = (VisibleDetail ?? cap).Channel(pin);
             var tone = ChannelBrush(pin);
             double y = layout.Top(index), height = layout.Height(index);
             if (index != _channelMove?.From && (y + height + ChannelStyle.Maximum < LogicScroll.VerticalOffset ||
@@ -611,7 +634,10 @@ public sealed partial class MainWindow
         if (_wavePixels.Length < width * height) _wavePixels = new uint[width * height];
         var pixels = _wavePixels.AsSpan(0, width * height);
         uint bgra = 0xFF000000u | (uint)color.R << 16 | (uint)color.G << 8 | color.B;
-        CurrentView.DrawSignal(ch, pixels, width, stroke, bgra);
+        if (VisibleDetail != null) CurrentView.DrawSignal(ch, pixels, width, stroke, bgra);
+        else if ((_seriesPage?.Summary is { } strip && _seriesPage.Covers(CurrentView) ? strip : _seriesOverview) is { } summary)
+            summary.DrawLane(CurrentView, ch.Id, StyleOf(ch.Id).Flip, pixels, width, stroke, bgra);
+        else pixels.Clear();
         using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(MemoryMarshal.AsBytes(pixels));
         bitmap.Invalidate();
         image.Width = width / scale;

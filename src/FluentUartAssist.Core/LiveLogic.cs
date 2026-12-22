@@ -41,6 +41,52 @@ public sealed record LiveStrip(long Rate, int[] Pins, long First, long End, long
     public static int ClampScale(int scale) => Math.Clamp(scale, 6, MaxScale);
     public static int Cover(long count) => ClampScale(BitOperations.Log2((ulong)Math.Max(1, count - 1)) + 1);
 
+    // Project both the whole-recording activity map and individual lanes from
+    // the same level masks. A boundary between two constant bins is an edge too.
+    public void DrawActivity(IEnumerable<int> pins, Span<uint> pixels, int width, int stroke, uint color)
+    {
+        uint mask = 0;
+        foreach (int pin in pins)
+        {
+            int lane = Array.IndexOf(Pins, pin);
+            if (lane >= 0) mask |= 1u << lane;
+        }
+        pixels.Clear();
+        pixels[^(width * stroke)..].Fill(color);
+        uint previous = 0;
+        for (int i = 0; i < Columns.Length; i++)
+        {
+            uint bits = Columns[i] | previous;
+            previous = Columns[i];
+            if ((bits & (bits >> 16) & mask) == 0) continue;
+            int x = (int)(i * Stride * width / Span);
+            for (int offset = x; offset < pixels.Length; offset += width)
+                pixels.Slice(offset, Math.Min(stroke, width - x)).Fill(color);
+        }
+    }
+
+    public void DrawLane(LogicViewport view, int pin, bool flip, Span<uint> pixels, int width, int stroke, uint color)
+    {
+        pixels.Clear();
+        int lane = Array.IndexOf(Pins, pin);
+        if (lane < 0 || view.Left < First || view.Right > End) return;
+        int height = pixels.Length / width;
+        uint high = 1u << (flip ? lane + 16 : lane), low = 1u << (flip ? lane : lane + 16);
+        uint previous = 0;
+        for (int x = 0; x < width; x++)
+        {
+            long start = view.Left - First + x * view.Width / width;
+            long last = view.Left - First + ((x + 1L) * view.Width - 1) / width;
+            uint bits = 0;
+            for (long i = start / Stride; i <= last / Stride; i++) bits |= Columns[i];
+            uint levels = bits | previous;
+            int from = (levels & high) != 0 ? 0 : height - stroke;
+            int to = (levels & low) != 0 ? height : stroke;
+            for (int y = from; y < to; y++) pixels[y * width + x] = color;
+            previous = bits;
+        }
+    }
+
     public void Draw(Span<uint> pixels, int width, int stroke, uint[] colors)
     {
         pixels.Clear();
