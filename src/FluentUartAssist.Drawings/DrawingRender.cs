@@ -43,19 +43,6 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
         return bytes;
     }
 
-    public void Export(string path)
-    {
-        using var bitmap = Paint(CancellationToken.None);
-        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var file = File.Create(temp)) png.SaveTo(file);
-            File.Move(temp, path, true);
-        }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
-    }
-
     private SKPath OutlinePath(BoardOutline? outline, CoordTransform transform)
     {
         var path = new SKPath();
@@ -71,7 +58,7 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
         return path;
     }
 
-    private SKBitmap Paint(CancellationToken token)
+    public SKBitmap Paint(CancellationToken token)
     {
         Drawing.RenderGate.Wait(token);
         try
@@ -127,6 +114,12 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                     using var paper = new SKPaint { Color = SKColors.White };
                     canvas.DrawRect(new SKRect((float)left, (float)top, (float)right, (float)bottom), paper);
                     Drawing.DrawSheet(canvas, transform, token);
+                    if (Highlight?.Circuit is { } circuit)
+                    {
+                        paper.Color = new SKColor(0x93ffffff);
+                        canvas.DrawRect(new SKRect((float)left, (float)top, (float)right, (float)bottom), paper);
+                        circuit.Highlight(canvas, context, sheet, transform);
+                    }
                 }
                 token.ThrowIfCancellationRequested();
                 canvas.Restore();

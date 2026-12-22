@@ -52,14 +52,12 @@ public sealed class BoardOutlineTests : IDisposable
             Assert.DoesNotContain(layer,layers);
             var view = GerberView.Fit(bounds,540,400,1,side==BoardSide.Back);
             var frame = new DrawingRender(drawing,view,540,400,1,true,layers);
-            string path = Path.Combine(_temp.FullName,side+".png");
-            frame.Export(path);
-            using var png = SKBitmap.Decode(path);
+            using var image = frame.Paint(default);
             var edge = view.Screen(new(10,20));
             var corner = view.Screen(new(12,12));
-            Assert.True(png.GetPixel((int)edge.X,(int)edge.Y).Green > 90);
-            Assert.True(png.GetPixel((int)corner.X,(int)corner.Y).Red < 80);
-            Assert.Equal(SKColors.White,png.GetPixel(0,0));
+            Assert.True(image.GetPixel((int)edge.X,(int)edge.Y).Green > 90);
+            Assert.True(image.GetPixel((int)corner.X,(int)corner.Y).Red < 80);
+            Assert.Equal(SKColors.White,image.GetPixel(0,0));
         }
     }
 

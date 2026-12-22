@@ -31,30 +31,43 @@ internal sealed partial class PcbSurface
         foreach (var v in _vias) Network(v.NetIndex)?.Vias.Add(v);
         // Altium commonly stores the net on the polygon, leaving every cached
         // region at 0xffff. Resolve by the reader's exact net name, never proximity.
-        var terminals = new Dictionary<string, DrawingNet>(StringComparer.Ordinal);
-        foreach (var net in _nets.Values) terminals.TryAdd(net.Name, net);
-        DrawingNet? RegionNet(PcbRegion region)
+        var names = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        for (int i = 0; i < Math.Min(board.Nets.Count, ushort.MaxValue); i++)
+            if (board.GetNetName(i) is { Length: > 0 } name) names.TryAdd(name, (ushort)i);
+        ushort RegionNet(PcbRegion region)
         {
             if (region.PolygonIndex != ushort.MaxValue && region.PolygonIndex < board.Polygons.Count &&
-                board.Polygons[region.PolygonIndex].Net is { } name && terminals.TryGetValue(name, out var net))
+                board.Polygons[region.PolygonIndex].Net is { } name && names.TryGetValue(name, out var net))
                 return net;
-            return Network(region.NetIndex);
+            return region.NetIndex;
         }
         PcbComponent? Art(int layer) => layer switch { 1 or 32 => _copper, 37 or 38 => _windows, _ => null };
         foreach (var t in board.Tracks.Concat(parts.SelectMany(p => p.Tracks)).OfType<PcbTrack>().Distinct())
         {
             Art(t.Layer)?.AddTrack(t);
-            if (PcbLayerGroups.IsCopper(t.Layer)) Network(t.NetIndex)?.Routes.AddTrack(t);
+            if (PcbLayerGroups.IsCopper(t.Layer))
+            {
+                _traces.Add((t.Layer, t.NetIndex, t));
+                Network(t.NetIndex)?.Routes.AddTrack(t);
+            }
         }
         foreach (var a in board.Arcs.Concat(parts.SelectMany(p => p.Arcs)).OfType<PcbArc>().Distinct())
         {
             Art(a.Layer)?.AddArc(a);
-            if (PcbLayerGroups.IsCopper(a.Layer)) Network(a.NetIndex)?.Routes.AddArc(a);
+            if (PcbLayerGroups.IsCopper(a.Layer))
+            {
+                _traces.Add((a.Layer, a.NetIndex, a));
+                Network(a.NetIndex)?.Routes.AddArc(a);
+            }
         }
         foreach (var f in board.Fills.Concat(parts.SelectMany(p => p.Fills)).OfType<PcbFill>().Distinct())
         {
             Art(f.Layer)?.AddFill(f);
-            if (PcbLayerGroups.IsCopper(f.Layer)) Network(f.NetIndex)?.Areas.AddFill(f);
+            if (PcbLayerGroups.IsCopper(f.Layer))
+            {
+                _areas.Add((f.Layer, f.NetIndex, f));
+                Network(f.NetIndex)?.Areas.AddFill(f);
+            }
         }
         foreach (var t in board.Texts.Concat(parts.SelectMany(p => p.Texts)).OfType<PcbText>().Distinct())
             Art(t.Layer)?.AddText(t);
@@ -65,7 +78,12 @@ internal sealed partial class PcbSurface
             if (PcbLayerGroups.IsCopper(r.Layer))
             {
                 if (r.CustomShapeOf is { } owner) Network(owner.NetIndex)?.Routes.AddRegion(r);
-                else RegionNet(r)?.Areas.AddRegion(r);
+                else
+                {
+                    var index = RegionNet(r);
+                    _areas.Add((r.Layer, index, r));
+                    Network(index)?.Areas.AddRegion(r);
+                }
             }
             if (Art(r.Layer) is not { } art) continue;
             if (r.CustomShapeOf is { } pad && art == _copper)

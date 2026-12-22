@@ -102,6 +102,7 @@ public sealed partial class MainWindow
         RailPages.Spacing = shortRail ? 2 : 4;
         RailHeader.Spacing = shortRail ? 0 : _expanded || _editingRail ? 8 : 2;
         RailSwitch.Height = FindToolButton.Height = SortPages.Height = shortRail ? 32 : 36;
+        RailMenuDivider.Visibility = ShowFlash(!_expanded && !_editingRail);
         PageDivider.Visibility = ShowFlash(!shortRail);
         Workspace.Margin = new Thickness(width, 0, 10, 0);
         string hint = _expanded ? "收起导航文字" : "展开导航文字";

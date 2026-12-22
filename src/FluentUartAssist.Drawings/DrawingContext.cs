@@ -11,6 +11,7 @@ internal sealed class DrawingContext(SKCanvas canvas) : IRenderContext, IDisposa
     private readonly SkiaRenderContext _skia = new(canvas);
     public uint? Ink { get; set; }
     public bool Silk { get; set; }
+    public Action<SKRect>? TextBounds { get; init; }
     public void Dispose() => _skia.Dispose();
 
     private static string Font(string text, string family)
@@ -47,17 +48,28 @@ internal sealed class DrawingContext(SKCanvas canvas) : IRenderContext, IDisposa
         _skia.DrawText(text, x, y, fontSize, Ink ?? color, Font(text, fontFamily));
     public void DrawText(string text, double x, double y, double fontSize, uint color, TextRenderOptions options)
     {
+        options = Resolve(text, options);
+        if (TextBounds != null)
+        {
+            // Capture the renderer's own fonts, alignment and rotation for hit testing.
+            var size = _skia.MeasureText(text, fontSize, options);
+            double left = x - size.Width * (options.HorizontalAlignment switch
+                { TextHAlign.Center => .5, TextHAlign.Right => 1, _ => 0 });
+            double top = y - size.Height * (options.VerticalAlignment switch
+                { TextVAlign.Middle => .5, TextVAlign.Top => 0, _ => 1 });
+            TextBounds(canvas.TotalMatrix.MapRect(SKRect.Create((float)left, (float)top, (float)size.Width, (float)size.Height)));
+        }
         // Inverted labels use the opposite (copper) ink inside a silk rectangle.
         // Knock the letters out of the independent silk layer.
         if (Silk && color is 0xffff0000 or 0xff0000ff)
         {
             using var erase = new SKPaint { BlendMode = SKBlendMode.DstOut };
             canvas.SaveLayer(erase);
-            _skia.DrawText(text, x, y, fontSize, color, Resolve(text, options));
+            _skia.DrawText(text, x, y, fontSize, color, options);
             canvas.Restore();
             return;
         }
-        _skia.DrawText(text, x, y, fontSize, Ink ?? color, Resolve(text, options));
+        _skia.DrawText(text, x, y, fontSize, Ink ?? color, options);
     }
     public TextMetrics MeasureText(string text, double fontSize, TextRenderOptions? options = null) =>
         _skia.MeasureText(text, fontSize, Resolve(text, options ?? new()));

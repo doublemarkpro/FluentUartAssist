@@ -50,14 +50,11 @@ public sealed class HardwareDrawingTests : IDisposable
     }
 
     [Fact]
-    public void BatchFolderUsesOnlyTopLevelAltiumFilesAndKeepsMatchingNamesSeparate()
+    public void MultiSelectKeepsMatchingAltiumNamesSeparateAndDeduplicatesPaths()
     {
-        _temp.CreateSubdirectory("History");
-        foreach (string f in new[] { "X.SchDoc", "X.PcbDoc", "Other.schdoc", "~X.SchDoc", "History/X.PcbDoc", "Y.zip", "X.PrjPcb" })
-            File.WriteAllText(FileIn(f), "");
-        var files = DrawingFiles.AltiumFolder(_temp.FullName);
-        Assert.Equal(new[] { "Other.schdoc", "X.PcbDoc", "X.SchDoc" }, files.Select(Path.GetFileName));
-        Assert.Equal(3, DrawingFiles.Group(files.Concat(files)).Count());
+        string[] files = [FileIn("X.SchDoc"), FileIn("X.PcbDoc"), FileIn("Other.schdoc")];
+        var groups = DrawingFiles.Group(files.Concat(files)).ToArray();
+        Assert.Equal(files, groups.Select(g => Assert.Single(g)));
     }
 
     [Fact]
@@ -90,10 +87,17 @@ public sealed class HardwareDrawingTests : IDisposable
         Assert.Equal("SIGNAL", net.Name);
         Assert.Equal(2, net.PadCount);
         Assert.Equal(1, net.ViaCount);
-        Assert.Null(drawing.NetAt(new(6.2,10), false));
+        Assert.Null(drawing.NetAt(new(3.8,10), false));
+        Assert.Same(net, drawing.NetAt(new(6.2,10), false));
         Assert.Null(drawing.NetAt(new(5,10), false, [74]));
         Assert.Null(drawing.NetAt(new(6,4), false));
-        Assert.Null(drawing.NetAt(new(12,10), false));
+        Assert.Same(net, drawing.NetAt(new(12,10), false));
+        Assert.Same(net, drawing.NetAt(new(25,10), true));
+        Assert.Null(drawing.NetAt(new(25,10), false));
+        Assert.Same(net, drawing.NetAt(new(12,16), false));
+        Assert.Null(drawing.NetAt(new(12,16), false, [1], pour: PourMode.Hidden));
+        Assert.Null(drawing.NetAt(new(12,16), false, surface: SurfaceLayers.Copper));
+        Assert.Null(drawing.NetAt(new(12,10), false, surface: SurfaceLayers.Pours));
         Assert.Equal("GND", drawing.NetAt(new(5,10), true)?.Name);
         Assert.Equal("GND", drawing.NetAt(new(5,10), false, [32])?.Name);
         Assert.Same(net, drawing.NetAt(new(18,10), true));
@@ -122,6 +126,82 @@ public sealed class HardwareDrawingTests : IDisposable
             }
             Assert.Equal(baseline, render.Pixels(default));
         }
+    }
+
+    [Fact]
+    public async Task CopperPickingRespectsHolesRotationsSweepAndVisibleLayers()
+    {
+        await using var board = new PcbDocument();
+        board.SetBoardOutline(new CoordRect(At(0,0), At(40,30)));
+        var plane = board.GetOrAddNet("PLANE");
+        var signal = board.GetOrAddNet("SIGNAL");
+        var points = new[] { At(2,2), At(18,2), At(18,18), At(2,18) };
+        var polygon = new PcbPolygon { Layer=1, Net="PLANE", Name="Copper" };
+        foreach (var p in points) polygon.AddVertex(p);
+        board.AddPolygon(polygon);
+        var region = new PcbRegion { Layer=1, PolygonIndex=0 };
+        region.SetOutline(points);
+        region.Holes.Add([At(6,6), At(10,6), At(10,10), At(6,10)]);
+        board.AddRegion(region);
+        board.AddTrack(new PcbTrack { Start=At(3,12), End=At(16,12), Width=Coord.FromMm(.4), NetIndex=signal, Layer=1 });
+        board.AddArc(new PcbArc { Layer=1, Center=At(25,10), Radius=Coord.FromMm(4), Width=Coord.FromMm(.5),
+            StartAngle=315, EndAngle=45, NetIndex=signal });
+        board.AddFill(new PcbFill { Layer=32, Corner1=At(20,22), Corner2=At(30,24), Rotation=90, NetIndex=plane });
+        var file = FileIn("copper.PcbDoc");
+        await new PcbDocWriter().WriteAsync(board,file);
+        await using var drawing = await AltiumDrawing.OpenAsync(file);
+        Assert.Null(drawing.NetAt(new(8,8), false, tolerance:.2));
+        Assert.Equal("PLANE", drawing.NetAt(new(4,4), false)?.Name);
+        Assert.Equal("SIGNAL", drawing.NetAt(new(9,12), false)?.Name);
+        Assert.Equal("PLANE", drawing.NetAt(new(9,12), false, surface:SurfaceLayers.Pours)?.Name);
+        Assert.Null(drawing.NetAt(new(4,4), false, [32]));
+        Assert.Equal("SIGNAL", drawing.NetAt(new(29,10), false)?.Name);
+        Assert.Null(drawing.NetAt(new(21,10), false));
+        Assert.Null(drawing.NetAt(new(25,10), false));
+        Assert.Null(drawing.NetAt(new(25,26), false));
+        Assert.Equal("PLANE", drawing.NetAt(new(25,26), true)?.Name);
+        Assert.Null(drawing.NetAt(new(28,23), true));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SheetPickingUsesLabelsAndJunctionsWithoutShortingCrossovers(bool junction)
+    {
+        await using var sheet = new SchDocument();
+        void Wire(int x, int y, int x2, int y2) => sheet.AddPrimitive(SchWire.Create()
+            .From(Coord.FromMm(x), Coord.FromMm(y)).To(Coord.FromMm(x2), Coord.FromMm(y2)).Build());
+        Wire(10,30,50,30);
+        Wire(30,10,30,50);
+        Wire(60,20,80,20);
+        Wire(40,30,40,45);
+        sheet.AddPrimitive(new SchNetLabel { Text="SIG", Location=At(10,30) });
+        sheet.AddPrimitive(new SchNetLabel { Text="SIG", Location=At(60,20) });
+        sheet.AddPrimitive(new SchNetLabel { Text="OTHER", Location=At(30,10) });
+        if (junction) sheet.AddPrimitive(new SchJunction { Location=At(30,30) });
+        string file = FileIn("wires.SchDoc");
+        await new SchDocWriter().WriteAsync(sheet,file);
+        await using var drawing = await AltiumDrawing.OpenAsync(file);
+        var horizontal = Assert.IsType<DrawingNet>(drawing.NetAt(new(20,30),false,tolerance:.01));
+        Assert.Same(horizontal,drawing.NetAt(new(74,20),false,tolerance:.01));
+        Assert.Same(horizontal,drawing.NetAt(new(40,42),false,tolerance:.01));
+        var vertical = Assert.IsType<DrawingNet>(drawing.NetAt(new(30,42),false,tolerance:.01));
+        Assert.Equal(junction, horizontal == vertical);
+        Assert.Equal(junction ? 4 : 3, horizontal.WireCount);
+        Assert.Null(drawing.NetAt(new(55,40),false,tolerance:.2));
+        var view = new GerberView(new(40,30),new(320,200),6,0,false) { Mirror = true };
+        var render = new DrawingRender(drawing,view,640,400,1,true,[]);
+        var before = render.Pixels(default);
+        var highlighted = (render with { Highlight=horizontal }).Pixels(default);
+        bool Marked(PcbPoint p)
+        {
+            var q = view.Screen(p);
+            int i = ((int)q.Y*640 + (int)q.X)*4;
+            return highlighted[i+2] > highlighted[i+1]+50 && highlighted[i+1] < 155;
+        }
+        Assert.True(Marked(new(74,20)));
+        Assert.Equal(junction, Marked(new(30,42)));
+        Assert.Equal(before,render.Pixels(default));
     }
 
     [Fact]
@@ -222,9 +302,7 @@ public sealed class HardwareDrawingTests : IDisposable
         Assert.Equal(Sample(original,7,12), Sample(original,7,5));
         var bare = render with { Surface = SurfaceLayers.All & ~SurfaceLayers.Mask };
         Assert.NotEqual(Sample(original,7,8), Sample(bare.Pixels(default),7,8));
-        var png = FileIn("preview.png");
-        render.Export(png);
-        using var image = SKBitmap.Decode(png);
+        using var image = render.Paint(default);
         var pad = view.Screen(new(22,8));
         Assert.Equal(Sample(original,22,8), image.GetPixel((int)pad.X,(int)pad.Y));
         Assert.Equal(original, render.Pixels(default));
@@ -258,12 +336,10 @@ public sealed class HardwareDrawingTests : IDisposable
         Assert.True(front.Distinct().Count() > 10);
         Assert.False(front.SequenceEqual((render with { Layers = [] }).Pixels(default)));
         Assert.False(front.SequenceEqual((render with { Layers=drawing.Preset(BoardSide.Back), View=view with { Back=true } }).Pixels(default)));
-        var export = FileIn("board.png");
-        render.Export(export);
-        using var png = SKBitmap.Decode(export);
-        Assert.Equal(SKColors.White,png.GetPixel(0,0));
+        using var image = render.Paint(default);
+        Assert.Equal(SKColors.White,image.GetPixel(0,0));
         var pad = view.Screen(new(10,5));
-        var red = png.GetPixel((int)pad.X,(int)pad.Y);
+        var red = image.GetPixel((int)pad.X,(int)pad.Y);
         Assert.True(red.Red > red.Blue);
         Assert.Equal(original,await File.ReadAllBytesAsync(file));
     }

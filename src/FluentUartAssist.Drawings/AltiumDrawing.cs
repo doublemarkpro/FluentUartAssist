@@ -32,8 +32,11 @@ public sealed class AltiumDrawing : IAsyncDisposable
     private double _sheetScale;
     internal PcbDocument? Board { get; }
     internal PcbSurface? Surface { get; }
-    public DrawingNet? NetAt(PcbPoint point, bool back, HashSet<int>? layers = null, double tolerance = 0) =>
-        Surface?.NetAt(point, back, layers, tolerance);
+    private readonly SheetConnections? _connections;
+    public DrawingNet? NetAt(PcbPoint point, bool back, HashSet<int>? layers = null, double tolerance = 0,
+        SurfaceLayers surface = SurfaceLayers.All, PourMode pour = PourMode.Dimmed, OutlineSource outline = OutlineSource.Auto) =>
+        Surface != null ? Surface.NetAt(point, back, layers, tolerance, surface, pour, Outline(outline))
+            : _connections?.NetAt(point, tolerance);
     internal (PcbRegion Region, int Layer)[] Pours { get; } = [];
     public bool HasPours => Pours.Length > 0;
     internal SemaphoreSlim RenderGate { get; } = new(1, 1);
@@ -76,7 +79,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
                 doc.FileName = name;
                 if (doc.SheetSettings == null && doc.ReadOrderedRecords is not { Count: > 0 })
                     throw new InvalidDataException("没有可读取的原理图记录。");
-                return new AltiumDrawing(name, doc);
+                return new AltiumDrawing(name, doc, token);
             }
             catch { await doc.DisposeAsync(); throw; }
         }
@@ -104,7 +107,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
         return bounds;
     }
 
-    private AltiumDrawing(string name, SchDocument sheet)
+    private AltiumDrawing(string name, SchDocument sheet, CancellationToken token)
     {
         Name = name;
         Sheet = sheet;
@@ -128,6 +131,11 @@ public sealed class AltiumDrawing : IAsyncDisposable
             items.Add(new(symbol.SheetName ?? "子图", symbol.FileName ?? "子图符号", Point(symbol.Location)));
         Items = items.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ToArray();
         var messages = sheet.Diagnostics.Select(d => d.Message).Distinct().Take(30).ToList();
+        try { _connections = new SheetConnections(sheet, token); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            messages.Add("未能解析本页网络，仍可查看原理图。" + ex.Message);
+        }
         if (sheet.OpaqueRecords.Count > 0) messages.Add($"包含 {sheet.OpaqueRecords.Count} 条未解析记录，部分图形可能缺失。");
         Warnings = messages.ToArray();
     }

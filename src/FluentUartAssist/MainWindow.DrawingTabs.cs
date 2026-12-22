@@ -138,8 +138,8 @@ public sealed partial class MainWindow
             GerberEmpty.Visibility = ShowFlash(empty);
             DrawingTabBar.Visibility = GerberBody.Visibility = GerberActions.Visibility = ShowFlash(!empty);
             GerberSides.Visibility = GerberFlipButton.Visibility = ShowFlash(_drawing?.IsBoard != false);
-            GerberInspector.Visibility = GerberMeasure.Visibility = GerberSnap.Visibility = GerberExportMenu.Visibility = ShowFlash(_gerber != null);
-            DrawingInspector.Visibility = DrawingExportButton.Visibility = ShowFlash(_drawing != null);
+            GerberInspector.Visibility = GerberMeasure.Visibility = GerberSnap.Visibility = GerberExportButton.Visibility = ShowFlash(_gerber != null);
+            DrawingInspector.Visibility = ShowFlash(_drawing != null);
             DrawingPourButton.Visibility = Visibility.Collapsed;
             var warnings = _drawing?.Warnings ?? _gerber?.Warnings ?? [];
             GerberIssues.Text = string.Join(Environment.NewLine, warnings);

@@ -2,11 +2,6 @@ namespace FluentUartAssist.Drawings;
 
 public static class DrawingFiles
 {
-    public static string[] AltiumFolder(string folder) =>
-        Directory.EnumerateFiles(folder, "*", SearchOption.TopDirectoryOnly)
-            .Where(path => AltiumDrawing.Supports(path) && !Path.GetFileName(path).StartsWith("~", StringComparison.Ordinal))
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
-
     public static bool SupportsLaunch(string path) => AltiumDrawing.Supports(path) ||
         Path.GetExtension(path).ToLowerInvariant() is ".zip" or ".gbr" or ".ger" or ".grb" or ".gtl" or ".gbl"
             or ".gto" or ".gbo" or ".gts" or ".gbs" or ".gko" or ".gm1" or ".drl" or ".xln" or ".gtp" or ".gbp";

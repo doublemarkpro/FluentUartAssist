@@ -55,7 +55,7 @@ public sealed partial class MainWindow
             { Closed: false } => $"{outline.Title} · 显示原线，未合成板框",
             _ => "未识别闭合板框"
         };
-        GerberFooter.Text = $"Ctrl + 左键点焊盘或过孔高亮网络，右键清除   |   {label}   |   {drawing.Summary}";
+        GerberFooter.Text = $"Ctrl + 左键点焊盘、过孔、走线或铺铜高亮网络，右键清除   |   {label}   |   {drawing.Summary}";
     }
 
     private void SetNet(DrawingNet? net)
@@ -70,8 +70,12 @@ public sealed partial class MainWindow
     {
         DrawingNetBar.Visibility = ShowFlash(_tab.Net != null);
         if (_tab.Net is not { } net) return;
-        DrawingNetName.Text = $"{net.Name}   ·   {net.PadCount} 焊盘   ·   {net.ViaCount} 过孔";
-        ToolTipService.SetToolTip(DrawingNetBar, DrawingNetName.Text + "\n黄色为当前面，青色为其他层。右键单击取消高亮。");
+        bool pcb = _drawing?.IsBoard == true;
+        DrawingNearKey.Visibility = DrawingFarKey.Visibility = ShowFlash(pcb);
+        DrawingNetName.Text = pcb ? $"{net.Name}   ·   {net.PadCount} 焊盘   ·   {net.ViaCount} 过孔"
+            : $"{net.Name}   ·   {net.WireCount} 条导线   ·   {net.PinCount} 个引脚";
+        ToolTipService.SetToolTip(DrawingNetBar, DrawingNetName.Text + "\n" +
+            (pcb ? "黄色为当前面，青色为其他层。" : "") + "右键单击取消高亮。");
     }
 
     private void DrawingSolidChanged(object sender, RoutedEventArgs args)
@@ -100,7 +104,7 @@ public sealed partial class MainWindow
         {
             PourMode.Hidden => "隐藏铺铜", PourMode.Full => "原色铺铜", _ => "淡化铺铜"
         };
-        GerberFooter.Text = drawing.Summary + "   |   滚轮缩放，左右键拖动平移，右键单击清除定位";
+        GerberFooter.Text = "Alt + 左键点导线、引脚或网络名高亮网络，右键清除   |   " + drawing.Summary;
         DrawingLayerCard.Visibility = ShowFlash(drawing.IsBoard);
         SetupOutlines(drawing);
         DrawingSearchTitle.Text = drawing.IsBoard ? "元件定位" : "图纸定位";
@@ -261,26 +265,5 @@ public sealed partial class MainWindow
             Scale = Math.Max(_tab.View.Scale, _tab.FitScale * 4)
         };
         RenderGerber();
-    }
-
-    private async void DrawingExport(object sender, RoutedEventArgs args)
-    {
-        if (_drawing is not { } drawing) return;
-        try
-        {
-            var name = Path.GetFileNameWithoutExtension(drawing.Name);
-            var bounds = drawing.FrameBounds(_tab.Outline);
-            double w = bounds.Width, h = bounds.Height;
-            if ((_tab.View.Turns & 1) != 0) (w,h) = (h,w);
-            double scale = 3000 / Math.Max(w,h);
-            int width = (int)Math.Ceiling(w*scale)+72, height = (int)Math.Ceiling(h*scale)+72;
-            var view = _tab.View with { Center = bounds.Center, Origin = new(width/2d,height/2d), Scale = scale };
-            var render = new DrawingRender(drawing, view, width, height, 1, GerberLight, [.._tab.Visible],
-                Pour: _tab.Pour, Outline: _tab.Outline, Surface: ActiveSurface) { Colors = BoardColors };
-            if (await PickSave(name, ".png", "硬件图纸 PNG") is not string path || _closed || _drawing != drawing) return;
-            await Task.Run(() => render.Export(path));
-            if (!_closed) Notify("已导出 " + path);
-        }
-        catch (Exception ex) { if (!_closed) Notify("导出图纸失败。" + ex.Message); }
     }
 }

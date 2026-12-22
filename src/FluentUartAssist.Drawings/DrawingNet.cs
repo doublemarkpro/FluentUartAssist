@@ -13,15 +13,23 @@ public sealed class DrawingNet
     public string Name { get; }
     public int PadCount => Pads.Count;
     public int ViaCount => Vias.Count;
+    internal SheetCircuit? Circuit { get; init; }
+    public int WireCount => Circuit?.WireCount ?? 0;
+    public int PinCount => Circuit?.PinCount ?? 0;
     internal List<PcbPad> Pads { get; } = [];
     internal List<PcbVia> Vias { get; } = [];
-    internal PcbComponent Routes { get; } = new();
-    internal PcbComponent Areas { get; } = new();
+    private PcbComponent? _routes, _areas;
+    internal PcbComponent Routes => _routes ??= new();
+    internal PcbComponent Areas => _areas ??= new();
 }
 
 internal sealed partial class PcbSurface
 {
     private readonly Dictionary<ushort, DrawingNet> _nets = [];
+
+    // Capture layer IDs once: the raw renderer temporarily masks some poured
+    // regions during its second pass, while a click can arrive on the UI thread.
+    private readonly List<(int Layer, ushort Net, object Shape)> _traces = [], _areas = [];
 
     private DrawingNet? Network(ushort index)
     {
@@ -41,63 +49,125 @@ internal sealed partial class PcbSurface
             Coord.FromRaw(pad.OffsetYFromHoleCenter[index]).ToMm());
     }
 
-    // Query the actual pad stack in board coordinates, independent of screen
-    // rotation, flips, or mirror. Exact hits take priority over the picking radius.
-    public DrawingNet? NetAt(PcbPoint point, bool back, HashSet<int>? layers, double tolerance)
+    private static double ArcDistance(PcbPoint point, PcbArc arc)
+    {
+        var v = point - Mm(arc.Center);
+        double radius = arc.Radius.ToMm();
+        double sweep = arc.EndAngle - arc.StartAngle;
+        if (sweep <= 0) sweep += 360;
+        double angle = Math.Atan2(v.Y, v.X) * 180 / Math.PI - arc.StartAngle;
+        if ((angle % 360 + 360) % 360 <= sweep) return Math.Abs(v.Length - radius);
+        var r = new PcbPoint(radius, 0);
+        return Math.Min((v-r.Rotate(arc.StartAngle)).Length, (v-r.Rotate(arc.EndAngle)).Length);
+    }
+
+    private static bool InsideFill(PcbPoint point, PcbFill fill)
+    {
+        var a = Mm(fill.Corner1);
+        var b = Mm(fill.Corner2);
+        var local = (point - (a+b)*.5).Rotate(-fill.Rotation);
+        return Math.Abs(local.X)*2 <= Math.Abs(a.X-b.X) && Math.Abs(local.Y)*2 <= Math.Abs(a.Y-b.Y);
+    }
+
+    public DrawingNet? NetAt(PcbPoint point, bool back, HashSet<int>? layers, double tolerance,
+        SurfaceLayers surface, PourMode pour, BoardOutline? outline)
     {
         int side = back ? 32 : 1;
-        (bool Approximate, bool Opposite, double Distance) best = (true, true, double.PositiveInfinity);
+        bool Visible(int layer, SurfaceLayers part) => layers?.Contains(layer) ??
+            (layer == side && (surface & part) != 0);
+        // Prefer real terminals over tracks and underlying pours. Keep a hit
+        // even on unassigned copper so it can't select a net behind it.
+        (bool Opposite, int Priority, double Distance) best = (true, int.MaxValue, double.PositiveInfinity);
         ushort hit = ushort.MaxValue;
         using var path = new SKPath();
-        void Consider(ushort index, double distance, bool exact, bool opposite)
+        void Consider(ushort index, double distance, int priority, bool opposite)
         {
-            var rank = (!exact, opposite, distance);
+            var rank = (opposite, priority, distance);
             if (rank.CompareTo(best) >= 0) return;
             best = rank;
             hit = index;
         }
 
-        foreach (var pad in _pads)
+        if (layers == null && outline is { Closed: true })
         {
-            bool multi = PcbLayerGroups.IsMultiLayer(pad.Layer);
-            if (layers != null ? !layers.Contains(pad.Layer) : !multi && pad.Layer != side) continue;
-            if (!pad.IsPlated && pad.HoleSize > Coord.Zero) continue;
-            bool bottom = multi ? back : pad.Layer == 32;
-            var delta = point - Mm(pad.Location);
-            if (_shaped.TryGetValue(pad, out var shapes))
+            foreach (var p in outline.Points)
             {
-                foreach (var region in shapes)
-                {
-                    if (region.Layer != (bottom ? 32 : 1)) continue;
-                    path.Reset();
-                    path.FillType = SKPathFillType.EvenOdd;
-                    AddContour(region.Outline);
-                    foreach (var hole in region.Holes) AddContour(hole);
-                    if (path.Contains((float)point.X, (float)point.Y))
-                        Consider(pad.NetIndex, delta.Length, true, bottom != back);
-                }
-                continue;
+                if (path.IsEmpty) path.MoveTo((float)p.X, (float)p.Y);
+                else path.LineTo((float)p.X, (float)p.Y);
             }
-            var size = bottom ? pad.SizeBottom : pad.SizeTop;
-            double w = size.X.ToMm()/2, h = size.Y.ToMm()/2;
-            var local = delta.Rotate(-pad.Rotation) - PadOffset(pad, bottom);
-            if (w <= 0 || h <= 0 || Math.Abs(local.X) > w+tolerance || Math.Abs(local.Y) > h+tolerance) continue;
-            bool Contains(double extra)
-            {
-                PadPath(path, pad, bottom, (float)(w+extra), (float)(h+extra));
-                return path.Contains((float)local.X, (float)local.Y);
-            }
-            bool exact = Contains(0);
-            if (exact || tolerance > 0 && Contains(tolerance))
-                Consider(pad.NetIndex, local.Length, exact, bottom != back);
+            path.Close();
+            if (!path.Contains((float)point.X, (float)point.Y) || _cutouts.Any(InsideRegion)) return null;
         }
-        foreach (var via in _vias)
+        if (layers != null || (surface & SurfaceLayers.Pads) != 0) PickTerminals();
+        foreach (var (layer, net, shape) in _traces)
         {
-            if (layers != null ? !layers.Contains(via.Layer) : via.StartLayer != side && via.EndLayer != side) continue;
-            double d = (point - Mm(via.Location)).Length, radius = via.Diameter.ToMm()/2;
-            if (d <= radius + tolerance) Consider(via.NetIndex, d, d <= radius, false);
+            if (!Visible(layer, SurfaceLayers.Copper)) continue;
+            var (distance, radius) = shape switch
+            {
+                PcbTrack t => (DrawingGeometry.SegmentDistance(point, Mm(t.Start), Mm(t.End)), t.Width.ToMm()/2),
+                PcbArc a => (ArcDistance(point, a), a.Width.ToMm()/2),
+                _ => (double.PositiveInfinity, 0d)
+            };
+            if (distance <= radius+tolerance) Consider(net, distance, distance <= radius ? 1 : 3, layer != side);
+        }
+        if (!best.Opposite && best.Priority <= 1) return _nets.GetValueOrDefault(hit);
+        foreach (var (layer, net, shape) in _areas)
+        {
+            bool poured = shape is PcbRegion r && r.PolygonIndex != ushort.MaxValue;
+            if (poured && layers != null && pour == PourMode.Hidden) continue;
+            if (!Visible(layer, poured ? SurfaceLayers.Pours : SurfaceLayers.Copper)) continue;
+            if (shape is PcbRegion region ? InsideRegion(region) : InsideFill(point, (PcbFill)shape))
+                Consider(net, 0, poured ? 5 : 4, layer != side);
         }
         return _nets.GetValueOrDefault(hit);
+
+        bool InsideRegion(PcbRegion region)
+        {
+            path.Reset();
+            path.FillType = SKPathFillType.EvenOdd;
+            AddContour(region.Outline);
+            foreach (var hole in region.Holes) AddContour(hole);
+            return path.Contains((float)point.X, (float)point.Y);
+        }
+
+        void PickTerminals()
+        {
+            foreach (var pad in _pads)
+            {
+                bool multi = PcbLayerGroups.IsMultiLayer(pad.Layer);
+                if (layers != null ? !layers.Contains(pad.Layer) : !multi && pad.Layer != side) continue;
+                if (!pad.IsPlated && pad.HoleSize > Coord.Zero) continue;
+                bool bottom = multi ? back : pad.Layer == 32;
+                var delta = point - Mm(pad.Location);
+                if (_shaped.TryGetValue(pad, out var shapes))
+                {
+                    foreach (var region in shapes)
+                    {
+                        if (region.Layer != (bottom ? 32 : 1)) continue;
+                        if (InsideRegion(region)) Consider(pad.NetIndex, delta.Length, 0, bottom != back);
+                    }
+                    continue;
+                }
+                var size = bottom ? pad.SizeBottom : pad.SizeTop;
+                double w = size.X.ToMm()/2, h = size.Y.ToMm()/2;
+                var local = delta.Rotate(-pad.Rotation) - PadOffset(pad, bottom);
+                if (w <= 0 || h <= 0 || Math.Abs(local.X) > w+tolerance || Math.Abs(local.Y) > h+tolerance) continue;
+                bool Contains(double extra)
+                {
+                    PadPath(path, pad, bottom, (float)(w+extra), (float)(h+extra));
+                    return path.Contains((float)local.X, (float)local.Y);
+                }
+                bool exact = Contains(0);
+                if (exact || tolerance > 0 && Contains(tolerance))
+                    Consider(pad.NetIndex, local.Length, exact ? 0 : 2, bottom != back);
+            }
+            foreach (var via in _vias)
+            {
+                if (layers != null ? !layers.Contains(via.Layer) : via.StartLayer != side && via.EndLayer != side) continue;
+                double d = (point - Mm(via.Location)).Length, radius = via.Diameter.ToMm()/2;
+                if (d <= radius + tolerance) Consider(via.NetIndex, d, d <= radius ? 0 : 2, false);
+            }
+        }
 
         void AddContour(IReadOnlyList<CoordPoint> vertices)
         {

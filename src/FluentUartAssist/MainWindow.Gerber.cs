@@ -51,34 +51,12 @@ public sealed partial class MainWindow
         try
         {
             var picker = new FileOpenPicker();
-            if (sender is MenuFlyoutItem { Tag: "Altium" })
-            {
-                picker.FileTypeFilter.Add(".schdoc");
-                picker.FileTypeFilter.Add(".pcbdoc");
-            }
-            else picker.FileTypeFilter.Add("*");
+            picker.FileTypeFilter.Add("*");
             InitializeWithWindow.Initialize(picker, ActiveHandle);
             var files = await picker.PickMultipleFilesAsync();
             if (!_closed && files.Count != 0) await LoadGerber(files.Select(f => f.Path).ToArray());
         }
         catch (Exception ex) { if (!_closed) Notify("无法选择图纸。" + ex.Message); }
-    }
-
-    private async void DrawingFolderPick(object sender, RoutedEventArgs args)
-    {
-        try
-        {
-            var picker = new FolderPicker();
-            picker.FileTypeFilter.Add("*");
-            InitializeWithWindow.Initialize(picker, ActiveHandle);
-            if (await picker.PickSingleFolderAsync() is not { } folder || _closed) return;
-            var path = folder.Path;
-            var files = await Task.Run(() => DrawingFiles.AltiumFolder(path));
-            if (_closed) return;
-            if (files.Length == 0) Notify("所选文件夹中没有 SchDoc 或 PcbDoc，未搜索子文件夹。");
-            else await LoadGerber(files);
-        }
-        catch (Exception ex) { if (!_closed) Notify("无法打开图纸文件夹。" + ex.Message); }
     }
 
     private async void GerberExample(object sender, RoutedEventArgs args) =>
@@ -90,7 +68,7 @@ public sealed partial class MainWindow
         using var source = _gerberLoad = new();
         GerberBusy.Visibility = Visibility.Visible;
         GerberBusy.IsActive = true;
-        GerberOpen.IsEnabled = DrawingBatch.IsEnabled = GerberDemo.IsEnabled = false;
+        GerberOpen.IsEnabled = GerberDemo.IsEnabled = false;
         try
         {
             var failed = new List<string>();
@@ -136,7 +114,7 @@ public sealed partial class MainWindow
             {
                 GerberBusy.IsActive = false;
                 GerberBusy.Visibility = Visibility.Collapsed;
-                GerberOpen.IsEnabled = DrawingBatch.IsEnabled = GerberDemo.IsEnabled = true;
+                GerberOpen.IsEnabled = GerberDemo.IsEnabled = true;
             }
         }
     }
@@ -328,10 +306,9 @@ public sealed partial class MainWindow
         GerberInspector.Width = DrawingInspector.Width = Math.Clamp(width*.246, 196, 294);
         DrawingLayerScroll.MaxHeight = 32 * Math.Clamp(Math.Floor(GerberLayout.ActualHeight / 94), 3, 9);
         GerberLayerDetail.Visibility = ShowFlash(GerberLayout.ActualHeight >= 650);
-        double titleThreshold = _gerber != null ? 1045 : _drawing != null ? 880 : 0;
+        double titleThreshold = _gerber != null ? 952 : _drawing?.IsBoard == true ? 720 : 0;
         GerberTitle.Visibility = ShowFlash(!_floating.ContainsKey(GerberLayout) && width >= titleThreshold);
-        DrawingBatchLabel.Visibility = ShowFlash(width >= 795 || (_drawing == null && _gerber == null));
-        GerberFitLabel.Visibility = GerberRotateLabel.Visibility = ShowFlash(width >= 865);
+        GerberFitLabel.Visibility = GerberRotateLabel.Visibility = ShowFlash(width >= 760 || _gerber == null);
         BoardPaletteLabel.Visibility = ShowFlash(width >= 670);
     }
 
@@ -468,7 +445,7 @@ public sealed partial class MainWindow
         if (_gerber == null) return;
         try
         {
-            string ext = (string)((MenuFlyoutItem)sender).Tag;
+            const string ext = ".svg";
             string name = Path.GetFileNameWithoutExtension(_gerber.Name);
             var b = GerberStyle.VisibleBounds(_gerber, _tab.Layers);
             double width = Math.Max(.01,b.Width), height = Math.Max(.01,b.Height);
@@ -477,8 +454,8 @@ public sealed partial class MainWindow
             int w = (int)Math.Ceiling(width*scale)+72, h = (int)Math.Ceiling(height*scale)+72;
             var view = _tab.View with { Center = b.Center, Origin = new(w/2d,h/2d), Scale = scale };
             var render = new GerberRender([.._tab.Layers],view,w,h,1,GerberLight) { Colors = BoardColors };
-            if (await PickSave(name, ext, "可见图层 " + ext[1..].ToUpperInvariant()) is not string path || _closed) return;
-            await Task.Run(() => render.Export(path,ext == ".svg"));
+            if (await PickSave(name, ext, "可见图层 SVG") is not string path || _closed) return;
+            await Task.Run(() => render.ExportSvg(path));
             if (!_closed) Notify("已导出 " + path);
         }
         catch (Exception ex) { if (!_closed) Notify("导出板图失败。" + ex.Message); }

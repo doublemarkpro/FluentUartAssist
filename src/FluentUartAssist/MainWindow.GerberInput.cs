@@ -6,13 +6,14 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
 
 namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
     private PcbPoint? _gerberHover;
-    private (uint Id, PcbPoint Start, PcbPoint Origin, bool Right, bool Control)? _gerberDrag;
+    private (uint Id, PcbPoint Start, PcbPoint Origin, bool Right, bool SelectNet)? _gerberDrag;
     private bool _gerberMoved;
 
     private PcbPoint GerberPosition(PointerRoutedEventArgs args)
@@ -29,8 +30,10 @@ public sealed partial class MainWindow
         var buttons = args.GetCurrentPoint(GerberSurface).Properties;
         if (_tab.View.Scale <= 0 || _gerberDrag != null || !(buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed)) return;
         if (!GerberSurface.CapturePointer(args.Pointer)) return;
+        var modifier = _drawing?.IsBoard == false ? VirtualKeyModifiers.Menu : VirtualKeyModifiers.Control;
+        var key = _drawing?.IsBoard == false ? VirtualKey.Menu : VirtualKey.Control;
         _gerberDrag = (args.Pointer.PointerId, GerberPosition(args), _tab.View.Origin, buttons.IsRightButtonPressed,
-            args.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control));
+            buttons.IsLeftButtonPressed && (args.KeyModifiers.HasFlag(modifier) || IsDown(key)));
         _gerberMoved = false;
         args.Handled = true;
     }
@@ -74,12 +77,12 @@ public sealed partial class MainWindow
         }
         if (!release) return;
         if (drag.Right) { ClearDrawingMarker(); return; }
-        if (drag.Control && _drawing is { IsBoard: true } drawing)
+        if (drag.SelectNet && _drawing is { } drawing)
         {
             var surface = ActiveSurface;
-            var net = surface?.HasFlag(SurfaceLayers.Pads) == false ? null
-                : drawing.NetAt(_tab.View.Board(pos), _tab.View.Back, surface == null ? _tab.Visible : null,
-                    Math.Min(.25, 2 / _tab.View.Scale));
+            var tolerance = drawing.IsBoard ? Math.Min(.25, 2 / _tab.View.Scale) : Math.Min(1.8, 4 / _tab.View.Scale);
+            var net = drawing.NetAt(_tab.View.Board(pos), _tab.View.Back, surface == null ? _tab.Visible : null,
+                tolerance, surface ?? SurfaceLayers.All, _tab.Pour, _tab.Outline);
             SetNet(net == _tab.Net ? null : net);
             return;
         }

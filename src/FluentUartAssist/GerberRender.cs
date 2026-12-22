@@ -46,7 +46,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
 
     internal byte[] Pixels(CancellationToken token)
     {
-        using var bitmap = Paint(true, token);
+        using var bitmap = Paint(token);
         var data = new byte[bitmap.ByteCount];
         Marshal.Copy(bitmap.GetPixels(), data, 0, data.Length);
         return data;
@@ -56,7 +56,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
     // follows its own axis. Rasterize the strips with the same buffered origin.
     internal void PaintFrame(CancellationToken token, byte[] buffer)
     {
-        using var bitmap = Paint(true, token, rulers: false);
+        using var bitmap = Paint(token, rulers: false);
         Marshal.Copy(bitmap.GetPixels(), buffer, 0, bitmap.ByteCount);
     }
 
@@ -70,37 +70,28 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
         Marshal.Copy(bitmap.GetPixels(), buffer, 0, bitmap.ByteCount);
     }
 
-    internal void Export(string path, bool svg)
+    internal void ExportSvg(string path)
     {
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             using (var file = File.Create(temp))
             {
-                if (svg)
-                {
-                    using var xml = XmlWriter.Create(file, new XmlWriterSettings { Indent = true });
-                    xml.WriteStartElement("svg", "http://www.w3.org/2000/svg");
-                    xml.WriteAttributeString("viewBox", $"0 0 {Width} {Height}");
-                    xml.WriteStartElement("rect");
-                    xml.WriteAttributeString("width", "100%"); xml.WriteAttributeString("height", "100%");
-                    xml.WriteAttributeString("fill", $"#{Background & 0xffffff:x6}"); xml.WriteEndElement();
-                    Draw(null, xml, CancellationToken.None);
-                    xml.WriteEndElement();
-                }
-                else
-                {
-                    using var bitmap = Paint(false, CancellationToken.None);
-                    using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-                    data.SaveTo(file);
-                }
+                using var xml = XmlWriter.Create(file, new XmlWriterSettings { Indent = true });
+                xml.WriteStartElement("svg", "http://www.w3.org/2000/svg");
+                xml.WriteAttributeString("viewBox", $"0 0 {Width} {Height}");
+                xml.WriteStartElement("rect");
+                xml.WriteAttributeString("width", "100%"); xml.WriteAttributeString("height", "100%");
+                xml.WriteAttributeString("fill", $"#{Background & 0xffffff:x6}"); xml.WriteEndElement();
+                Draw(null, xml, CancellationToken.None);
+                xml.WriteEndElement();
             }
             File.Move(temp, path, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
-    private SKBitmap Paint(bool chrome, CancellationToken token, bool rulers = true)
+    private SKBitmap Paint(CancellationToken token, bool rulers = true)
     {
         var bitmap = new SKBitmap(Width, Height, SKColorType.Bgra8888, SKAlphaType.Premul);
         try
@@ -108,7 +99,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
             using var canvas = new SKCanvas(bitmap);
             canvas.Clear(new SKColor(Background));
             canvas.Scale((float)Dpi);
-            if (chrome) Grid(canvas);
+            Grid(canvas);
             canvas.Save();
             canvas.Translate((float)View.Origin.X, (float)View.Origin.Y);
             if (View.Mirror) canvas.Scale(-1, 1);
@@ -117,7 +108,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
             canvas.Translate(-(float)View.Center.X, -(float)View.Center.Y);
             Draw(canvas, null, token);
             canvas.Restore();
-            if (chrome && rulers) Rulers(canvas);
+            if (rulers) Rulers(canvas);
             return bitmap;
         }
         catch { bitmap.Dispose(); throw; }
