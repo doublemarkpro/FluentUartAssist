@@ -1287,8 +1287,8 @@
                 <Grid Grid.ColumnSpan="2" RowDefinitions="*,Auto" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
                     <TextBlock x:Name="LogicHeading" Text="逻辑分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
                     <StackPanel Grid.Column="1" x:Name="QuickSampling" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                        <ComboBox x:Name="QuickDuration" Width="132" FontSize="13" AutomationProperties.Name="每段采集时长"
-                                  ToolTipService.ToolTip="每段 DSL 的时长。「立即」停止后可回看全程波形。"/>
+                        <ComboBox x:Name="QuickDuration" Width="132" FontSize="13" AutomationProperties.Name="采集时长"
+                                  ToolTipService.ToolTip="长录按总时长自动分段，单次和重复按每段时长采集。"/>
                         <TextBlock Text="@" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
                         <ComboBox x:Name="QuickRate" Width="108" FontSize="13" AutomationProperties.Name="采样率"
                                   ToolTipService.ToolTip="采样率上限随通道档位变化，可在「模式」中选择档位。"/>
@@ -1321,12 +1321,13 @@
                         </Button>
                     </StackPanel>
                     <TextBlock Grid.Column="3" x:Name="LogicFile" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="3" x:Name="BackToSeries" Content="返回全程" Visibility="Collapsed" Click="ReturnToSeries" HorizontalAlignment="Left"/>
                     <Button Grid.Column="4" x:Name="LogicLink" Content="联动" Click="ConfigureLink" ToolTipService.ToolTip="与 N6705 电源记录设置同步参考点"/>
                 </Grid>
                 <StackPanel Grid.Row="1" x:Name="LogicEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                     <ContentControl Style="{StaticResource WorkspaceArt}" Template="{StaticResource LogicArt}"/>
                     <TextBlock Text="等待采集" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
-                    <TextBlock Text="连接设备后点击「开始」，或拖入 .dsl / .fbwave 波形文件" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" Margin="12,0"/>
+                    <TextBlock Text="连接设备后点击「开始」，或拖入 .dsl / .fbwave / .fbseries 文件" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" Margin="12,0"/>
                     <Button x:Name="LogicOpen" Click="OpenCapture" HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开波形"/></StackPanel>
                     </Button>
@@ -1459,7 +1460,15 @@
                         <Button Grid.Column="7" x:Name="LiveStop" Content="停止" Click="StopAcquisition"/>
                     </Grid>
                     <Canvas x:Name="LiveCanvas" Grid.Row="1" Background="Transparent" SizeChanged="ResizeLivePreview" PointerWheelChanged="LiveWheel" DoubleTapped="ResetLiveView" AutomationProperties.Name="实时波形，滚轮缩放，双击复位"/>
-                    <TextBlock x:Name="LiveStats" Grid.Row="2" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                    <StackPanel Grid.Row="2" Spacing="4">
+                        <Grid x:Name="SeriesControls" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                            <Button Style="{StaticResource LogTool}" Click="SeriesLeft" ToolTipService.ToolTip="向前半屏" AutomationProperties.Name="向前半屏"><FontIcon Glyph="&#xE76B;" FontSize="13"/></Button>
+                            <Slider Grid.Column="1" x:Name="SeriesPosition" Minimum="0" Maximum="1000000" StepFrequency="1" IsThumbToolTipEnabled="False" ValueChanged="SeekSeries" AutomationProperties.Name="全程位置"/>
+                            <Button Grid.Column="2" Style="{StaticResource LogTool}" Click="SeriesRight" ToolTipService.ToolTip="向后半屏" AutomationProperties.Name="向后半屏"><FontIcon Glyph="&#xE76C;" FontSize="13"/></Button>
+                            <Button Grid.Column="3" x:Name="SeriesAnalyze" Click="AnalyzeSeries" Content="分析视窗" ToolTipService.ToolTip="按当前视窗载入真实样点，支持跨段测量与解码"/>
+                        </Grid>
+                        <TextBlock x:Name="LiveStats" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                    </StackPanel>
                 </Grid>
                 <Grid x:Name="LogicDrawer" Grid.Row="1" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource Panel}"
                       Width="320" HorizontalAlignment="Right" Margin="8,0,0,0" RowDefinitions="Auto,*"
@@ -1486,15 +1495,21 @@
                                         <Grid x:Name="SampleProfiles" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="4"/>
                                     </StackPanel>
                                     <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                        <ComboBox x:Name="SampleMode" Header="模式" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="SampleModeChanged">
+                                            <ComboBoxItem Content="单次"/><ComboBoxItem Content="重复"/><ComboBoxItem Content="长时记录"/>
+                                        </ComboBox>
+                                        <NumberBox x:Name="SampleVth" Grid.Column="1" Header="阈值 (V)" Minimum="0.1" Maximum="3.3" SmallChange="0.1" Value="1.0" SpinButtonPlacementMode="Compact"/>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                                         <ComboBox Header="每段时长" x:Name="SampleDuration" HorizontalAlignment="Stretch" FontSize="13"/>
                                         <ComboBox Grid.Column="1" Header="采样率" x:Name="SampleRateBox" HorizontalAlignment="Stretch" FontSize="13"/>
                                     </Grid>
                                     <ComboBox Header="每段深度" x:Name="SampleDepth" HorizontalAlignment="Stretch"/>
-                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                                        <ComboBox x:Name="SampleMode" Header="模式" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="SampleModeChanged">
-                                            <ComboBoxItem Content="单次"/><ComboBoxItem Content="重复"/><ComboBoxItem Content="连续记录"/>
+                                    <Grid x:Name="CustomTime" Visibility="Collapsed" ColumnDefinitions="*,96" ColumnSpacing="6">
+                                        <NumberBox x:Name="CustomLength" Header="自定义总时长" Minimum="1" Maximum="31536000" Value="8" SpinButtonPlacementMode="Compact"/>
+                                        <ComboBox Grid.Column="1" x:Name="CustomUnit" SelectedIndex="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" AutomationProperties.Name="时长单位">
+                                            <ComboBoxItem Content="秒"/><ComboBoxItem Content="分钟"/><ComboBoxItem Content="小时"/>
                                         </ComboBox>
-                                        <NumberBox x:Name="SampleVth" Grid.Column="1" Header="阈值 (V)" Minimum="0.1" Maximum="3.3" SmallChange="0.1" Value="1.0" SpinButtonPlacementMode="Compact"/>
                                     </Grid>
                                     <NumberBox x:Name="SampleRepeats" Header="重复次数" Value="3" Minimum="2" Maximum="10000" SpinButtonPlacementMode="Inline" Visibility="Collapsed"/>
                                     <StackPanel Spacing="4">
@@ -1506,6 +1521,7 @@
                                         <Grid x:Name="SamplePins" ColumnDefinitions="*,*,*,*,*,*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="3" RowSpacing="4"/>
                                         <TextBlock x:Name="SampleHint" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                                     </StackPanel>
+                                    <TextBlock x:Name="SampleSpace" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                                     <TextBlock Text="采集文件夹" FontWeight="SemiBold"/>
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
                                         <TextBox x:Name="SampleFolder" IsReadOnly="True" AutomationProperties.Name="采集保存目录"/>
@@ -2110,6 +2126,28 @@
                                 <ComboBoxItem Content="HH:mm:ss.fff"/>
                             </ComboBox>
                         </Grid>
+                    </Grid>
+                    <TextBlock Text="逻辑分析仪 · 采集存储" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    <Grid Style="{StaticResource Panel}" Padding="16" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="StorageLocation" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center" IsTextSelectionEnabled="True"/>
+                            <Button Grid.Column="1" x:Name="StorageChoose" Content="选择文件夹…" Click="PickSampleFolder"/>
+                            <Button Grid.Column="2" Content="打开" Click="BrowseSamples"/>
+                            <Button Grid.Column="3" Style="{StaticResource LogTool}" Click="RefreshStorage" AutomationProperties.Name="刷新空间" ToolTipService.ToolTip="刷新空间与记录列表"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
+                        </Grid>
+                        <StackPanel Grid.Row="1" Spacing="7">
+                            <TextBlock x:Name="StorageCapacity" TextWrapping="Wrap"/>
+                            <ProgressBar x:Name="StorageUsage" Maximum="100" AutomationProperties.Name="磁盘已用百分比"/>
+                            <TextBlock x:Name="StorageDetails" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <ListView Grid.Row="2" MaxHeight="208" x:Name="StorageRecords" SelectionMode="Multiple" SelectionChanged="StorageSelectionChanged"/>
+                        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                            <Button Content="全选" Click="SelectStorage"/>
+                            <TextBlock Grid.Column="1" x:Name="StorageSelected" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <Button Grid.Column="2" x:Name="ReviewStorage" Content="查看波形" Click="ReviewRecording" IsEnabled="False"/>
+                            <Button Grid.Column="3" x:Name="DeleteStorage" Content="清理选中…" Click="CleanRecordings" IsEnabled="False"/>
+                        </Grid>
+                        <TextBlock Grid.Row="4" Style="{StaticResource Caption}" TextWrapping="Wrap" Text="仅清理所选采集日志及其波形、索引。正在记录或查看的文件受保护。已保存工程可能仍引用这些文件。"/>
                     </Grid>
                     <TextBlock Text="串口连续记录" Style="{StaticResource SubtitleTextBlockStyle}"/>
                     <Grid Style="{StaticResource Panel}" Padding="16" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">

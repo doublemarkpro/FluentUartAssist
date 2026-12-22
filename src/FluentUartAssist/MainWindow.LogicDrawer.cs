@@ -26,7 +26,8 @@ public sealed partial class MainWindow
         LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && (stack ? width >= 530 : width >= 880));
         LogicHeading.Text = width < 580 ? "逻辑" : "逻辑分析仪";
         LogicLink.Visibility = ShowFlash(stack ? width >= 610 : width >= 790);
-        LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 1130);
+        LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 1130 && _returnSeries == null);
+        BackToSeries.Visibility = ShowFlash(_sampleStop == null && width >= 1090 && _returnSeries != null);
         foreach (var button in LogicToolbar.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>())
         {
             int pad = width < 560 || !stack && width < 1010 ? 8 : 11;

@@ -35,6 +35,7 @@ public sealed record Preferences
     public Charset Send { get; init; }
     public bool HexView { get; init; }
     public string CaptureFolder { get; init; } = "";
+    public string LogicFolder { get; init; } = "";
     public CaptureFormat CaptureMode { get; init; }
     public TerminalStyle Terminal { get; init; } = new();
     public bool Timestamp { get; init; } = true;
@@ -73,6 +74,7 @@ public sealed record Preferences
             {
                 SessionName = name.Length <= 24 && !name.Any(char.IsControl) ? name : "",
                 CaptureFolder = Path.IsPathFullyQualified(p.CaptureFolder.AsSpan()) ? p.CaptureFolder : "",
+                LogicFolder = Path.IsPathFullyQualified(p.LogicFolder.AsSpan()) ? p.LogicFolder : "",
                 CaptureMode = Enum.IsDefined(p.CaptureMode) ? p.CaptureMode : CaptureFormat.Text,
                 Terminal = p.Terminal?.Validated() ?? new()
             };

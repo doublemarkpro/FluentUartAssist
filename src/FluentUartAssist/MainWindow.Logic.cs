@@ -61,8 +61,9 @@ public sealed partial class MainWindow
         SyncRail();
         EnsureLogic();
         PrepareSampling();
-        if (_capture == null && _sampleStop == null && LogicDrawer.Visibility != Visibility.Visible)
+        if (_capture == null && _series == null && _sampleStop == null && LogicDrawer.Visibility != Visibility.Visible)
             ShowAcquisition();
+        if (_series != null) RefreshSeries();
         LayoutLinked();
         ScheduleLogicDraw();
     }
@@ -120,7 +121,7 @@ public sealed partial class MainWindow
 
     private void CancelLogic(object sender, RoutedEventArgs args) => (_projectJob ?? _logicJob)?.Cancel();
 
-    private static readonly string[] LogicFileTypes = [".dsl", ".fbwave"];
+    private static readonly string[] LogicFileTypes = [".dsl", ".fbwave", LogicSeries.Extension];
 
     private async void OpenCapture(object sender, RoutedEventArgs args) => await PickLogic();
 
@@ -132,6 +133,11 @@ public sealed partial class MainWindow
         {
             path ??= await PickOpen(LogicFileTypes);
             if (path == null || _closed) return;
+            if (path.EndsWith(LogicSeries.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                await OpenSeries(path, token);
+                return;
+            }
             var cap = await Task.Run(() => LogicCapture.Open(path, token), token);
             token.ThrowIfCancellationRequested();
             SetTimeline(null);
@@ -141,6 +147,7 @@ public sealed partial class MainWindow
 
     private void InstallCapture(string path, LogicCapture cap, LogicReport report, LogicPresentation? view = null)
     {
+        CloseSeries();
         ClosePausedPreview();
         EndChannelMove(false);
         _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();

@@ -8,6 +8,12 @@ public sealed record SamplingView(long Received, int Acquired, int Saved, bool W
 public sealed class LogicSession(LogicSampling settings, string directory, bool rolling = false)
 {
     public string? LastFile { get; private set; }
+    public string? SeriesFile { get; private set; }
+    public string? Journal { get; private set; }
+    public RecordingPlan? Plan => settings.Recording;
+    public long FreeBytes => Interlocked.Read(ref _freeBytes);
+    private long _freeBytes;
+    internal Func<string, RecordingDisk> Disk { get; init; } = RecordingDisk.Read;
     public LogicCapture? StoppedCapture { get; private set; }
     public string? StoppedFile { get; private set; }
     public bool LimitReached { get; private set; }
@@ -20,7 +26,7 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
     private int _saved;
     private int _immediate;
     // Zero is the auto-fit state. A manual zoom always starts from the visible history.
-    private int _scale = rolling ? 0 : LiveStrip.DefaultScale(settings.Rate);
+    private int _scale = rolling || settings.RecordingSamples.HasValue ? 0 : LiveStrip.DefaultScale(settings.Rate);
     private long _previewCount;
     public bool FullHistory => Volatile.Read(ref _scale) == 0;
     public void ShowAll() => Volatile.Write(ref _scale, 0);
@@ -42,12 +48,22 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
         Action<SamplingView> preview, CancellationToken stop)
     {
         settings.Validate();
-        var history = new LogicHistory(settings.Pins.Length, EdgeBudget);
+        var history = Plan == null ? new LogicHistory(settings.Pins.Length, EdgeBudget) : null;
         var sampler = new LogicSampler(settings, rolling) { History = history };
         if (settings.Repeat == 0 && settings.Triggered) throw new ArgumentException("连续记录不能设置条件触发。");
         Directory.CreateDirectory(directory);
-        string prefix = Path.Combine(directory, $"Logic-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..6]}");
-        string journal = prefix + ".txt";
+        string name = $"Logic-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..6]}";
+        string output = directory;
+        if (Plan is { } plan)
+        {
+            _freeBytes = Disk(directory).Free;
+            plan.CheckSpace(_freeBytes, true);
+            output = Directory.CreateDirectory(Path.Combine(directory, name)).FullName;
+        }
+        string prefix = Path.Combine(output, name);
+        string journal = Journal = prefix + ".txt";
+        using var index = Plan == null ? null : LogicSeries.Create(SeriesFile = prefix + LogicSeries.Extension, settings);
+        using var log = new StreamWriter(new FileStream(journal, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
         int windowBytes = ((settings.Depth + 63) / 64) * 8 * settings.Pins.Length;
         int capacity = Math.Clamp(64 * 1024 * 1024 / windowBytes, 1, 32);
@@ -62,19 +78,27 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                 await foreach (var frame in queue.Reader.ReadAllAsync())
                 {
                     string path = $"{prefix}-{Saved + 1:D5}.dsl";
-                    frame.Save(path);
+                    if (index != null)
+                    {
+                        if (Saved >= RecordingPlan.MaxSegments) throw new IOException("已达到长时记录分段上限。");
+                        long free = Disk(output).Free;
+                        Interlocked.Exchange(ref _freeBytes, free);
+                        Plan!.Value.CheckSpace(free, false, frame.Count);
+                        LogicSeries.Append(index, path, frame, settings.Depth);
+                    }
+                    else frame.Save(path);
                     LastFile = path;
                     wholeFileCount = frame.First == 0 ? frame.Count : 0;
                     LastTrigger = frame.Trigger;
                     Interlocked.Increment(ref _saved);
-                    File.AppendAllText(journal, $"{Path.GetFileName(path)}\t{frame.First}\t{frame.Count}\t{frame.Trigger?.ToString() ?? "-"}\n");
+                    log.WriteLine($"{Path.GetFileName(path)}\t{frame.First}\t{frame.Count}\t{frame.Trigger?.ToString() ?? "-"}");
                 }
             }
             catch (Exception ex) { queue.Writer.TryComplete(ex); cancel.Cancel(); throw; }
         });
         try
         {
-            File.WriteAllText(journal, $"采样率 {settings.Rate} Hz · 通道 {string.Join(",", settings.Pins.Select(p => p.Id))}\n文件\t首样点\t样点数\t段内触发点\n");
+            log.WriteLine($"采样率 {settings.Rate} Hz · 通道 {string.Join(",", settings.Pins.Select(p => p.Id))}\n文件\t首样点\t样点数\t段内触发点");
             await Task.Run(async () =>
             {
                 void Offer(LogicWindow frame)
@@ -88,7 +112,7 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                     timer.Restart();
                     Volatile.Write(ref _previewCount, current.Received);
                     int scale = Volatile.Read(ref _scale);
-                    preview(new(current.Received, current.Completed, Saved, current.Waiting, current.Live(scale, scale == 0), history.Edges));
+                    preview(new(current.Received, current.Completed, Saved, current.Waiting, current.Live(scale, scale == 0), history?.Edges ?? 0));
                 }
                 bool stopped;
                 try
@@ -98,11 +122,18 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                         throw new IOException("数据流意外中断，可能丢样。");
                 }
                 catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+                catch when (index != null && !cancel.IsCancellationRequested)
+                {
+                    // Keep a contiguous partial tail after USB disconnect, never bridge a missing frame.
+                    if (sampler.Tail(settings.Depth, true) is { } partial)
+                        await queue.Writer.WriteAsync(partial);
+                    throw;
+                }
                 finally
                 {
                     LimitReached = sampler.LimitReached;
                     stopped = LimitReached || !sampler.Done;
-                    if (history.Overflow)
+                    if (history is { Overflow: true })
                     {
                         _paused = sampler;
                         Volatile.Write(ref _previewCount, sampler.Received);
@@ -137,16 +168,15 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                         string path = prefix + LogicSnapshot.Extension;
                         LogicSnapshot.Save(path, capture);
                         StoppedFile = path;
-                        File.AppendAllText(journal, $"全程波形\t{Path.GetFileName(path)}\t{capture.Count}\n");
+                        log.WriteLine($"全程波形\t{Path.GetFileName(path)}\t{capture.Count}");
                     }
                 }
             }
             catch (Exception e) { status = "记录失败 · " + e.Message; throw; }
             finally
             {
-                if (File.Exists(journal))
-                    File.AppendAllText(journal, $"{status} · 已接收 {sampler.Received} · 已保存 {Saved} 段" +
-                        (sampler.PartialPacket ? " · 末尾不足 64 样点的通道组未保存" : "") + "\n");
+                log.WriteLine($"{status} · 已接收 {sampler.Received} · 已保存 {Saved} 段" +
+                    (sampler.PartialPacket ? " · 末尾不足 64 样点的通道组未保存" : ""));
             }
         }
     }

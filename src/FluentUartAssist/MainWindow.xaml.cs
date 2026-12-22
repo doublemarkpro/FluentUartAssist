@@ -66,6 +66,7 @@ public sealed partial class MainWindow : Window
         _style = saved.Terminal;
         DateStyle.SelectedIndex = _style.FullDate ? 0 : 1;
         _captureFolder = saved.CaptureFolder;
+        InitializeStorage(saved.LogicFolder);
         CaptureMode.ItemsSource = CaptureLabels;
         CaptureMode.SelectedIndex = (int)saved.CaptureMode;
         UpdateCaptureSettings();
@@ -147,6 +148,11 @@ public sealed partial class MainWindow : Window
                 OpenPower(this, new());
                 _ = LoadPowerAsync(path);
             }
+            else if (path.EndsWith(LogicSeries.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                OpenLogic(this, new());
+                _ = OpenLogicFile(path);
+            }
             else if (path.EndsWith(".fblog", StringComparison.OrdinalIgnoreCase))
             {
                 OpenJoint(this, new());
@@ -184,6 +190,9 @@ public sealed partial class MainWindow : Window
         SaveFlashProfiles();
         SavePreferences();
         _closed = true;
+        _diskTimer.Stop();
+        _storageScan?.Cancel();
+        CloseSeries();
         foreach (var drop in _fileDrops.Values) drop.Dispose();
         _benchSearch?.Cancel();
         if (_benchRecording) _benchRecorder.Stop();
@@ -220,6 +229,7 @@ public sealed partial class MainWindow : Window
         var prefs = new Preferences
         {
             SessionName = _sessionName,
+            LogicFolder = SampleFolder.Text,
             CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,
             IconOnly = _iconOnly, PageOrder = string.Join(",", _pageOrder),
             ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),

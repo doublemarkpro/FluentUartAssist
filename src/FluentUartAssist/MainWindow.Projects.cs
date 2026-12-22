@@ -26,7 +26,9 @@ public sealed partial class MainWindow
         }
         if (logic)
         {
-            Item("打开波形 (.dsl / .fbwave)…", OpenCapture);
+            Item("打开波形或长时记录…", OpenCapture);
+            if (_returnSeries != null) Item("返回长时记录", ReturnToSeries);
+            if (_series != null) Item("导出当前视窗为 DSL…", ExportSeriesWindow, _seriesView.Width <= SampleTiming.MaxDepth);
             Item("打开采集文件夹", (_, _) => { PrepareSampling(); BrowseSamples(this, new()); });
             menu.Items.Add(new MenuFlyoutSeparator());
         }

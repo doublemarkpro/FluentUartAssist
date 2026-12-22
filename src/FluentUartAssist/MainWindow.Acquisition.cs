@@ -39,8 +39,8 @@ public sealed partial class MainWindow
             SampleProfiles.Children.Add(option);
             option.Checked += (_, _) => UseSampleProfile(profile);
         }
-        SampleFolder.Text = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_settingsPath)!, "Captures");
-        ToolTipService.SetToolTip(SampleFolder, SampleFolder.Text);
+        CustomLength.ValueChanged += (_, _) => UpdateSampleMode();
+        CustomUnit.SelectionChanged += (_, _) => UpdateSampleMode();
         for (int i = 0; i < 16; i++)
         {
             var use = new ToggleButton
@@ -70,6 +70,11 @@ public sealed partial class MainWindow
             use.Click += (_, _) => UpdateSampleMode();
         }
         _liveTimer.Tick += (_, _) => ShowLiveFrame();
+        LiveCanvas.PointerPressed += StartSeriesPan;
+        LiveCanvas.PointerMoved += MoveSeriesPan;
+        LiveCanvas.PointerReleased += EndSeriesPan;
+        LiveCanvas.PointerCaptureLost += EndSeriesPan;
+        LiveCanvas.PointerCanceled += EndSeriesPan;
         foreach (var box in new[] { QuickRate, QuickDuration, SampleRateBox, SampleDuration, SampleDepth })
             box.SelectionChanged += SampleModeChanged;
         UseSampleProfile(_sampleProfile, true);
@@ -87,10 +92,21 @@ public sealed partial class MainWindow
                 QuickRate.ItemsSource = SampleRateBox.ItemsSource = rates.Select(r =>
                     r < 1_000_000 ? $"{r / 1000} kHz" : $"{r / 1_000_000} MHz").ToArray();
             QuickRate.SelectedIndex = SampleRateBox.SelectedIndex = Array.IndexOf(rates, _timing.Rate);
-            _durationDepths = _timing.Durations(continuous);
-            QuickDuration.ItemsSource = SampleDuration.ItemsSource = _durationDepths.Select(_timing.DurationLabel).ToArray();
-            QuickDuration.SelectedIndex = SampleDuration.SelectedIndex = Array.IndexOf(_durationDepths, _timing.Depth);
-            _sampleDepths = Depths.Where(d => d >= SampleTiming.Minimum(continuous)).Append(_timing.Depth).Distinct().Order().ToArray();
+            _durationDepths = _timing.Durations(false);
+            var segments = _durationDepths.Select(_timing.DurationLabel).ToArray();
+            int selected = Array.IndexOf(_durationDepths, _timing.Depth);
+            _recordChoices = RecordingPlan.Choices(_timing.Rate);
+            var totals = _recordChoices.Select(t => t.Label).ToArray();
+            int totalIndex = Array.FindIndex(_recordChoices, t => t.Seconds == _recordSeconds);
+            SampleDuration.Header = continuous ? "采集总时长" : "每段时长";
+            SampleDuration.ItemsSource = continuous ? totals : segments;
+            SampleDuration.SelectedIndex = continuous ? totalIndex : selected;
+            var quick = totals.Select(t => "长录 " + t.Replace(" · 16G", ""));
+            QuickDuration.ItemsSource = (continuous ? quick : quick.Concat(segments)).ToArray();
+            QuickDuration.SelectedIndex = continuous ? totalIndex : totals.Length + selected;
+            SampleDepth.Visibility = ShowFlash(!continuous);
+            CustomTime.Visibility = ShowFlash(continuous && _recordSeconds == RecordingPlan.Custom);
+            _sampleDepths = Depths.Append(_timing.Depth).Distinct().Order().ToArray();
             SampleDepth.ItemsSource = _sampleDepths.Select(SampleTiming.DepthLabel).ToArray();
             SampleDepth.SelectedIndex = Array.IndexOf(_sampleDepths, _timing.Depth);
         }
@@ -106,7 +122,7 @@ public sealed partial class MainWindow
         var enabled = EnabledPins().ToArray();
         var keep = profile.Select(enabled, false);
         _sampleProfile = profile;
-        _timing = _timing.ChangeRate(initial ? 1_000_000 : profile.Maximum, SampleMode.SelectedIndex == 2);
+        _timing = _timing.ChangeRate(initial ? 1_000_000 : profile.Maximum, false);
         ShowSampleTiming(true);
         ApplyPins(keep);
         if (enabled.Length > keep.Length)
@@ -147,21 +163,45 @@ public sealed partial class MainWindow
     {
         if (_loadingSamples || _samplePins.Count == 0 || sender is not ComboBox { SelectedIndex: >= 0 } box) return;
         int index = box.SelectedIndex;
-        bool continuous = SampleMode.SelectedIndex == 2;
+        bool longMode = SampleMode.SelectedIndex == 2;
+        int totals = _recordChoices.Length;
         if (box == SampleDepth)
             _timing = new(_timing.Rate, _sampleDepths[index]);
         else if (box == QuickDuration || box == SampleDuration)
-            _timing = new(_timing.Rate, _durationDepths[index], true);
-        else
+        {
+            if (longMode || box == QuickDuration && index < totals)
+            {
+                _recordSeconds = _recordChoices[index].Seconds;
+                _loadingSamples = true;
+                try { SampleMode.SelectedIndex = 2; }
+                finally { _loadingSamples = false; }
+                if (_recordSeconds == RecordingPlan.Custom || !longMode) ShowAcquisition();
+            }
+            else _timing = new(_timing.Rate, _durationDepths[box == QuickDuration ? index - totals : index], true);
+        }
+        else if (box != SampleMode)
         {
             var before = _timing;
-            long rate = box == SampleMode ? before.Rate : _sampleProfile.Rates[index];
-            _timing = before.ChangeRate(rate, continuous);
-            if (before.KeepDuration && Math.Abs(before.Depth * rate - _timing.Depth * before.Rate) > before.Rate / 2)
+            long rate = _sampleProfile.Rates[index];
+            _timing = before.ChangeRate(rate, false);
+            if (!longMode && before.KeepDuration && Math.Abs(before.Depth * rate - _timing.Depth * before.Rate) > before.Rate / 2)
                 Notify($"受采样深度限制，每段时长已调整为 {_timing.DurationLabel(_timing.Depth)}。", InfoBarSeverity.Informational);
         }
         ShowSampleTiming();
         UpdateSampleMode();
+    }
+
+    private int _recordSeconds;
+    private (int Seconds, string Label)[] _recordChoices = [];
+
+    private long TargetSamples()
+    {
+        if (_recordSeconds == RecordingPlan.Reference) return RecordingPlan.ReferenceDepth;
+        if (_recordSeconds != RecordingPlan.Custom) return checked(_timing.Rate * _recordSeconds);
+        double seconds = CustomLength.Value * (CustomUnit.SelectedIndex switch { 2 => 3600, 1 => 60, _ => 1 });
+        if (!double.IsFinite(seconds) || seconds < 1 || seconds > 31536000)
+            throw new ArgumentException("自定义时长应为 1 秒至 365 天。");
+        return checked((long)Math.Round(seconds * _timing.Rate));
     }
 
     private void UpdateSampleMode()
@@ -170,7 +210,7 @@ public sealed partial class MainWindow
         bool raw = SampleMode.SelectedIndex == 2;
         int count = _samplePins.Count(p => p.Use.IsChecked == true);
         SampleRepeats.Visibility = ShowFlash(SampleMode.SelectedIndex == 1);
-        TriggerHint.Text = raw ? "连续记录忽略触发条件。请在「模式」中选择单次或重复采集。" :
+        TriggerHint.Text = raw ? "长时记录忽略触发条件。请在「模式」中选择单次或重复采集。" :
             count == 0 ? "请在「模式」中选择至少一个通道。" : "「开始」使用以下条件。「立即」跳过触发等待。";
         SampleTriggerPanel.Visibility = ShowFlash(!raw && count != 0);
         int pos = 0;
@@ -187,11 +227,12 @@ public sealed partial class MainWindow
         if (SampleState.Text.StartsWith("已停用 ")) SampleMessage("");
         string duration = _timing.DurationLabel(_timing.Depth);
         SampleHint.Text = count == 0 ? "请选择至少一个通道。" :
-            $"{duration}/段 · {_timing.Rate * count / 8e6:0.###} MB/s" +
+            (raw ? "自动分段" : $"{duration}/段") + $" · {_timing.Rate * count / 8e6:0.###} MB/s" +
             (count == _sampleProfile.Channels ? " · 已满，取消勾选可换路" : "");
         if (_sampleStop == null) SampleStart.IsEnabled = SampleNow.IsEnabled = count > 0;
-        SampleHelp.Text = raw ? "连续保存每段，按停止结束。请留意磁盘空间。" :
-            $"「立即」停止后可回看全程，另存最后 {duration} 的 DSL。接近 1600 万次跳变时自动停止。长时间高速采集请用「连续记录」。";
+        SampleHelp.Text = raw ? "开始和立即均跳过触发，按总时长记录。停止后可回看全程。" :
+            $"「立即」停止后可回看全程，另存最后 {duration} 的 DSL。接近 1600 万次跳变时自动停止。长时间采集请用「长时记录」。";
+        UpdateRecordingEstimate(count);
     }
 
     private async void PickSampleFolder(object sender, RoutedEventArgs args)
@@ -204,6 +245,9 @@ public sealed partial class MainWindow
         {
             SampleFolder.Text = folder.Path;
             ToolTipService.SetToolTip(SampleFolder, folder.Path);
+            UpdateSampleMode();
+            SavePreferences();
+            ReloadStorage();
         }
     }
 
@@ -219,6 +263,7 @@ public sealed partial class MainWindow
 
     private void StopAcquisition(object sender, RoutedEventArgs args)
     {
+        if (_series != null && _sampleStop == null) { CloseSeries(); ReloadStorage(); return; }
         if (_sampleStop == null) { ClosePausedPreview(); return; }
         if (_sampleStop.IsCancellationRequested) return;
         _liveTimer.Stop();
@@ -245,8 +290,10 @@ public sealed partial class MainWindow
             bool rolling = now && SampleMode.SelectedIndex != 2;
             int repeat = now ? 0 : SampleMode.SelectedIndex switch { 2 => 0, 1 => checked((int)SampleRepeats.Value), _ => 1 };
             var pins = EnabledPins().Select(p => repeat == 0 ? new LogicPin(p.Id) : p).ToArray();
-            var settings = new LogicSampling(_timing.Rate, _timing.Depth,
-                pins, checked((int)SamplePosition.Value), repeat, SampleCombine.SelectedIndex == 1, SampleVth.Value);
+            bool recording = SampleMode.SelectedIndex == 2;
+            var settings = new LogicSampling(_timing.Rate, recording ? RecordingPlan.SegmentDepth(_timing.Rate) : _timing.Depth,
+                pins, checked((int)SamplePosition.Value), repeat, SampleCombine.SelectedIndex == 1, SampleVth.Value)
+            { RecordingSamples = recording ? TargetSamples() : null };
             settings.Validate();
             _samplingDrain = RunAcquisition(probe, settings, rolling);
         }
@@ -260,7 +307,9 @@ public sealed partial class MainWindow
     private async Task RunAcquisition(DsLogic probe, LogicSampling settings, bool rolling)
     {
         using var stop = _sampleStop = new();
+        CloseSeries();
         var session = _liveSession = new LogicSession(settings, SampleFolder.Text, rolling);
+        StorageChoose.IsEnabled = false;
         SizeLogicToolbar();
         if (LogicAcquire.IsChecked != true) ToggleLogicPane(this, new());
         CloseLogicOverlay();
@@ -305,16 +354,25 @@ public sealed partial class MainWindow
                     : session.LastFile == null ? "已停止，尚未收到完整样点。"
                     : $"采集完成 · 已保存 {session.Saved} 段 · 未检测到溢出";
                 if (session.LimitReached)
-                    status = "全程接近 1600 万次跳变，已自动停止并保留波形。长时间高速采集请用「连续记录」。";
+                    status = "全程接近 1600 万次跳变，已自动停止并保留波形。长时间高速采集请用「长时记录」。";
                 if (!_exiting && !_closed && (session.LimitReached || session.HistoryOverflow || session.LastFile == null))
                     Notify(status, InfoBarSeverity.Warning);
             }
-            catch (Exception ex) when (session.StoppedCapture != null)
+            catch (Exception ex) when (session.StoppedCapture != null || session.SeriesFile != null && session.Saved > 0)
             {
                 status = "采集异常，保留已收到的波形 · " + ex.Message;
                 if (!_exiting && !_closed) Notify(status, InfoBarSeverity.Error);
             }
-            if (!_exiting && !_closed && (session.StoppedCapture != null || session.LastFile != null))
+            if (!_exiting && !_closed && session.SeriesFile is string index && session.Saved > 0)
+            {
+                _liveTimer.Stop();
+                var view = _shownStrip is { FullHistory: false } strip ? strip.StoppedView(strip.End) : (LogicViewport?)null;
+                await OpenSeries(index, CancellationToken.None, view);
+                if (stop.IsCancellationRequested) status = $"已手动停止 · 保存 {session.Saved} 段";
+                lastFooter = LogicFooter.Text;
+                installed = true;
+            }
+            else if (!_exiting && !_closed && (session.StoppedCapture != null || session.LastFile != null))
             {
                 _liveTimer.Stop();
                 LiveHeading.Text = "准备波形…";
@@ -336,6 +394,7 @@ public sealed partial class MainWindow
         catch (Exception ex)
         {
             status = $"采集异常 · 已保存 {session.Saved} 段 · " + ex.Message;
+            if (!_closed && !_exiting) Notify(status);
             if (!_exiting && !_closed) Notify(status, InfoBarSeverity.Error);
         }
         finally
@@ -355,8 +414,15 @@ public sealed partial class MainWindow
                 SampleHelp.Visibility = Visibility.Visible;
                 LogicLink.IsEnabled = LogicOpen.IsEnabled = true;
                 SetLogicToolsEnabled(true);
+                ReloadStorage();
+                UpdateRecordingEstimate(EnabledPins().Count());
                 SampleMessage(status);
-                if ((session.HistoryOverflow || !installed) && session.PausedPreview() is { } paused)
+                if (_series != null)
+                {
+                    LogicLink.IsEnabled = false;
+                    _liveSession = null;
+                }
+                else if ((session.HistoryOverflow || !installed) && session.PausedPreview() is { } paused)
                 {
                     LogicBody.Visibility = LogicEmpty.Visibility = Visibility.Collapsed;
                     LiveHeading.Text = "已停止 · 波形概览";

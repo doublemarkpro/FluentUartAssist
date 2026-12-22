@@ -158,6 +158,7 @@ public sealed partial class MainWindow
         _logicFilterJob?.Cancel();
         if (!logic)
         {
+            CloseSeries();
             ClosePausedPreview();
             _capture = null;
             _logic = null;

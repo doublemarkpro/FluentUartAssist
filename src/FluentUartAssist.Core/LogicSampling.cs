@@ -12,6 +12,8 @@ public sealed record LogicSampling(long Rate, int Depth, LogicPin[] Pins, int Po
 {
     public static readonly long[] Rates = [50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000, 25_000_000, 50_000_000, 100_000_000];
     public bool Triggered => Pins.Any(p => p.Condition != LogicCondition.Ignore);
+    public long? RecordingSamples { get; init; }
+    public RecordingPlan? Recording => RecordingSamples is long samples ? new(Rate, Pins.Length, samples) : null;
     public int Width => Pins.Length * sizeof(ulong);
     public int Pre => Triggered ? (int)((long)Depth * Position / 100) : 0;
 
@@ -25,6 +27,9 @@ public sealed record LogicSampling(long Rate, int Depth, LogicPin[] Pins, int Po
             throw new ArgumentException("请选择 1–16 条有效通道。");
         int max = SampleProfile.Options.First(p => Rate <= p.Maximum).Channels;
         if (Pins.Length > max) throw new ArgumentException($"当前速率最多开启 {max} 条通道，请减少通道或降低采样率。");
+        if (Recording is { } plan && (Repeat != 0 || Triggered || Depth != plan.Depth ||
+            plan.Samples < 0 || plan.Samples > (long)Depth * RecordingPlan.MaxSegments))
+            throw new ArgumentException("长时记录参数无效，请核对时长、采样率和模式。");
     }
 }
 
@@ -58,7 +63,9 @@ public sealed record LogicWindow(long Rate, int[] Pins, byte[][] Data, int Count
         return new(Rate, Count, channels.ToArray(), []);
     }
 
-    public void Save(string file)
+    public void Save(string file, bool overwrite = false) => SaveFile(file, null, overwrite);
+
+    internal void SaveFile(string file, uint[]? levels, bool overwrite = false)
     {
         var temp = file + "." + Guid.NewGuid().ToString("N") + ".part";
         try
@@ -76,10 +83,15 @@ public sealed record LogicWindow(long Rate, int[] Pins, byte[][] Data, int Count
                     using var block = zip.CreateEntry($"L-{Pins[i]}/0", CompressionLevel.NoCompression).Open();
                     block.Write(Data[i]);
                 }
+                if (levels != null)
+                {
+                    using var summary = zip.CreateEntry("bench-levels", CompressionLevel.NoCompression).Open();
+                    summary.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(levels.AsSpan()));
+                }
                 using var meta = zip.CreateEntry("header").Open();
                 meta.Write(Encoding.UTF8.GetBytes(header.ToString()));
             }
-            File.Move(temp, file);
+            File.Move(temp, file, overwrite);
         }
         finally { File.Delete(temp); }
     }
@@ -100,7 +112,8 @@ public sealed partial class LogicSampler
     internal LogicHistory? History { get; init; }
     internal bool LimitReached => _rolling && History is { NearLimit: true };
     private readonly bool _rolling;
-    public bool Done => LimitReached || _settings.Repeat > 0 && Completed >= _settings.Repeat;
+    public bool Done => LimitReached || _settings.Repeat > 0 && Completed >= _settings.Repeat ||
+        _settings.RecordingSamples is > 0 && Received >= _settings.RecordingSamples;
     public bool Waiting => _settings.Triggered && _target < 0;
     public bool PartialPacket => _pending != 0;
 
@@ -116,8 +129,11 @@ public sealed partial class LogicSampler
         _eligible = Math.Max(1, settings.Pre);
         if (rolling && (settings.Triggered || settings.Repeat != 0))
             throw new ArgumentException("滚动预览不能同时设置触发或重复次数。");
-        if (!settings.Triggered && !rolling) _target = settings.Depth;
+        if (!settings.Triggered && !rolling) _target = NextEnd(0);
     }
+
+    private long NextEnd(long start) => _settings.RecordingSamples is > 0 and long limit
+        ? Math.Min(limit, start + _settings.Depth) : start + _settings.Depth;
 
     public void TriggerNow()
     {
@@ -190,12 +206,14 @@ public sealed partial class LogicSampler
         AppendLevels(levels);
         Received += 64;
         if (_target < 0 || Received < _target) return;
-        var frame = Slice(_target - _settings.Depth, _settings.Depth, _trigger);
+        if (_settings.RecordingSamples is > 0 and long limit && Received > limit) Received = limit;
+        int length = _settings.RecordingSamples.HasValue ? checked((int)(_target - _lastEnd)) : _settings.Depth;
+        var frame = Slice(_target - length, length, _trigger);
         _lastEnd = _target;
         _lastTrigger = CurrentTrigger;
         Completed++;
         _eligible = _target + _settings.Pre;
-        _target = _settings.Triggered ? -1 : _target + _settings.Depth;
+        _target = _settings.Triggered ? -1 : NextEnd(_target);
         _trigger = null;
         publish(frame);
     }

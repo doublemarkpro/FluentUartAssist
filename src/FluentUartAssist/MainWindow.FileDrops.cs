@@ -24,7 +24,7 @@ public sealed partial class MainWindow
             new FileDropZone(LogicLayout, () => "打开逻辑波形", async path =>
             {
                 if (path == null || !LogicFileTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
-                    Notify("请拖入一个可读取的 .dsl 或 .fbwave 波形文件。");
+                    Notify("请拖入一个可读取的 .dsl、.fbwave 或 .fbseries 文件。");
                 else await OpenLogicFile(path);
             }));
         Register(DataLayout, () => _dataEngine != null && _dataWork == null,
