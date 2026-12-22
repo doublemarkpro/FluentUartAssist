@@ -12,8 +12,37 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private bool _rollingPreview;
+    private LiveStrip? _shownStrip;
     private readonly Image _liveImage = new() { Stretch = Stretch.Fill, IsHitTestVisible = false };
     private uint[] _livePixels = [];
+
+    private void ClearLivePreview()
+    {
+        _liveSession = null;
+        _shownStrip = null;
+        LivePanel.Visibility = Visibility.Collapsed;
+        LiveCanvas.Children.Clear();
+        _liveImage.Source = null;
+        _livePixels = [];
+    }
+
+    private void ClosePausedPreview()
+    {
+        if (_sampleStop != null || _liveSession == null) return;
+        ClearLivePreview();
+        LogicBody.Visibility = ShowFlash(_capture != null);
+        LogicEmpty.Visibility = ShowFlash(_capture == null);
+        LogicLink.IsEnabled = true;
+        SetLogicToolsEnabled(true);
+        ScheduleLogicDraw();
+    }
+
+    private void RefreshPausedPreview()
+    {
+        if (_sampleStop == null && _liveSession?.PausedPreview() is { } strip) DrawLiveStrip(strip);
+    }
+
+    private void ResizeLivePreview(object sender, SizeChangedEventArgs args) => RefreshPausedPreview();
 
     private void LiveWheel(object sender, PointerRoutedEventArgs args)
     {
@@ -27,7 +56,11 @@ public sealed partial class MainWindow
 
     private void ToggleLiveHistory(object sender, RoutedEventArgs args)
     {
-        if (LiveAll.IsChecked == true) _liveSession?.ShowAll();
+        if (LiveAll.IsChecked == true)
+        {
+            _liveSession?.ShowAll();
+            RefreshPausedPreview();
+        }
         else ZoomLive(0);
     }
 
@@ -37,6 +70,7 @@ public sealed partial class MainWindow
         if (delta == 0) session.ResetZoom();
         else session.Scale += delta;
         LiveAll.IsChecked = session.FullHistory;
+        RefreshPausedPreview();
     }
 
     private void LiveZoom(object sender, RoutedEventArgs args)
@@ -56,12 +90,17 @@ public sealed partial class MainWindow
         LiveHeading.Text = state.Waiting ? "等待触发" : _rollingPreview ? "实时滚动" : "采集中";
         SampleNow.IsEnabled = state.Waiting;
         var strip = state.Preview;
-        double span = strip.Span / (double)strip.Rate;
-        LiveSpan.Text = (strip.FullHistory ? "全程 " : "视窗 ") + LiveDuration(span);
         string elapsed = LiveDuration(state.Received / (double)strip.Rate);
-        string save = _rollingPreview ? $"停止时最多保留最后 {LiveDuration(_liveSession!.Depth / (double)strip.Rate)}" : $"已保存 {state.Saved} 段";
+        string save = _rollingPreview ? $"停止后查看全程 · 跳变 {state.Edges:N0} / {LogicCapture.EdgeLimit:N0}" : $"已保存 {state.Saved} 段";
         LiveStats.Text = $"累计 {elapsed}  ·  {state.Received:N0} 样点  ·  {save}    滚轮缩放 · 双击复位";
         SampleMessage($"{LiveHeading.Text} · {elapsed} · {save}");
+        DrawLiveStrip(strip);
+    }
+
+    private void DrawLiveStrip(LiveStrip strip)
+    {
+        double span = strip.Span / (double)strip.Rate;
+        LiveSpan.Text = (strip.FullHistory ? "全程 " : "视窗 ") + LiveDuration(span);
         if (LogicLayout.Visibility != Visibility.Visible || LiveCanvas.XamlRoot == null) return;
 
         const double left = 46, top = 26;
@@ -106,6 +145,7 @@ public sealed partial class MainWindow
         _liveImage.Width = w / scale;
         _liveImage.Height = hpx / scale;
         Shape(LiveCanvas, _liveImage, left, top);
+        _shownStrip = strip;
         if (strip.End < strip.First + strip.Span)
             Band(LiveCanvas, ink, left + (strip.End - strip.First) * width / strip.Span, top, 1, height, .5);
     }

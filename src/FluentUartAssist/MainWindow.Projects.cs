@@ -22,7 +22,7 @@ public sealed partial class MainWindow
         }
         if (ReferenceEquals(sender, LogicProject))
         {
-            Item("打开 DSL…", OpenCapture);
+            Item("打开波形 (.dsl / .fbwave)…", OpenCapture);
             Item("打开采集文件夹", (_, _) => { PrepareSampling(); BrowseSamples(this, new()); });
             menu.Items.Add(new MenuFlyoutSeparator());
         }
@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         PowerSetup? meter = null;
         if ((all || !power || _timeline != null) && _capture is { } cap && _logic is { } r)
         {
+            if (_logicPath.Length == 0) throw new InvalidOperationException("当前波形未成功保存，无法在工程中引用。");
             var plan = r.Plan;
             if (_profileIndex == 2 && _protocolPath == null) throw new InvalidOperationException("请重新打开本地协议包。");
             logic = new(_logicPath, cap.Rate, cap.Count, plan.Buses, VisibleLogicPins.ToArray(),

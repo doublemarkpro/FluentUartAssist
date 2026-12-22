@@ -86,7 +86,7 @@ public sealed record BenchProject(LogicSetup? Logic, PowerSetup? Power, TimeRefe
             Workspace = Workspace?.LogFile is string log ? Workspace with { LogFile = Source(log, ".fblog") } : Workspace,
             Logic = Logic == null ? null : Logic with
             {
-                File = Source(Logic.File, ".dsl"),
+                File = Source(Logic.File, ".dsl", LogicSnapshot.Extension),
                 ProtocolFile = Logic.ProtocolFile == null ? null : Source(Logic.ProtocolFile, ".fuaprotocol", ".json")
             },
             Power = Power == null ? null : Power with { File = Source(Power.File, ".dlog") }

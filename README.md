@@ -1,6 +1,6 @@
 # FluentBench
 
-面向 Windows 的嵌入式调试工作台，原名 FluentUartAssist，使用 C#、WinUI 3 和 .NET 10。当前版本为 **2.10.5**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
+面向 Windows 的嵌入式调试工作台，原名 FluentUartAssist，使用 C#、WinUI 3 和 .NET 10。当前版本为 **2.10.6**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
 
 **蓝牙调试**　在 Windows 上扫描、连接 BLE 外设，发现 GATT 服务和特征，按权限读写或订阅 Notify / Indicate。支持收发独立编码、HEX、自动分包、定时发送、快捷指令、原始字节日志导出和多会话。扫描时可按名称筛选，默认隐藏未命名设备。收发编码在各自右侧的菜单选择。详见[操作与实机验证](docs/发布说明-2.10.0.md)。
 
@@ -14,7 +14,7 @@
 
 **独立窗口**　拖出左侧工具或右键选择「在独立窗口中打开」，可将串口终端、逻辑分析仪、固件烧录等放在不同屏幕上。关闭子窗口会收回原工具。点左上角菜单按钮可切换文字和纯图标导航。详见 [多窗口操作](docs/发布说明-2.6.0.md)。
 
-**逻辑采集**　打开「逻辑分析仪」默认显示采集设置。在「模式」里选择 DSLogic Plus、Basic 或 U2Basic。按 16、12、6 或 3 路选择采样档位，再从 CH0～CH15 勾选信号。在工具栏选择「每段时长 @ 采样率」，例如 10 min @ 50 kHz。每通道单段上限为 32 MiSa。点「立即」滚动预览，滚轮缩放时间轴，点「全程」自动跟随从开始至今的概览，双击恢复默认时间跨度。单次或重复模式下使用「立即」只保存最后一段，需要全程保存请选择「连续记录」。点「触发」设置通道条件、组合方式与位置，点「开始」按配置采集。在「文件」里可以打开 DSL 或工程。详见 [设备要求](docs/发布说明-2.5.0.md) 和 [滚动采集](docs/发布说明-2.5.1.md)。
+**逻辑采集**　打开「逻辑分析仪」默认显示采集设置。在「模式」里选择 DSLogic Plus、Basic 或 U2Basic。按 16、12、6 或 3 路选择采样档位，再从 CH0～CH15 勾选信号。在工具栏选择「每段时长 @ 采样率」，例如 10 min @ 50 kHz。每通道单段上限为 32 MiSa。点「立即」滚动预览，滚轮缩放时间轴，点「全程」自动跟随从开始至今的概览，双击恢复默认时间跨度。「停止」后可以放大、测量或解码已接收的波形。单次或重复模式下点「立即」，接近 1600 万次跳变时会自动停止。长时间高速采集请选「连续记录」。点「触发」设置通道条件、组合方式与位置，点「开始」按配置采集。在「文件」里可以打开 DSL、全程波形快照（.fbwave）或工程。详见 [停止与回看](docs/发布说明-2.10.6.md)、 [设备要求](docs/发布说明-2.5.0.md) 和 [滚动采集](docs/发布说明-2.5.1.md)。
 
 **固件烧录**　点击左侧芯片图标，在「设置 → 固件烧录」配置本机工具。可拖入文件后勾选步骤或单击卡片执行单项。[MSP430](docs/发布说明-2.3.1.md) 和 [STM32](docs/发布说明-2.3.2.md) 支持 BOOT、APP 双区。ST-LINK 可读取芯片与实际扇区，J-Flash 可从工程读取型号，也可直接输入 STM32 型号测试 SWD 连接，无需固件。C2000 使用 TI DSLite，选择 F2806 或 F28035、XDS200 等 USB 探针并拖入 C28x Flash 版 `.out` 即可预览扇区和分步烧录。单芯片自动生成目标配置，也可在设置中指定 `.ccxml`。操作前请核对板卡、固件地址和擦除范围。
 
@@ -36,7 +36,7 @@
 
 **UART 参数识别和解码质量**　点击「解码 → 解码设置」，选择 UART 或 Modbus RTU 的串口通道并点击「识别串口参数」。点击候选填入，核对后应用。点「解码」面板里的正常率，按通道查看当前报文的异常原因。
 
-[2.10.5 发布说明](docs/发布说明-2.10.5.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[2.10.6 发布说明](docs/发布说明-2.10.6.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
@@ -59,7 +59,7 @@
 17. 打开「网络调试」，在两次独立会话中分别选择 TCP 服务端和客户端，使用同一本机端口联调。MQTT 支持 3.1.1、QoS 0 和可选 TLS。
 18. 拖出左侧网络图标或「网络调试」页标题，也可点「独立窗口」。点「与串口并排」可让终端在左、网络在右。关闭独立窗口或点「收回主窗口」保留连接和收发记录。要停止网络通信，请点「断开」。
 
-## 2.10.5 的使用边界
+## 2.10.6 的使用边界
 
 - 数据文件的通用模板适用于固定前缀和定长记录，单次生成上限 2 GiB。本地扩展以当前用户权限运行，仅加载可信程序。
 
@@ -79,7 +79,7 @@
 - Modbus 工作区支持串口 RTU、ASCII 和独立 TCP 连接。报文生成器仍通过终端串口发送。批量发送和自动应答收起后继续运行，可从发送区停止。
 - TCP 从站默认仅限本机，必须手动启动监听。串口从站与串口主站请分别使用不同会话和相互连接的串口。每个会话单独保存从站配置，停止时保留写入数据。
 - 通用协议解析按解转义后整帧的字节偏移取值，最多 4096 字节。网络调试台的 TCP 日志按接收块显示，可把最近一个 RX 块送入协议解析框。
-- 2.10.5 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
+- 2.10.6 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -88,7 +88,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.10.5-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.10.6-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

@@ -29,6 +29,7 @@ public sealed record LogicChannel(int Id, string Name, bool Initial, long[] Edge
 
 public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels, LogicBus[] Buses)
 {
+    public const int EdgeLimit = 16_000_000;
     public long? TriggerSample { get; init; }
     public double Ms(long sample) => 1000.0 * sample / Rate;
     public LogicChannel Channel(int id) => Channels.FirstOrDefault(c => c.Id == id)
@@ -37,6 +38,8 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
     public static LogicCapture Open(string path, CancellationToken token = default)
     {
         using var file = File.OpenRead(path);
+        if (path.EndsWith(LogicSnapshot.Extension, StringComparison.OrdinalIgnoreCase))
+            return LogicSnapshot.Read(file, token);
         using var zip = new ZipArchive(file, ZipArchiveMode.Read);
         return Read(zip, token);
     }
@@ -71,7 +74,7 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
 
         var channels = new List<LogicChannel>();
         var buffer = new byte[128 * 1024];
-        int budget = 16_000_000;
+        int budget = EdgeLimit;
         for (int index = 0; index < 64; index++)
         {
             if (zip.GetEntry($"L-{index}/0") == null) continue;

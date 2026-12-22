@@ -126,7 +126,7 @@ public sealed partial class MainWindow
     {
         await LogicWork("读取采集文件", async token =>
         {
-            var path = await PickOpen(".dsl");
+            var path = await PickOpen(".dsl", ".fbwave");
             if (path == null || _closed) return;
             var cap = await Task.Run(() => LogicCapture.Open(path, token), token);
             token.ThrowIfCancellationRequested();
@@ -137,6 +137,7 @@ public sealed partial class MainWindow
 
     private void InstallCapture(string path, LogicCapture cap, LogicReport report, LogicPresentation? view = null)
     {
+        ClosePausedPreview();
         EndChannelMove(false);
         _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();
         _capture = cap;
@@ -160,7 +161,7 @@ public sealed partial class MainWindow
             _markerHistory.Reset();
             UndoMarks.IsEnabled = false;
         }
-        LogicFile.Text = System.IO.Path.GetFileName(path);
+        LogicFile.Text = path.Length == 0 ? "未保存的波形" : System.IO.Path.GetFileName(path);
         ToolTipService.SetToolTip(LogicFile, LogicFile.Text);
         LogicEmpty.Visibility = Visibility.Collapsed;
         LogicBody.Visibility = Visibility.Visible;

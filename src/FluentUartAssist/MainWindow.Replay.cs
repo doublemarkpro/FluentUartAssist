@@ -147,7 +147,7 @@ public sealed partial class MainWindow
         Item("导入串口文本记录 (.txt)…", async (_, _) => await PickReplay(false));
         Item("导入串口 HEX 记录 (.txt)…", async (_, _) => await PickReplay(true));
         menu.Items.Add(new MenuFlyoutSeparator());
-        Item("打开逻辑采集 (.dsl)…", async (_, _) =>
+        Item("打开逻辑采集 (.dsl / .fbwave)…", async (_, _) =>
         {
             EnsureLogic();
             await PickLogic();

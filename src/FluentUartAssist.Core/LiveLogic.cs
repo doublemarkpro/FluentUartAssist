@@ -27,6 +27,15 @@ public sealed record LiveStrip(long Rate, int[] Pins, long First, long End, long
     // Full history uses only the populated part of the last bucket, including its newest pulse.
     public bool FullHistory { get; init; }
     public long Span => FullHistory ? Math.Max(1, End - First) : Stride * Columns.Length;
+
+    // Keep the interval the user actually saw. The USB reader can finish additional
+    // transfers between the last UI frame and stop. They remain available via overview.
+    public LogicViewport StoppedView(long count)
+    {
+        if (FullHistory || First >= count) return new(0, count);
+        long end = Math.Min(count, First + Span);
+        return LogicViewport.Fit(count, (First + end) / 2d, end - First);
+    }
     public const int MaxScale = 62;
     public static int DefaultScale(long rate) => BitOperations.Log2((ulong)rate);
     public static int ClampScale(int scale) => Math.Clamp(scale, 6, MaxScale);

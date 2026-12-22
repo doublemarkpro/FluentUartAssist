@@ -158,6 +158,7 @@ public sealed partial class MainWindow
         _logicFilterJob?.Cancel();
         if (!logic)
         {
+            ClosePausedPreview();
             _capture = null;
             _logic = null;
             _logicPath = LogicFile.Text = "";

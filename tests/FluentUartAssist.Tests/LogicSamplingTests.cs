@@ -180,6 +180,8 @@ public sealed class LogicSamplingTests
             Assert.Equal(512, capture.Count);
             Assert.True(capture.Channel(7).High(153));
             Assert.False(capture.Channel(7).High(152));
+            Assert.Equal(2560, session.StoppedCapture!.Count);
+            Assert.Equal(2201, Assert.Single(LogicCapture.Open(session.StoppedFile!).Channel(7).Edges));
             Assert.Empty(Directory.GetFiles(dir, "*.part"));
             Assert.Contains("手动停止", File.ReadAllText(Assert.Single(Directory.GetFiles(dir, "*.txt"))));
         }
@@ -315,7 +317,7 @@ public sealed class LogicSamplingTests
     }
 
     [Fact]
-    public async Task RollingStopSavesJustLatestDepthDespiteZoomChanges()
+    public async Task RollingStopPreservesWholeTraceAndKeepsLatestRawDslDespiteZoomChanges()
     {
         var dir = Directory.CreateTempSubdirectory();
         try
@@ -347,6 +349,163 @@ public sealed class LogicSamplingTests
             Assert.Equal("CH15", capture.Channel(15).Label);
             Assert.Equal(512, Assert.Single(capture.Channel(15).Edges));
             Assert.True(capture.Channel(15).High(512));
+            Assert.Equal(8704, session.StoppedCapture!.Count);
+            var whole = LogicCapture.Open(session.StoppedFile!);
+            Assert.Equal(8704, whole.Count);
+            Assert.Equal(8192, Assert.Single(whole.Channel(15).Edges));
+            Assert.True(whole.Channel(2).Initial);
+            Assert.False(whole.Channel(2).High(8192));
+            Assert.False(whole.Channel(15).High(8191));
+            Assert.True(whole.Channel(15).High(8192));
+            Assert.Empty(dir.GetFiles("*.part"));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ManualStopBeforeCompletionShowsActualSamplesEvenWhileWaiting(bool armed, bool triggered)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var config = armed ? Settings : Settings with { Pins = [new(2), new(7)] };
+            var session = new LogicSession(config, dir.FullName);
+            using var stop = new CancellationTokenSource();
+            await session.RunAsync((s, p, _, token) =>
+            {
+                s.Feed(Pack(640, i => i == 512, _ => triggered), p);
+                stop.Cancel();
+                if (!armed) token.ThrowIfCancellationRequested();
+            }, _ => { }, stop.Token);
+            var cap = LogicCapture.Open(session.StoppedFile!);
+            Assert.Equal(session.LastFile, session.StoppedFile);
+            Assert.Equal(640, cap.Count);
+            Assert.Equal(new long[] { 512, 513 }, cap.Channel(2).Edges);
+            Assert.Equal(triggered ? 512L : null, cap.TriggerSample);
+            Assert.Equal(cap.TriggerSample, session.StoppedCapture!.TriggerSample);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public async Task RollingHistoryKeepsOneSamplePulseBeforeRingWrapAndAfter32BitBoundary()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cfg = new LogicSampling(100_000_000, 1048576, [new(1)], Repeat: 0);
+            var session = new LogicSession(cfg, dir.FullName, true);
+            using var stop = new CancellationTokenSource();
+            const long count = 4_350_192_256;
+            await session.RunAsync((s, p, _, token) =>
+            {
+                var zeros = new byte[1024 * 1024];
+                void FillTo(long end)
+                {
+                    while (s.Received < end) s.Feed(zeros.AsSpan(0, (int)Math.Min(zeros.Length, (end - s.Received) / 8)), p);
+                }
+                FillTo(1_500_000_000);
+                s.Feed([1,0,0,0,0,0,0,0], p);
+                FillTo(1L << 32);
+                s.Feed([0,0,0,0,0,0,0,128], p);
+                FillTo(count);
+                stop.Cancel();
+                token.ThrowIfCancellationRequested();
+            }, _ => { }, stop.Token);
+            var cap = LogicCapture.Open(session.StoppedFile!);
+            Assert.Equal(count, cap.Count);
+            Assert.Equal(new long[] { 1500000000, 1500000001, 4294967359, 4294967360 }, cap.Channel(1).Edges);
+            Assert.True(new FileInfo(session.StoppedFile!).Length < 128);
+            Assert.Empty(LogicCapture.Open(session.LastFile!).Channel(1).Edges);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void StopKeepsDisplayedWindowInsteadOfFollowingLaterUsbPackets()
+    {
+        var strip = new LiveStrip(1000000, [1], 1024, 2048, 1, new uint[1024]);
+        Assert.Equal(new LogicViewport(1024,2048), strip.StoppedView(3072));
+        Assert.Equal(new LogicViewport(0,3072), (strip with { FullHistory = true }).StoppedView(3072));
+        Assert.Equal(new LogicViewport(0,512), (strip with { First = 0 }).StoppedView(512));
+    }
+
+    [Fact]
+    public async Task RollingStopsBeforeEdgeBudgetIsExceededButRecorderKeepsWriting()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            foreach (bool rolling in new[] { true, false })
+            {
+                var cfg = Settings with { Pins = [new(0), new(1)], Repeat = 0 };
+                var session = new LogicSession(cfg, dir.FullName, rolling) { EdgeBudget = 256 };
+                using var stop = new CancellationTokenSource();
+                await session.RunAsync((s, p, _, token) =>
+                {
+                    s.Feed(Pack(2048, i => i % 2 == 0, _ => true), p);
+                    if (!rolling) { stop.Cancel(); token.ThrowIfCancellationRequested(); }
+                }, _ => { }, stop.Token);
+                Assert.Equal(rolling, session.LimitReached);
+                Assert.Equal(!rolling, session.HistoryOverflow);
+                if (rolling)
+                {
+                    var cap = session.StoppedCapture!;
+                    Assert.InRange(cap.Count, 128, 256);
+                    Assert.Equal(cap.Count - 1, cap.Channel(0).Edges.Length);
+                }
+                else
+                {
+                    Assert.Equal(2, session.Saved);
+                    Assert.Null(session.StoppedCapture);
+                    session.ShowAll();
+                    var overview = session.PausedPreview()!;
+                    Assert.Equal(2048, overview.Span);
+                    session.Scale = 8;
+                    Assert.Equal(256, session.PausedPreview()!.Span);
+                }
+            }
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public async Task InterruptedSourceKeepsReceivedSamplesWithoutClaimingSuccess()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var session = new LogicSession(Settings, dir.FullName);
+            await Assert.ThrowsAsync<IOException>(() => session.RunAsync((sampler, send, _, _) =>
+            {
+                sampler.Feed(Pack(2048, i => i is 100 or 256, _ => false), send);
+                throw new IOException("USB disconnected");
+            }, _ => { }, default));
+            Assert.Equal(2048, session.StoppedCapture!.Count);
+            Assert.Equal(new long[] { 100, 101, 256, 257 }, LogicCapture.Open(session.StoppedFile!).Channel(2).Edges);
+            Assert.Contains("未完成", File.ReadAllText(dir.GetFiles("*.txt").Single().FullName));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void CorruptSnapshotsCannotSupplyUnsortedEdgesOrUnboundedAllocations()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "sample.fbwave");
+            LogicSnapshot.Save(path, new(1000000, 512, [new(0, "", false, [40, 41])], []));
+            var data = File.ReadAllBytes(path);
+            Array.Clear(data, data.Length - 8, 8);
+            File.WriteAllBytes(path, data);
+            Assert.Throws<InvalidDataException>(() => LogicCapture.Open(path));
+            BitConverter.GetBytes(int.MaxValue).CopyTo(data, data.Length - 20);
+            File.WriteAllBytes(path, data);
+            Assert.Throws<InvalidDataException>(() => LogicCapture.Open(path));
         }
         finally { dir.Delete(true); }
     }

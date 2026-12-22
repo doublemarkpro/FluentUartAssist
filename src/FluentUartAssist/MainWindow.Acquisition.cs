@@ -191,7 +191,7 @@ public sealed partial class MainWindow
             (count == _sampleProfile.Channels ? " · 已满，取消勾选可换路" : "");
         if (_sampleStop == null) SampleStart.IsEnabled = SampleNow.IsEnabled = count > 0;
         SampleHelp.Text = raw ? "连续保存每段，按停止结束。请留意磁盘空间。" :
-            $"「立即」持续预览，停止时最多保存最后 {duration}。全程保存请选择「连续记录」。";
+            $"「立即」停止后可回看全程，另存最后 {duration} 的 DSL。接近 1600 万次跳变时自动停止。长时间高速采集请用「连续记录」。";
     }
 
     private async void PickSampleFolder(object sender, RoutedEventArgs args)
@@ -219,6 +219,10 @@ public sealed partial class MainWindow
 
     private void StopAcquisition(object sender, RoutedEventArgs args)
     {
+        if (_sampleStop == null) { ClosePausedPreview(); return; }
+        if (_sampleStop.IsCancellationRequested) return;
+        _liveTimer.Stop();
+        LiveHeading.Text = "正在保存波形…";
         SampleStop.IsEnabled = SampleNow.IsEnabled = false;
         SampleMessage("正在停止并保存已接收的数据…");
         _sampleStop?.Cancel();
@@ -274,6 +278,8 @@ public sealed partial class MainWindow
         LogicMeasure.IsEnabled = LogicDecode.IsEnabled = false;
         LogicBody.Visibility = LogicEmpty.Visibility = Visibility.Collapsed;
         LivePanel.Visibility = Visibility.Visible;
+        LiveBusy.IsActive = true;
+        LiveStop.Content = "停止";
         LiveHeading.Text = "正在连接 " + probe.Model;
         LiveCanvas.Children.Clear();
         LiveSpan.Text = "";
@@ -281,24 +287,46 @@ public sealed partial class MainWindow
         LiveStats.Text = "";
         SampleHelp.Visibility = Visibility.Collapsed;
         _rollingPreview = rolling;
+        _shownStrip = null;
         SampleMessage("准备采集…");
         _preview = null;
         _liveTimer.Start();
         string status = "";
+        bool installed = false;
         try
         {
-            await Task.Run(() => session.RunAsync((sampler, send, tick, token) => DsLogicUsb.Run(probe, settings, sampler, send, tick, token),
-                state => Interlocked.Exchange(ref _preview, state), stop.Token));
-            status = (stop.IsCancellationRequested ? "已停止" : "采集完成") + $" · 已保存 {session.Saved} 段 · 未检测到溢出";
-            if (session.LastFile is string path && !_exiting && !_closed)
+            try
+            {
+                await Task.Run(() => session.RunAsync((sampler, send, tick, token) => DsLogicUsb.Run(probe, settings, sampler, send, tick, token),
+                    state => Interlocked.Exchange(ref _preview, state), stop.Token));
+                status = session.StoppedCapture is { } trace
+                    ? $"已停止 · 全程 {LiveDuration(trace.Count / (double)trace.Rate)} · 可缩放、测量或解码"
+                    : session.HistoryOverflow ? "全程超过 1600 万次跳变，已冻结概览。可打开最后一段进行分析。"
+                    : session.LastFile == null ? "已停止，尚未收到完整样点。"
+                    : $"采集完成 · 已保存 {session.Saved} 段 · 未检测到溢出";
+                if (session.LimitReached)
+                    status = "全程接近 1600 万次跳变，已自动停止并保留波形。长时间高速采集请用「连续记录」。";
+                if (!_exiting && !_closed && (session.LimitReached || session.HistoryOverflow || session.LastFile == null))
+                    Notify(status, InfoBarSeverity.Warning);
+            }
+            catch (Exception ex) when (session.StoppedCapture != null)
+            {
+                status = "采集异常，保留已收到的波形 · " + ex.Message;
+                if (!_exiting && !_closed) Notify(status, InfoBarSeverity.Error);
+            }
+            if (!_exiting && !_closed && (session.StoppedCapture != null || session.LastFile != null))
             {
                 _liveTimer.Stop();
-                LiveHeading.Text = "载入最后一段…";
-                var cap = await Task.Run(() => LogicCapture.Open(path));
+                LiveHeading.Text = "准备波形…";
+                string path = session.StoppedCapture != null ? session.StoppedFile ?? "" : session.LastFile!;
+                var cap = session.StoppedCapture ?? await Task.Run(() => LogicCapture.Open(path));
                 if (!_exiting && !_closed)
                 {
                     SetTimeline(null);
                     InstallCapture(path, cap, LogicReport.Prepare(cap, _logic));
+                    installed = true;
+                    if (session.StoppedCapture != null && _shownStrip != null)
+                        (_left, _right) = _shownStrip.StoppedView(cap.Count);
                     foreach (var pin in settings.Pins) _visiblePins.Add(pin.Id);
                     lastFooter = LogicFooter.Text;
                     ScheduleLogicDraw();
@@ -315,15 +343,9 @@ public sealed partial class MainWindow
             _liveTimer.Stop();
             _preview = null;
             _sampleStop = null;
-            _liveSession = null;
             if (!_closed && !_exiting)
             {
-                LivePanel.Visibility = Visibility.Collapsed;
-                LogicBody.Visibility = ShowFlash(_capture != null);
-                LogicEmpty.Visibility = ShowFlash(_capture == null);
-                LiveCanvas.Children.Clear();
-                _liveImage.Source = null;
-                _livePixels = [];
+                LiveBusy.IsActive = false;
                 SizeLogicToolbar();
                 LogicFooter.Text = lastFooter;
                 SampleStart.Visibility = Visibility.Visible;
@@ -334,6 +356,21 @@ public sealed partial class MainWindow
                 LogicLink.IsEnabled = LogicOpen.IsEnabled = true;
                 SetLogicToolsEnabled(true);
                 SampleMessage(status);
+                if ((session.HistoryOverflow || !installed) && session.PausedPreview() is { } paused)
+                {
+                    LogicBody.Visibility = LogicEmpty.Visibility = Visibility.Collapsed;
+                    LiveHeading.Text = "已停止 · 波形概览";
+                    LiveStop.Content = installed ? "查看末段" : "关闭概览";
+                    LiveStats.Text = status;
+                    LogicMeasure.IsEnabled = LogicDecode.IsEnabled = LogicLink.IsEnabled = false;
+                    DrawLiveStrip(_shownStrip ?? paused);
+                }
+                else
+                {
+                    ClearLivePreview();
+                    LogicBody.Visibility = ShowFlash(_capture != null);
+                    LogicEmpty.Visibility = ShowFlash(_capture == null);
+                }
             }
         }
     }

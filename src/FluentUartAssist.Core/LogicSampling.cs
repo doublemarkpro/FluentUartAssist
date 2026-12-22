@@ -31,7 +31,7 @@ public sealed record LogicSampling(long Rate, int Depth, LogicPin[] Pins, int Po
 // Each row on the wire contains 64 chronological samples per enabled channel, LSB first.
 public sealed record LogicWindow(long Rate, int[] Pins, byte[][] Data, int Count, long First, int? Trigger)
 {
-    public LogicCapture Wave(int budget = 16_000_000)
+    public LogicCapture Wave(int budget = LogicCapture.EdgeLimit)
     {
         var channels = new List<LogicChannel>();
         for (int i = 0; i < Pins.Length; i++)
@@ -97,7 +97,10 @@ public sealed partial class LogicSampler
     private readonly int _rows;
     public long Received { get; private set; }
     public int Completed { get; private set; }
-    public bool Done => _settings.Repeat > 0 && Completed >= _settings.Repeat;
+    internal LogicHistory? History { get; init; }
+    internal bool LimitReached => _rolling && History is { NearLimit: true };
+    private readonly bool _rolling;
+    public bool Done => LimitReached || _settings.Repeat > 0 && Completed >= _settings.Repeat;
     public bool Waiting => _settings.Triggered && _target < 0;
     public bool PartialPacket => _pending != 0;
 
@@ -105,6 +108,7 @@ public sealed partial class LogicSampler
     {
         settings.Validate();
         _settings = settings;
+        _rolling = rolling;
         _pins = settings.Pins.Select(p => p.Id).ToArray();
         _rows = Math.Max((settings.Depth + 63) / 64, StripWidth / 2) + 2;
         _ring = _pins.Select(_ => new ulong[_rows]).ToArray();
@@ -160,6 +164,7 @@ public sealed partial class LogicSampler
             ulong word = BinaryPrimitives.ReadUInt64LittleEndian(input[(i * 8)..]);
             var lane = _ring[i];
             lane[row] = word;
+            History?.Append(i, Received, word, lane[prev] >> 63);
             if (word != 0) levels |= 1u << i;
             if (word != ulong.MaxValue) levels |= 1u << (i + 16);
             if (!scan || _settings.Pins[i].Condition == LogicCondition.Ignore) continue;
@@ -186,6 +191,8 @@ public sealed partial class LogicSampler
         Received += 64;
         if (_target < 0 || Received < _target) return;
         var frame = Slice(_target - _settings.Depth, _settings.Depth, _trigger);
+        _lastEnd = _target;
+        _lastTrigger = CurrentTrigger;
         Completed++;
         _eligible = _target + _settings.Pre;
         _target = _settings.Triggered ? -1 : _target + _settings.Depth;
@@ -193,11 +200,20 @@ public sealed partial class LogicSampler
         publish(frame);
     }
 
+    private long _lastEnd;
+    private long? _lastTrigger;
+    private long? CurrentTrigger => _trigger.HasValue ? _target - _settings.Depth + _trigger : null;
+
+    internal LogicCapture? Freeze() => Received > 0 && History is { Overflow: false } history
+        ? history.Finish(_settings, Received, CurrentTrigger ?? _lastTrigger)
+        : null;
+
     public LogicWindow? Tail(int max, bool partialOnly = false)
     {
-        long start = partialOnly && !_settings.Triggered ? (long)Completed * _settings.Depth : 0;
+        long start = partialOnly ? _lastEnd : 0;
         int count = (int)Math.Min(Received - start, Math.Min(max, _settings.Depth));
-        return count <= 0 ? null : Slice(Received - count, count, null);
+        long? offset = CurrentTrigger - (Received - count);
+        return count <= 0 ? null : Slice(Received - count, count, offset >= 0 && offset < count ? (int?)offset : null);
     }
 
     private LogicWindow Slice(long first, int count, int? trigger)
