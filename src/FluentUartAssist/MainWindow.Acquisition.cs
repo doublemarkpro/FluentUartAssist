@@ -73,6 +73,12 @@ public sealed partial class MainWindow
         QuickMode.ItemsSource = Enum.GetNames<AcquisitionMode>();
         SampleMode.ItemsSource = new[] { "Buffer · 缓冲", "Stream · 长录" };
         SampleRepeatMode.SelectionChanged += (_, _) => UpdateSampleMode();
+        StreamReference.Click += (_, _) =>
+        {
+            _timing.FixedReference = StreamReference.IsChecked == true;
+            ShowSampleTiming();
+            UpdateSampleMode();
+        };
         foreach (var box in new[] { QuickMode, SampleMode, QuickRate, QuickDuration, SampleRateBox, SampleDuration, SampleDepth })
             box.SelectionChanged += SampleModeChanged;
         UseSampleProfile(_sampleProfile, true);
@@ -93,9 +99,18 @@ public sealed partial class MainWindow
             QuickRate.SelectedIndex = SampleRateBox.SelectedIndex = Array.IndexOf(rates, _timing.Rate);
             _durationChoices = _timing.Choices();
             SampleDuration.Header = stream ? "采集总时长" : "每段时长";
+            QuickDuration.PlaceholderText = SampleDuration.PlaceholderText = stream ? "16G 样点" : "按深度";
+            string durationHint = stream
+                ? _timing.FixedReference ? $"16G 样点，约 {RecordingPlan.ReferenceDuration(_timing.Rate)}" : "采集总时长"
+                : $"每段 {_timing.Buffer.DurationLabel(_timing.Buffer.Depth)} · {SampleTiming.DepthLabel(_timing.Buffer.Depth)}";
+            ToolTipService.SetToolTip(QuickDuration, durationHint);
+            ToolTipService.SetToolTip(SampleDuration, durationHint);
             QuickDuration.ItemsSource = SampleDuration.ItemsSource = _durationChoices.Select(c => c.Label).ToArray();
             QuickDuration.SelectedIndex = SampleDuration.SelectedIndex = Array.FindIndex(_durationChoices, c => c.Value == _timing.Duration);
             BufferOptions.Visibility = ShowFlash(!stream);
+            StreamReference.Visibility = ShowFlash(stream);
+            StreamReference.IsChecked = _timing.FixedReference;
+            if (stream) StreamReference.Content = $"固定 16G 样点 · 约 {RecordingPlan.ReferenceDuration(_timing.Rate)}";
             CustomTime.Visibility = ShowFlash(stream && _timing.StreamSeconds == RecordingPlan.Custom);
             if (!stream)
             {

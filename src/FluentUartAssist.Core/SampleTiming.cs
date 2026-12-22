@@ -16,7 +16,7 @@ public readonly record struct SampleTiming(long Rate, int Depth, bool KeepDurati
     public int[] Durations(bool continuous)
     {
         int minimum = Minimum(continuous);
-        var sizes = new SortedSet<int> { Depth };
+        var sizes = new SortedSet<int>();
         ReadOnlySpan<int> microseconds = [
             20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000,
             100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000,

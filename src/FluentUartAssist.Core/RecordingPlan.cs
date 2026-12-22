@@ -10,14 +10,13 @@ public readonly record struct RecordingPlan(long Rate, int Channels, long Sample
     public const int MaxSegments = 1_000_000;
     public const int Custom = -1, Reference = -2;
     private static readonly int[] Seconds = [259200, 86400, 43200, 18000, 7200, 3600, 3000, 1200, 600, 300, 120, 60];
-    public static (int Seconds, string Label)[] Choices(long rate)
+    public static (int Seconds, string Label)[] Choices() =>
+        [(0, "不限"), (Custom, "自定义…"), .. Seconds.Select(s => (s, Duration(s)))];
+
+    public static string ReferenceDuration(long rate)
     {
         double seconds = ReferenceDepth / (double)rate;
-        string label = seconds >= 3600 ? $"{seconds / 3600:0.00} h" : $"{seconds / 60:0.00} min";
-        var choices = Seconds.Select(s => (Seconds: s, Label: Duration(s)))
-            .Append((Seconds: Reference, Label: label + " · 16G"))
-            .OrderByDescending(t => t.Seconds == Reference ? seconds : t.Seconds);
-        return [(0, "不限"), (Custom, "自定义…"), .. choices];
+        return seconds >= 3600 ? $"{seconds / 3600:0.00} h" : $"{seconds / 60:0.00} min";
     }
     public static string Duration(long seconds) => seconds % 3600 == 0 ? $"{seconds / 3600} h" :
         seconds % 60 == 0 ? $"{seconds / 60} min" : $"{seconds} s";

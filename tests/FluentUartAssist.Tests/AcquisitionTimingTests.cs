@@ -9,6 +9,45 @@ public sealed class AcquisitionTimingTests
     private static readonly LogicPin[] Pins = [new(0, LogicCondition.Rising), new(1)];
 
     [Fact]
+    public void BufferUsesOneSecondAndStaysOnCommonPresetsAcrossRateLimits()
+    {
+        var timing = new AcquisitionTiming();
+        Assert.Equal(1_000_000, timing.Duration);
+        Assert.Equal("1 s", timing.Choices().Single(c => c.Value == timing.Duration).Label);
+        foreach (long rate in LogicSampling.Rates)
+        {
+            timing.ChangeRate(rate);
+            Assert.Contains(timing.Choices(), c => c.Value == timing.Duration);
+            Assert.All(timing.Choices(), c => Assert.Matches(@"^\d+ (µs|ms|s|min)$", c.Label));
+        }
+        Assert.Equal(20_000_000, timing.Duration);
+        timing.Duration = timing.Choices().Last().Value;
+        timing.ChangeRate(50_000);
+        Assert.Equal(2500, timing.Duration);
+    }
+
+    [Fact]
+    public void ManualDepthAndFixedReferenceStayOutOfTimeMenus()
+    {
+        var timing = new AcquisitionTiming();
+        timing.SelectDepth(1 << 20);
+        timing.ChangeRate(500_000);
+        Assert.Equal(1 << 20, timing.Buffer.Depth);
+        Assert.DoesNotContain(timing.Choices(), c => c.Value == timing.Duration);
+        timing.SelectMode(AcquisitionMode.Stream, Standard);
+        timing.Duration = RecordingPlan.Custom;
+        timing.FixedReference = true;
+        Assert.DoesNotContain(timing.Choices(), c => c.Value == timing.Duration);
+        Assert.Equal(RecordingPlan.ReferenceDepth, timing.TargetSamples(17));
+        timing.FixedReference = false;
+        Assert.Equal(8_500_000, timing.TargetSamples(17));
+        timing.FixedReference = true;
+        timing.Duration = 120;
+        Assert.False(timing.FixedReference);
+        Assert.Equal(60_000_000, timing.TargetSamples(17));
+    }
+
+    [Fact]
     public void OneMinuteIsAvailableInBothModesAt500kHzWithoutSwitchingModes()
     {
         var timing = new AcquisitionTiming();

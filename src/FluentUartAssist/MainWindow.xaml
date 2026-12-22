@@ -1289,8 +1289,7 @@
                     <StackPanel Grid.Column="1" x:Name="QuickSampling" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <ComboBox x:Name="QuickMode" Width="98" FontSize="13" AutomationProperties.Name="采集模式"
                                   ToolTipService.ToolTip="Buffer 缓冲采集，支持单次或重复。Stream 长时记录，按总时长分段写入磁盘。"/>
-                        <ComboBox x:Name="QuickDuration" Width="140" FontSize="13" AutomationProperties.Name="采集时长"
-                                  ToolTipService.ToolTip="Buffer 选择每段时长，Stream 选择采集总时长。"/>
+                        <ComboBox x:Name="QuickDuration" Width="100" FontSize="13" AutomationProperties.Name="采集时长"/>
                         <TextBlock Text="@" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
                         <ComboBox x:Name="QuickRate" Width="108" FontSize="13" AutomationProperties.Name="采样率"
                                   ToolTipService.ToolTip="采样率上限随通道档位变化，可在「选项」中选择档位。"/>
@@ -1501,6 +1500,8 @@
                                         </ComboBox>
                                         <ComboBox Grid.Column="1" Header="每段深度" x:Name="SampleDepth" FontSize="13" HorizontalAlignment="Stretch"/>
                                     </Grid>
+                                    <CheckBox x:Name="StreamReference" Visibility="Collapsed" FontSize="13"
+                                              ToolTipService.ToolTip="按固定样点数记录，改变采样率会改变总时长。取消勾选可恢复上次时长。"/>
                                     <Grid x:Name="CustomTime" Visibility="Collapsed" ColumnDefinitions="*,96" ColumnSpacing="6">
                                         <NumberBox x:Name="CustomLength" Header="自定义总时长" Minimum="1" Maximum="31536000" Value="8" SpinButtonPlacementMode="Compact"/>
                                         <ComboBox Grid.Column="1" x:Name="CustomUnit" SelectedIndex="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" AutomationProperties.Name="时长单位">

@@ -38,18 +38,20 @@ public sealed class LogicSamplingTests
             var sizes = choice.Durations(continuous);
             Assert.Equal(sizes.OrderDescending().Distinct(), sizes);
             Assert.All(sizes, n => Assert.InRange(n, SampleTiming.Minimum(continuous), SampleTiming.MaxDepth));
-            Assert.Contains(choice.Depth, sizes);
+            if (choice.Depth == rate) Assert.Contains(choice.Depth, sizes);
             Assert.Equal(sizes.Length, sizes.Select(choice.DurationLabel).Distinct().Count());
         }
     }
 
     [Fact]
-    public void DurationMenuOrdersCustomDepthByTimeAcrossUnits()
+    public void DurationMenuDoesNotInsertNonstandardDepth()
     {
         var timing = new SampleTiming(1_000_000, 1_048_576);
         var labels = timing.Durations(false).Select(timing.DurationLabel).ToArray();
         Assert.Equal("30 s", labels[0]);
-        Assert.Equal(["2 s", "1.048576 s", "1 s", "500 ms"], labels.SkipWhile(s => s != "2 s").Take(4));
+        Assert.Equal(["2 s", "1 s", "500 ms"], labels.SkipWhile(s => s != "2 s").Take(3));
+        Assert.DoesNotContain(timing.DurationLabel(timing.Depth), labels);
+        Assert.Equal("1.048576 s", timing.DurationLabel(timing.Depth));
     }
 
     [Theory]

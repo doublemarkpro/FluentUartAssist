@@ -315,21 +315,17 @@ public sealed class LongRecordingTests : IDisposable
     }
 
     [Fact]
-    public void DurationPresetsFollowTheRateAndStayInDescendingOrder()
+    public void DurationPresetsAreIndependentOfTheFixedSampleCount()
     {
-        foreach (long rate in LogicSampling.Rates)
-        {
-            var choices = RecordingPlan.Choices(rate);
-            Assert.Equal(0, choices[0].Seconds);
-            Assert.Equal(RecordingPlan.Custom, choices[1].Seconds);
-            var sizes = choices.Skip(2).Select(c => c.Seconds == RecordingPlan.Reference ?
-                RecordingPlan.ReferenceDepth : c.Seconds * rate).ToArray();
-            Assert.Equal(sizes.OrderDescending(), sizes);
-            Assert.Contains(rate * 86400, sizes);
-            Assert.Contains(rate * 72 * 3600, sizes);
-        }
-        Assert.Contains(RecordingPlan.Choices(500000), c => c.Seconds == RecordingPlan.Reference &&
-            c.Label.StartsWith($"{9.54:0.00} h"));
+        var choices = RecordingPlan.Choices();
+        Assert.Equal(0, choices[0].Seconds);
+        Assert.Equal(RecordingPlan.Custom, choices[1].Seconds);
+        var seconds = choices.Skip(2).Select(c => c.Seconds).ToArray();
+        Assert.Equal(seconds.OrderDescending(), seconds);
+        Assert.Contains(86400, seconds);
+        Assert.Contains(72 * 3600, seconds);
+        Assert.DoesNotContain(RecordingPlan.Reference, seconds);
+        Assert.Equal($"{9.54:0.00} h", RecordingPlan.ReferenceDuration(500_000));
     }
 
     [Fact]

@@ -23,23 +23,22 @@ public sealed partial class MainWindow
         Grid.SetColumn(QuickSampling, stack ? 0 : 1);
         Grid.SetColumnSpan(QuickSampling, stack ? 5 : 1);
         QuickSampling.Margin = new Thickness(0, 0, 0, stack ? 4 : 0);
-        bool compact = width is >= 970 and < 1090;
+        bool compact = width is >= 950 and < 1050;
         QuickMode.Width = compact ? 90 : 98;
-        QuickDuration.Width = compact ? 134 : 140;
         QuickRate.Width = compact ? 100 : 108;
-        LogicToolbar.Spacing = compact ? 3 : 5;
+        LogicToolbar.Spacing = compact ? 4 : 5;
         LogicHeading.Visibility = ShowFlash(!_floating.ContainsKey(LogicLayout) && (stack ? width >= 530 : width >= 950));
         LogicHeading.Text = width < 580 ? "逻辑" : "逻辑分析仪";
         LogicLink.Visibility = ShowFlash(stack ? width >= 610 : width >= 860);
         LogicFile.Visibility = ShowFlash(_sampleStop == null && width >= 1240);
         foreach (var button in LogicToolbar.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>())
         {
-            int pad = compact ? 5 : width < 560 || !stack && width < 1120 ? 8 : 11;
+            int pad = compact ? 5 : width < 560 || !stack && width < 1080 ? 8 : 11;
             button.Padding = new Thickness(pad, 5, pad, 6);
             if (button.Content is StackPanel panel)
             {
-                panel.Spacing = compact ? 3 : 6;
-                panel.Children[0].Visibility = ShowFlash(width >= 970);
+                panel.Spacing = compact ? 4 : 6;
+                panel.Children[0].Visibility = ShowFlash(width >= 950);
             }
         }
     }

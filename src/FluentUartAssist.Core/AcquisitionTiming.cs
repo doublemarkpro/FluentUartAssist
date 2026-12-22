@@ -6,8 +6,10 @@ public sealed class AcquisitionTiming
 {
     public AcquisitionMode Mode { get; private set; }
     public bool Streaming => Mode == AcquisitionMode.Stream;
-    public SampleTiming Buffer { get; private set; } = new(1_000_000, 1 << 20);
-    public int StreamSeconds { get; private set; } = 60;
+    public SampleTiming Buffer { get; private set; } = new(1_000_000, 1_000_000, KeepDuration: true);
+    public bool FixedReference { get; set; }
+    public int StreamSeconds => FixedReference ? RecordingPlan.Reference : _streamSeconds;
+    private int _streamSeconds = 60;
     private long? _streamRate;
 
     public long Rate => Streaming ? _streamRate!.Value : Buffer.Rate;
@@ -22,15 +24,21 @@ public sealed class AcquisitionTiming
 
     public void ChangeRate(long rate)
     {
-        if (Streaming) _streamRate = rate;
-        else Buffer = Buffer.ChangeRate(rate, false);
+        if (Streaming) { _streamRate = rate; return; }
+        Buffer = Buffer.ChangeRate(rate, false);
+        // Stay on a time preset at the buffer limits. Keep explicit sample depths exact.
+        if (Buffer.KeepDuration && (Buffer.Depth == SampleTiming.MaxDepth || Buffer.Depth == SampleTiming.Minimum(false)))
+        {
+            var presets = Buffer.Durations(false);
+            Buffer = Buffer with { Depth = Buffer.Depth == SampleTiming.MaxDepth ? presets[0] : presets[^1] };
+        }
     }
 
     public void SelectDepth(int depth) => Buffer = new(Buffer.Rate, depth);
 
     // Only the mode selector can switch modes, even when both lists contain "1 min".
     public (int Value, string Label)[] Choices() => Streaming
-        ? RecordingPlan.Choices(Rate)
+        ? RecordingPlan.Choices()
         : Buffer.Durations(false).Select(depth => (depth, Buffer.DurationLabel(depth))).ToArray();
 
     public int Duration
@@ -38,8 +46,12 @@ public sealed class AcquisitionTiming
         get => Streaming ? StreamSeconds : Buffer.Depth;
         set
         {
-            if (Streaming) StreamSeconds = value;
-            else Buffer = new(Buffer.Rate, value, KeepDuration: true);
+            if (!Streaming) Buffer = new(Buffer.Rate, value, KeepDuration: true);
+            else
+            {
+                FixedReference = value == RecordingPlan.Reference;
+                if (!FixedReference) _streamSeconds = value;
+            }
         }
     }
 
