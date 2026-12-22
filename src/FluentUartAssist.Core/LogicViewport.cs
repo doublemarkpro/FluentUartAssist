@@ -19,6 +19,23 @@ public readonly record struct LogicViewport(long Left, long Right)
         return Fit(count, Left + Width * anchor + width * (.5 - anchor), width);
     }
 
+    private (int Column, int From, int To) EdgePixels(long sample, int columns, int stroke)
+    {
+        int x = (int)((sample - Left) * columns / Width);
+        int from = Math.Max(0, x - stroke / 2);
+        return (x, from, Math.Min(columns, from + stroke));
+    }
+
+    // A snapped marker belongs at the center of the transition, including a
+    // partial stroke clipped at the edge of the bitmap.
+    public double MarkerCenter(long sample, int columns, int stroke)
+    {
+        if (sample <= Left) return 0;
+        if (sample >= Right) return columns;
+        var (_, from, to) = EdgePixels(sample, columns, stroke);
+        return (from + to) / 2d;
+    }
+
     // The top and bottom rows are the only two signal levels. A transition
     // occupies the full height, including pulses shorter than one screen pixel.
     public void DrawSignal(LogicChannel channel, Span<uint> pixels, int columns, int stroke, uint color)
@@ -31,9 +48,7 @@ public readonly record struct LogicViewport(long Left, long Right)
         int cursor = 0;
         while (index < stop)
         {
-            int x = (int)((channel.Edges[index] - Left) * columns / Width);
-            int from = Math.Max(0, x - stroke / 2);
-            int to = Math.Min(columns, from + stroke);
+            var (x, from, to) = EdgePixels(channel.Edges[index], columns, stroke);
             bool high = channel.Initial ^ ((index & 1) != 0);
             Fill(pixels, columns, cursor, from, high ? 0 : height - stroke, stroke, color);
             Fill(pixels, columns, Math.Max(cursor, from), to, 0, height, color);

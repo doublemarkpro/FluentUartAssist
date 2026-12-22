@@ -1193,7 +1193,7 @@
             </Grid>
             </Grid>
             <Grid x:Name="PowerLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" Background="Transparent"
-                  AllowDrop="True" DragOver="PowerDragOver" Drop="PowerDrop" SizeChanged="PowerResized">
+                  AllowDrop="True" SizeChanged="PowerResized">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
                     <TextBlock x:Name="PowerHeading" Text="电源分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
                     <Button x:Name="PowerOpen" Grid.Column="1" Click="PickPower">

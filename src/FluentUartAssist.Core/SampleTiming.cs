@@ -27,7 +27,7 @@ public readonly record struct SampleTiming(long Rate, int Depth, bool KeepDurati
             long samples = Rate * us / 1_000_000;
             if (samples >= minimum && samples <= MaxDepth) sizes.Add((int)samples);
         }
-        return sizes.ToArray();
+        return sizes.Reverse().ToArray();
     }
 
     public string DurationLabel(int depth)

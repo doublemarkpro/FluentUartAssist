@@ -68,6 +68,10 @@ public sealed partial class MainWindow
                 QueuePowerDraw();
             };
             BindPowerPointers();
+            // File drops should also reach the page over controls with their own drag handlers.
+            PowerLayout.AddHandler(UIElement.DragEnterEvent, new DragEventHandler(PowerDragOver), true);
+            PowerLayout.AddHandler(UIElement.DragOverEvent, new DragEventHandler(PowerDragOver), true);
+            PowerLayout.AddHandler(UIElement.DropEvent, new DragEventHandler(PowerDrop), true);
             Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(PowerShortcut), true);
             PowerSupply.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) SetSupply(this, new()); };
             foreach (var input in new[] { PowerM1, PowerM2 })
@@ -101,22 +105,56 @@ public sealed partial class MainWindow
         args.Handled = true;
     }
 
+    private bool AcceptPowerDrop(DragEventArgs args)
+    {
+        if (_closed || _projectBusy || _powerJob != null) return false;
+        if (!args.DataView.Contains(StandardDataFormats.StorageItems) &&
+            (args.Handled || !args.DataView.Contains(StandardDataFormats.Text))) return false;
+        args.AcceptedOperation = DataPackageOperation.Copy;
+        args.Handled = true;
+        return true;
+    }
+
     private void PowerDragOver(object sender, DragEventArgs args)
     {
-        if (_powerJob == null && args.DataView.Contains(StandardDataFormats.StorageItems))
-            args.AcceptedOperation = DataPackageOperation.Copy;
+        if (AcceptPowerDrop(args)) args.DragUIOverride.Caption = "打开 DLOG 电源记录";
+    }
+
+    private static async Task<string?> PowerDropPathAsync(DataPackageView data)
+    {
+        string path;
+        if (data.Contains(StandardDataFormats.StorageItems))
+        {
+            if (await data.GetStorageItemsAsync() is not [var item] || !item.IsOfType(StorageItemTypes.File))
+                return null;
+            path = item.Path;
+        }
+        else
+        {
+            // Some file managers send just the path. Only accept one local drive path or file URI.
+            path = (await data.GetTextAsync()).Trim();
+            if (path.Length >= 2 && path[0] == '"' && path[^1] == '"') path = path[1..^1];
+            if (path.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || !uri.IsFile || uri.Host.Length != 0)
+                    return null;
+                path = uri.LocalPath;
+            }
+            if (!Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
+                path.AsSpan(2).ContainsAny(Path.GetInvalidPathChars()) || path.AsSpan(2).Contains(':')) return null;
+        }
+        return Path.GetExtension(path).Equals(".dlog", StringComparison.OrdinalIgnoreCase) ? path : null;
     }
 
     private async void PowerDrop(object sender, DragEventArgs args)
     {
-        if (_powerJob != null || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        if (!AcceptPowerDrop(args)) return;
         var pending = args.GetDeferral();
         string? path = null;
         try
         {
-            if (await args.DataView.GetStorageItemsAsync() is [StorageFile file] &&
-                file.FileType.Equals(".dlog", StringComparison.OrdinalIgnoreCase)) path = file.Path;
-            else Notify("请拖入一个 .dlog 文件。");
+            path = await PowerDropPathAsync(args.DataView);
+            if (path == null) Notify("请拖入一个 .dlog 文件。");
         }
         catch (Exception ex) { Notify("无法打开拖入的文件。" + ex.Message); }
         finally { pending.Complete(); }

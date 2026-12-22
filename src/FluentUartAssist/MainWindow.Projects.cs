@@ -13,14 +13,18 @@ public sealed partial class MainWindow
     private void ShowProjects(object sender, RoutedEventArgs args)
     {
         if (AnalysisBusy) { Notify("请等待当前分析任务完成。", InfoBarSeverity.Informational); return; }
-        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        bool logic = ReferenceEquals(sender, LogicProject);
+        var menu = new MenuFlyout
+        {
+            Placement = logic ? FlyoutPlacementMode.BottomEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedRight
+        };
         void Item(string text, RoutedEventHandler handler, bool enabled = true)
         {
             var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
             item.Click += handler;
             menu.Items.Add(item);
         }
-        if (ReferenceEquals(sender, LogicProject))
+        if (logic)
         {
             Item("打开波形 (.dsl / .fbwave)…", OpenCapture);
             Item("打开采集文件夹", (_, _) => { PrepareSampling(); BrowseSamples(this, new()); });

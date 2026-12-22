@@ -36,11 +36,20 @@ public sealed class LogicSamplingTests
         {
             var choice = second.ChangeRate(rate, continuous);
             var sizes = choice.Durations(continuous);
-            Assert.Equal(sizes.Order().Distinct(), sizes);
+            Assert.Equal(sizes.OrderDescending().Distinct(), sizes);
             Assert.All(sizes, n => Assert.InRange(n, SampleTiming.Minimum(continuous), SampleTiming.MaxDepth));
             Assert.Contains(choice.Depth, sizes);
             Assert.Equal(sizes.Length, sizes.Select(choice.DurationLabel).Distinct().Count());
         }
+    }
+
+    [Fact]
+    public void DurationMenuOrdersCustomDepthByTimeAcrossUnits()
+    {
+        var timing = new SampleTiming(1_000_000, 1_048_576);
+        var labels = timing.Durations(false).Select(timing.DurationLabel).ToArray();
+        Assert.Equal("30 s", labels[0]);
+        Assert.Equal(["2 s", "1.048576 s", "1 s", "500 ms"], labels.SkipWhile(s => s != "2 s").Take(4));
     }
 
     [Theory]

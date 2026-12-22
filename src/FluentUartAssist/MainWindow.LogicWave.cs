@@ -586,17 +586,23 @@ public sealed partial class MainWindow
         return (Math.Min(9, Math.Floor((height - 25) / 3)), 25);
     }
 
-    private void DrawSignal(Canvas lane, LogicChannel ch, Color color, int row)
+    private (double Scale, int X, int Width, int Stroke) SignalPixels()
     {
         // Paint at the monitor's native resolution. No line joins, miter spikes
         // or fractional pen widths when multiple edges land on the same pixel.
         double scale = LogicLayout.XamlRoot.RasterizationScale;
         int stroke = Math.Max(1, (int)Math.Round(1.4 * scale));
         int x = (int)Math.Round(Axis * scale);
+        int width = Math.Max(1, (int)Math.Round((Axis + WaveWidth) * scale) - x);
+        return (scale, x, width, stroke);
+    }
+
+    private void DrawSignal(Canvas lane, LogicChannel ch, Color color, int row)
+    {
+        var (scale, x, width, stroke) = SignalPixels();
         // Leave room for byte labels only when the decode layer is active.
         var (inset, bottom) = SignalInsets(lane.Height);
         int y = (int)Math.Round(inset * scale) - stroke / 2;
-        int width = Math.Max(1, (int)Math.Round((Axis + WaveWidth) * scale) - x);
         int height = (int)Math.Round((lane.Height - bottom - inset) * scale) + stroke;
         if (_waveRows.Count == row) _waveRows.Add(new Image { Stretch = Stretch.Fill, IsHitTestVisible = false });
         var image = _waveRows[row];

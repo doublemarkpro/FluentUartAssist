@@ -291,20 +291,31 @@ public sealed partial class MainWindow
         _flagHits.Clear();
         if (_timeMarks.Items.Length == 0) return;
         Mark(LogicFlags, $"标记 ({_timeMarks.Items.Length})", 10, 1, Axis - 12, ink);
-        foreach (var flag in LogicFlag.Arrange(_timeMarks, _left, _right, WaveWidth, _dragMark))
+        var (scale, origin, columns, stroke) = SignalPixels();
+        var view = CurrentView;
+        double Project(long sample) => view.MarkerCenter(sample, columns, stroke) / scale;
+        foreach (var flag in LogicFlag.Arrange(_timeMarks, _left, _right, columns / scale, _dragMark, Project))
         {
             int id = flag.Id;
             var brush = MarkBrush(id);
-            double x = Axis + flag.X;
+            double x = origin / scale + flag.X;
             bool selected = id == _timeMarks.Start || id == _timeMarks.End;
             double opacity = id == _dragMark ? 1 : selected ? .85 : .54;
-            Band(LogicPlot, brush, x, 0, 1, LogicPlot.Height, opacity, 2);
-            if (_timeline != null) Band(LinkedChart, brush, x, 0, 1, LinkedChart.ActualHeight, opacity);
-            double width = flag.Width, left = Axis + flag.Left;
-            if (width == 0) { Band(LogicFlags, brush, x, 16, 1, 7, .7); continue; }
+            // All segments share the same stroke center, including the linked trace.
+            void Segment(Canvas canvas, double startX, double top, double bottom, double alpha)
+            {
+                if (bottom <= top) return;
+                var line = new Line { X1 = startX, Y1 = top, X2 = x, Y2 = bottom,
+                    Stroke = brush, StrokeThickness = 1, Opacity = alpha, IsHitTestVisible = false };
+                Canvas.SetZIndex(line, 2);
+                Shape(canvas, line, 0, 0);
+            }
+            Segment(LogicPlot, x, 0, LogicPlot.Height, opacity);
+            if (_timeline != null) Segment(LinkedChart, x, 0, LinkedChart.ActualHeight, opacity);
+            double width = flag.Width, left = origin / scale + flag.Left;
+            if (width == 0) { Segment(LogicFlags, x, 16, 23, .7); continue; }
             _flagHits.Add((id, left, left + width));
-            Shape(LogicFlags, new Line { X1 = left + width / 2, Y1 = 18, X2 = x, Y2 = 23,
-                Stroke = brush, StrokeThickness = 1, IsHitTestVisible = false }, 0, 0);
+            Segment(LogicFlags, left + width / 2, 18, 23, 1);
             var badge = new Border { Background = brush, Opacity = selected ? .23 : .15,
                 Width = width, Height = 18, CornerRadius = new CornerRadius(4) };
             Shape(LogicFlags, badge, left, 0);

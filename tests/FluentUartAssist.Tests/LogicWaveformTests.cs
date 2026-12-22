@@ -8,6 +8,26 @@ public class LogicWaveformTests
     private const uint Ink = 0xFF3388DD;
 
     [Theory]
+    [InlineData(829, 1, 570)]
+    [InlineData(1036, 2, 832)]
+    [InlineData(1244, 2, 1)]
+    [InlineData(1658, 3, 999)]
+    public void MarkerAndLabelShareTheCenterOfTheRenderedEdge(int columns, int stroke, long offset)
+    {
+        var view = new LogicViewport(14723000, 14724000);
+        long sample = view.Left + offset;
+        var pixels = new uint[columns * 10];
+        view.DrawSignal(new LogicChannel(0, "", false, [sample]), pixels, columns, stroke, Ink);
+        var edge = Enumerable.Range(0, columns).Where(i => pixels[5 * columns + i] == Ink).ToArray();
+        double center = (edge[0] + edge[^1] + 1) / 2d;
+        double scale = columns / 829d;
+        var flag = Assert.Single(LogicFlag.Arrange(TimeMarkers.Empty.Add(sample), view.Left, view.Right,
+            829, 0, s => view.MarkerCenter(s, columns, stroke) / scale));
+        Assert.Equal(center, flag.X * scale, 8);
+        Assert.Equal(Math.Clamp(flag.X, 12, 817), flag.Left + flag.Width / 2, 8);
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]
     [InlineData(false, 2)]

@@ -3,12 +3,13 @@ namespace FluentUartAssist.Core;
 // Coordinates are relative to the waveform, independent of the channel header.
 public readonly record struct LogicFlag(int Id, double X, double Width, double Left)
 {
-    public static LogicFlag[] Arrange(TimeMarkers marks, long first, long last, double width, int dragging)
+    public static LogicFlag[] Arrange(TimeMarkers marks, long first, long last, double width, int dragging,
+        Func<long, double>? project = null)
     {
         if (last <= first || width <= 0) return [];
         const double gap = 3;
         double remaining = width + gap;
-        var flags = new List<LogicFlag>();
+        var flags = new List<(long Sample, LogicFlag Flag)>();
         // Only use priority to choose which labels fit. Crossing two cursors must also
         // exchange their visual order, even when both chips are wider than the gap.
         foreach (var m in marks.Items.Where(m => m.Sample >= first && m.Sample <= last)
@@ -17,12 +18,13 @@ public readonly record struct LogicFlag(int Id, double X, double Width, double L
             .ThenBy(m => m.Sample))
         {
             double w = Math.Max(24, 10 + m.Id.ToString().Length * 8);
-            double x = (m.Sample - first) * width / (last - first);
+            double x = project?.Invoke(m.Sample) ?? (m.Sample - first) * width / (last - first);
             if (w + gap <= remaining) remaining -= w + gap;
             else w = 0;
-            flags.Add(new(m.Id, x, w, x));
+            flags.Add((m.Sample, new(m.Id, x, w, x)));
         }
-        var result = flags.OrderBy(f => f.X).ThenBy(f => f.Id).ToArray();
+        // Different samples may project onto the same physical pixel.
+        var result = flags.OrderBy(f => f.Sample).ThenBy(f => f.Flag.Id).Select(f => f.Flag).ToArray();
         // Remove each chip's packed offset, then merge overlapping neighbours into
         // blocks with a common displacement. This keeps crowded labels centered.
         var blocks = new List<(int First, double Mean, int Count)>();

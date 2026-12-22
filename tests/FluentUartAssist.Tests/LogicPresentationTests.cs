@@ -92,6 +92,8 @@ public class LogicPresentationTests
         var crossed = LogicFlag.Arrange(m.Move(1,511850), 500000, 550000, 500, 1);
         Assert.Equal(new[] { 1, 2 }, crossed.Select(f => f.Id));
         Assert.True(crossed[0].Left < crossed[1].Left);
+        var samePixel = LogicFlag.Arrange(m, 0, 1048576, 1000, 0, s => new LogicViewport(0, 1048576).MarkerCenter(s, 1000, 1));
+        Assert.Equal(new[] { 3, 4, 2, 1, 6, 5 }, samePixel.Select(f => f.Id));
         var tiny = LogicFlag.Arrange(m, 0, 1048576, 30, 2);
         Assert.Equal(2, Assert.Single(tiny, f => f.Width > 0).Id);
         Assert.Empty(LogicFlag.Arrange(m, 0, 0, 500, 0));
