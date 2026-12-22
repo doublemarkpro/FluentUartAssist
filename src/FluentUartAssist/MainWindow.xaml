@@ -40,6 +40,13 @@
                         <SolidColorBrush x:Key="Transmit" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     </ResourceDictionary>
                 </ResourceDictionary.ThemeDictionaries>
+                <DataTemplate x:Key="FileDropHint">
+                    <Border Grid.Row="1" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top"
+                            Margin="0,12,0,0" CornerRadius="6" Padding="14,8" Background="{ThemeResource Paper}"
+                            BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}" BorderThickness="1">
+                        <TextBlock Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                    </Border>
+                </DataTemplate>
                 <Style x:Key="Panel" TargetType="Grid">
                     <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
                     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
@@ -447,7 +454,7 @@
                 <Button HorizontalAlignment="Center" Content="收回串口终端" Click="BringTerminalBack"/>
             </StackPanel>
             <Grid x:Name="DataLayout" Grid.Row="2" RowDefinitions="52,Auto,*,Auto" Visibility="Collapsed"
-                  AllowDrop="True" DragOver="DataDragOver" Drop="DataDrop" SizeChanged="ResizeDataLayout">
+                  Background="Transparent" SizeChanged="ResizeDataLayout">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
                     <TextBlock x:Name="DataHeading" Text="数据文件" Style="{StaticResource PageHeading}"/>
                     <SelectorBar x:Name="DataTabs" Grid.Column="1" SelectionChanged="ChangeDataTab" VerticalAlignment="Center">
@@ -672,7 +679,7 @@
                                 <Grid Grid.Row="1" x:Name="SectorMap" VerticalAlignment="Center" ColumnSpacing="3"/>
                                 <TextBlock Grid.Row="2" x:Name="SectorInfo" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                             </Grid>
-                            <Grid x:Name="FlashBootCard" Grid.Column="0" Style="{StaticResource Panel}" RowDefinitions="Auto,*" RowSpacing="8" Padding="12,9,12,12" AllowDrop="True" DragOver="FlashDragOver" Drop="FlashDrop" Tag="boot">
+                            <Grid x:Name="FlashBootCard" Grid.Column="0" Style="{StaticResource Panel}" RowDefinitions="Auto,*" RowSpacing="8" Padding="12,9,12,12" Tag="boot">
                                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
                                     <CheckBox x:Name="UseBoot" MinWidth="22" Padding="0" Click="FlashOption" AutomationProperties.Name="包含 BOOT"/>
                                     <TextBlock Grid.Column="1" x:Name="BootHeading" Text="BOOT  引导程序" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -694,7 +701,7 @@
                                     </Button>
                                 </Grid>
                             </Grid>
-                            <Grid x:Name="FlashAppCard" Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" RowSpacing="8" Padding="12,9,12,12" AllowDrop="True" DragOver="FlashDragOver" Drop="FlashDrop" Tag="image">
+                            <Grid x:Name="FlashAppCard" Grid.Column="1" Style="{StaticResource Panel}" RowDefinitions="Auto,*" RowSpacing="8" Padding="12,9,12,12" Tag="image">
                                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
                                     <CheckBox x:Name="UseApp" MinWidth="22" Padding="0" Click="FlashOption" AutomationProperties.Name="包含 APP"/>
                                     <TextBlock Grid.Column="1" x:Name="AppHeading" Text="APP  应用程序" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -1193,7 +1200,7 @@
             </Grid>
             </Grid>
             <Grid x:Name="PowerLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" Background="Transparent"
-                  AllowDrop="True" SizeChanged="PowerResized">
+                  SizeChanged="PowerResized">
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
                     <TextBlock x:Name="PowerHeading" Text="电源分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
                     <Button x:Name="PowerOpen" Grid.Column="1" Click="PickPower">
@@ -1270,18 +1277,13 @@
                         </ScrollViewer>
                     </Grid>
                 </Grid>
-                <Border x:Name="PowerDropHint" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False"
-                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0" CornerRadius="6" Padding="14,8"
-                        Background="{ThemeResource Paper}" BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}" BorderThickness="1">
-                    <TextBlock Text="松开以打开 DLOG 电源记录" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                </Border>
                 <Grid x:Name="PowerProgress" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Padding="8,3">
                     <ProgressRing Width="22" Height="22" IsActive="True"/>
                     <TextBlock Grid.Column="1" x:Name="PowerActivity" VerticalAlignment="Center"/>
                     <Button Grid.Column="2" Content="取消" Click="CancelPower"/>
                 </Grid>
             </Grid>
-            <Grid x:Name="LogicLayout" ColumnDefinitions="*,Auto" SizeChanged="SizeLogicDrawer" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" RowSpacing="5">
+            <Grid x:Name="LogicLayout" Background="Transparent" ColumnDefinitions="*,Auto" SizeChanged="SizeLogicDrawer" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" RowSpacing="5">
                 <Grid Grid.ColumnSpan="2" RowDefinitions="*,Auto" ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
                     <TextBlock x:Name="LogicHeading" Text="逻辑分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
                     <StackPanel Grid.Column="1" x:Name="QuickSampling" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
@@ -1324,7 +1326,7 @@
                 <StackPanel Grid.Row="1" x:Name="LogicEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                     <ContentControl Style="{StaticResource WorkspaceArt}" Template="{StaticResource LogicArt}"/>
                     <TextBlock Text="等待采集" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
-                    <TextBlock Text="连接设备后点击「开始」，或打开已有的 DSL 文件和波形快照" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" Margin="12,0"/>
+                    <TextBlock Text="连接设备后点击「开始」，或拖入 .dsl / .fbwave 波形文件" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" Margin="12,0"/>
                     <Button x:Name="LogicOpen" Click="OpenCapture" HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开波形"/></StackPanel>
                     </Button>

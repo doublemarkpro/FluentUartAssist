@@ -6,8 +6,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 using Windows.System;
 
 namespace FluentUartAssist;
@@ -21,7 +19,6 @@ public sealed partial class MainWindow
     private int? _m1, _m2;
     private double _powerY = 1;
     private bool _powerReady, _changingPower;
-    private PowerDropTarget? _powerDropTarget;
     private CancellationTokenSource? _powerJob;
     private readonly HashSet<string> _powerHidden = [];
     private Dictionary<string, uint> _powerColors = [];
@@ -69,15 +66,6 @@ public sealed partial class MainWindow
                 QueuePowerDraw();
             };
             BindPowerPointers();
-            PowerLayout.Loaded += (_, _) => SyncPowerDropTarget();
-            // During reparenting WinUI can deliver the old Unloaded after the new Loaded.
-            PowerLayout.Unloaded += (_, _) => { if (!PowerLayout.IsLoaded) ReleasePowerDropTarget(); };
-            PowerLayout.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => SyncPowerDropTarget());
-            SyncPowerDropTarget();
-            // File drops should also reach the page over controls with their own drag handlers.
-            PowerLayout.AddHandler(UIElement.DragEnterEvent, new DragEventHandler(PowerDragOver), true);
-            PowerLayout.AddHandler(UIElement.DragOverEvent, new DragEventHandler(PowerDragOver), true);
-            PowerLayout.AddHandler(UIElement.DropEvent, new DragEventHandler(PowerDrop), true);
             Root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler(PowerShortcut), true);
             PowerSupply.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) SetSupply(this, new()); };
             foreach (var input in new[] { PowerM1, PowerM2 })
@@ -109,69 +97,6 @@ public sealed partial class MainWindow
             default: return;
         }
         args.Handled = true;
-    }
-
-    private bool CanDropPower() => !_closed && !_exiting && !_projectBusy && _powerJob == null &&
-        PowerLayout.Visibility == Visibility.Visible && PowerLayout.XamlRoot != null;
-
-    private void ReleasePowerDropTarget()
-    {
-        _powerDropTarget?.Dispose();
-        _powerDropTarget = null;
-    }
-
-    private void SyncPowerDropTarget()
-    {
-        ReleasePowerDropTarget();
-        if (_closed || PowerLayout.Visibility != Visibility.Visible) return;
-        // Wait for WinUI to finish attaching the page to its main or independent window.
-        PowerLayout.DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_closed || !PowerLayout.IsLoaded || PowerLayout.Visibility != Visibility.Visible ||
-                PowerLayout.XamlRoot == null || _powerDropTarget != null) return;
-            _powerDropTarget = PowerDropTarget.Attach(PowerLayout, PowerDropHint, CanDropPower, ReceivePowerDrop);
-        });
-    }
-
-    private async void ReceivePowerDrop(string? path)
-    {
-        if (!CanDropPower()) return;
-        if (path == null) Notify("请拖入一个 .dlog 文件。");
-        else await LoadPowerAsync(path);
-    }
-
-    private bool AcceptPowerDrop(DragEventArgs args)
-    {
-        if (!CanDropPower()) return false;
-        if (!args.DataView.Contains(StandardDataFormats.StorageItems) &&
-            (args.Handled || !args.DataView.Contains(StandardDataFormats.Text))) return false;
-        args.AcceptedOperation = DataPackageOperation.Copy;
-        args.Handled = true;
-        return true;
-    }
-
-    private void PowerDragOver(object sender, DragEventArgs args)
-    {
-        if (AcceptPowerDrop(args)) args.DragUIOverride.Caption = "打开 DLOG 电源记录";
-    }
-
-    private static async Task<string?> PowerDropPathAsync(DataPackageView data)
-    {
-        if (!data.Contains(StandardDataFormats.StorageItems))
-            return PowerDropData.TextPath(await data.GetTextAsync());
-        return await data.GetStorageItemsAsync() is [var item] && item.IsOfType(StorageItemTypes.File)
-            ? PowerDropData.FilePath(item.Path) : null;
-    }
-
-    private async void PowerDrop(object sender, DragEventArgs args)
-    {
-        if (!AcceptPowerDrop(args)) return;
-        var pending = args.GetDeferral();
-        string? path;
-        try { path = await PowerDropPathAsync(args.DataView); }
-        catch (Exception ex) { Notify("无法打开拖入的文件。" + ex.Message); return; }
-        finally { pending.Complete(); }
-        ReceivePowerDrop(path);
     }
 
     private async void PickPower(object sender, RoutedEventArgs args)

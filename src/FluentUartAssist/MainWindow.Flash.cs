@@ -4,8 +4,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 
 namespace FluentUartAssist;
 
@@ -141,6 +139,7 @@ public sealed partial class MainWindow
         if (_flashKind is { } old) _flashProfiles[old] = CurrentFlash();
         _flashUpdating = true;
         var kind = (FlashBackend)FlashKind.SelectedIndex;
+        _fileDrops.GetValueOrDefault(FlashLayout)?.CancelPending();
         _flashKind = kind;
         FlashSettingsKind.SelectedIndex = FlashKind.SelectedIndex;
         FlashSaved.Text = "按当前会话保存在本机。";
@@ -269,31 +268,6 @@ public sealed partial class MainWindow
 
     private string[] FileTypes() => _flashKind == FlashBackend.C2000 ? [".out", ".elf"] :
         IsMsp ? [".hex", ".bin", ".a43", ".ihex"] : [".hex", ".bin"];
-
-    private void FlashDragOver(object sender, DragEventArgs args)
-    {
-        if (_flashTask != null || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        args.AcceptedOperation = DataPackageOperation.Copy;
-        args.DragUIOverride.Caption = ReferenceEquals(sender, FlashBootCard) ? "载入 BOOT" : IsDsp ? "载入固件" : "载入 APP";
-        args.Handled = true;
-    }
-
-    private async void FlashDrop(object sender, DragEventArgs args)
-    {
-        if (_flashTask != null || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        var pending = args.GetDeferral();
-        args.Handled = true;
-        var kind = _flashKind;
-        try
-        {
-            var items = await args.DataView.GetStorageItemsAsync();
-            if (_flashTask != null || _closed || kind != _flashKind) return;
-            if (items is [StorageFile file]) ImportFlash(ReferenceEquals(sender, FlashBootCard), file.Path);
-            else FlashLine("每个区域一次只接受一个文件。", "错误");
-        }
-        catch (Exception ex) { FlashLine(ex.Message, "错误"); }
-        finally { pending.Complete(); }
-    }
 
     private void ImportFlash(bool boot, string path)
     {

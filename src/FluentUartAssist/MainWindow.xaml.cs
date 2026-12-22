@@ -125,6 +125,7 @@ public sealed partial class MainWindow : Window
         };
         Root.SizeChanged += (_, _) => { SizeRail(); UpdateHeader(); };
         InitializeToolWindows();
+        InitializeFileDrops();
         InitializeTerminal();
         InitializeLibrary();
         BuildRail();
@@ -183,7 +184,7 @@ public sealed partial class MainWindow : Window
         SaveFlashProfiles();
         SavePreferences();
         _closed = true;
-        ReleasePowerDropTarget();
+        foreach (var drop in _fileDrops.Values) drop.Dispose();
         _benchSearch?.Cancel();
         if (_benchRecording) _benchRecorder.Stop();
         _logicJob?.Cancel();

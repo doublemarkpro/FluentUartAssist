@@ -1,8 +1,10 @@
 # FluentBench
 
-面向 Windows 的嵌入式调试工作台，原名 FluentUartAssist，使用 C#、WinUI 3 和 .NET 10。当前版本为 **2.10.9**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
+面向 Windows 的嵌入式调试工作台，原名 FluentUartAssist，使用 C#、WinUI 3 和 .NET 10。当前版本为 **2.10.10**，支持多窗口并行调试多个串口、快捷指令、自动收发、文件记录和双轴数据曲线。Modbus 主站支持多站多组轮询、寄存器解析与写入、监视表、趋势、报警及逐帧通信诊断。Modbus Slave 从站模拟器可模拟多个站号，通过 TCP、RTU、ASCII 与主站联调。支持动态从站和 Excel、CSV 设备点表。通用协议解析器可处理二进制串口帧，网络调试台支持 TCP 客户端、TCP 服务端、UDP 和 MQTT。
 
 **蓝牙调试**　在 Windows 上扫描、连接 BLE 外设，发现 GATT 服务和特征，按权限读写或订阅 Notify / Indicate。支持收发独立编码、HEX、自动分包、定时发送、快捷指令、原始字节日志导出和多会话。扫描时可按名称筛选，默认隐藏未命名设备。收发编码在各自右侧的菜单选择。详见[操作与实机验证](docs/发布说明-2.10.0.md)。
+
+**文件拖放**　FluentBench 使用普通权限即可接收管理员权限 RustyFiles 拖出的文件。把单个文件拖到对应工具，看到提示后松开。逻辑分析仪支持 .dsl 和 .fbwave，电源分析仪支持 .dlog，数据文件按当前引擎解析。固件请放在 BOOT、APP 或 C2000 固件映像卡片上，拖入只选择文件。文件需要当前用户可读。
 
 **数据文件**　在「文件解析」里拖入二进制记录文件，定位记录或导出 CSV。在「文件生成」里预览并生成模拟记录。同名时可确认覆盖或取消，成功后自动切回解析页回读。首次信任本地扩展后，下次打开数据文件页会自动连接，可在「引擎」菜单中关闭。定长格式可用 `.fbdata` 模板自定义，已有解析库可通过本地扩展接入。详见 [模板示例与接口说明](docs/数据文件扩展.md)。
 
@@ -38,7 +40,7 @@
 
 **UART 参数识别和解码质量**　点击「解码 → 解码设置」，选择 UART 或 Modbus RTU 的串口通道并点击「识别串口参数」。点击候选填入，核对后应用。点「解码」面板里的正常率，按通道查看当前报文的异常原因。
 
-[2.10.9 发布说明](docs/发布说明-2.10.9.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
+[2.10.10 发布说明](docs/发布说明-2.10.10.md) · [打包与更新](docs/打包与更新.md) · [版本计划](docs/版本计划.md) · [串口验收清单](docs/验收-1.0.4.md) · [完整界面设计稿](docs/设计路线.md)
 
 ## 快速上手
 
@@ -61,7 +63,7 @@
 17. 打开「网络调试」，在两次独立会话中分别选择 TCP 服务端和客户端，使用同一本机端口联调。MQTT 支持 3.1.1、QoS 0 和可选 TLS。
 18. 拖出左侧网络图标或「网络调试」页标题，也可点「独立窗口」。点「与串口并排」可让终端在左、网络在右。关闭独立窗口或点「收回主窗口」保留连接和收发记录。要停止网络通信，请点「断开」。
 
-## 2.10.9 的使用边界
+## 2.10.10 的使用边界
 
 - 数据文件的通用模板适用于固定前缀和定长记录，单次生成上限 2 GiB。本地扩展以当前用户权限运行，仅加载可信程序。
 
@@ -81,7 +83,7 @@
 - Modbus 工作区支持串口 RTU、ASCII 和独立 TCP 连接。报文生成器仍通过终端串口发送。批量发送和自动应答收起后继续运行，可从发送区停止。
 - TCP 从站默认仅限本机，必须手动启动监听。串口从站与串口主站请分别使用不同会话和相互连接的串口。每个会话单独保存从站配置，停止时保留写入数据。
 - 通用协议解析按解转义后整帧的字节偏移取值，最多 4096 字节。网络调试台的 TCP 日志按接收块显示，可把最近一个 RX 块送入协议解析框。
-- 2.10.9 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
+- 2.10.10 的更新清单有项目签名，Windows EXE 尚未进行 Authenticode 签名。安装前可按[打包与更新](docs/打包与更新.md)核对附件。
 
 ## 编译与测试
 
@@ -90,7 +92,7 @@
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.10.9-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.10.10-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

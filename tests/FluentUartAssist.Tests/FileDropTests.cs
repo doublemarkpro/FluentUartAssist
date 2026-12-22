@@ -6,7 +6,7 @@ using Xunit;
 
 namespace FluentUartAssist.Tests;
 
-public sealed class PowerDropTests
+public sealed class FileDropTests
 {
     [Theory]
     [InlineData("default.dlog")]
@@ -16,21 +16,32 @@ public sealed class PowerDropTests
     [InlineData("https://example.org/default.dlog")]
     [InlineData("D:\\log.dlog\r\nD:\\log.dlog")]
     [InlineData("D:\\log.txt:other.dlog")]
-    [InlineData("D:\\log.dlog.txt")]
-    public void TextMustBeOneLocalDlogPath(string text) => Assert.Null(PowerDropData.TextPath(text));
+    [InlineData("file:///D:/log.dlog?path=1")]
+    [InlineData("file:///D:/log%0Adata.dlog")]
+    [InlineData(@"D:\folder\")]
+    [InlineData("D:\\file.bin\0D:\\file.bin")]
+    public void TextMustBeOneLocalPath(string text) => Assert.Null(FileDropData.TextPath(text));
 
-    [Fact]
-    public void NativeFileListAndTextUseTheSamePathRules()
+    [Theory]
+    [InlineData("记录 01.DLOG")]
+    [InlineData("capture.dsl")]
+    [InlineData("demo.fbwave")]
+    [InlineData("boot.bin")]
+    [InlineData("APP.HEX")]
+    [InlineData("DSP.out")]
+    [InlineData("events.dat")]
+    [InlineData("NO_EXTENSION")]
+    public void NativeFileListAndTextUseTheSamePathRules(string name)
     {
         if (!OperatingSystem.IsWindows()) return;
-        const string path = @"D:\项目\记录 01.DLOG";
+        string path = @"D:\项目\" + name;
         var source = new DragData([path], @"D:\another.dlog");
-        Assert.True(PowerDropData.Supported(source));
+        Assert.True(FileDropData.Supported(source));
         Assert.Equal(0, source.Reads);
-        Assert.Equal(path, PowerDropData.Read(source));
+        Assert.Equal(path, FileDropData.Read(source));
         Assert.Equal(1, source.Reads);
-        Assert.Equal(path, PowerDropData.Read(new DragData(null, $" \"{path}\"\r\n")));
-        Assert.Equal(path, PowerDropData.Read(new DragData(null, new Uri(path).AbsoluteUri)));
+        Assert.Equal(path, FileDropData.Read(new DragData(null, $" \"{path}\"\r\n")));
+        Assert.Equal(path, FileDropData.Read(new DragData(null, new Uri(path).AbsoluteUri)));
     }
 
     [Fact]
@@ -38,10 +49,11 @@ public sealed class PowerDropTests
     {
         if (!OperatingSystem.IsWindows()) return;
         const string path = @"C:\data\default.dlog";
-        Assert.Null(PowerDropData.Read(new DragData([path, path], path)));
-        Assert.Null(PowerDropData.Read(new DragData([path + ".zip"], path)));
-        Assert.Null(PowerDropData.Read(new DragData(null, null)));
-        Assert.False(PowerDropData.Supported(new DragData(null, null)));
+        Assert.Null(FileDropData.Read(new DragData([path, path], path)));
+        Assert.Equal(path + ".zip", FileDropData.Read(new DragData([path + ".zip"], path)));
+        Assert.Null(FileDropData.Read(new DragData(["relative.bin"], path)));
+        Assert.Null(FileDropData.Read(new DragData(null, null)));
+        Assert.False(FileDropData.Supported(new DragData(null, null)));
     }
 
     // Minimal shell payload. GetData hands ownership of its HGLOBAL to the receiver.

@@ -4,7 +4,6 @@ using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -236,29 +235,6 @@ public sealed partial class MainWindow
             if (await PickOpen("*") is string path && !_closed) await LoadDataInput(path);
         }
         catch (Exception ex) { DataStatus(ex.Message, true); }
-    }
-
-    private void DataDragOver(object sender, DragEventArgs args)
-    {
-        if (_dataWork == null && args.DataView.Contains(StandardDataFormats.StorageItems))
-            args.AcceptedOperation = DataPackageOperation.Copy;
-    }
-
-    private async void DataDrop(object sender, DragEventArgs args)
-    {
-        if (_dataWork != null || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
-        var deferral = args.GetDeferral();
-        string? path = null;
-        try
-        {
-            if (await args.DataView.GetStorageItemsAsync() is [StorageFile file]) path = file.Path;
-            else DataStatus("请拖入一个数据文件。", true);
-        }
-        catch (Exception ex) { DataStatus(ex.Message, true); }
-        finally { deferral.Complete(); }
-        if (path == null || _dataWork != null) return;
-        DataTabs.SelectedItem = DataParseTab;
-        await LoadDataInput(path);
     }
 
     private Task LoadDataInput(string path) => DataTask("正在读取数据…", async token =>

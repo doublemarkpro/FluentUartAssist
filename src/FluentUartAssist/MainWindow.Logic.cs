@@ -120,13 +120,17 @@ public sealed partial class MainWindow
 
     private void CancelLogic(object sender, RoutedEventArgs args) => (_projectJob ?? _logicJob)?.Cancel();
 
+    private static readonly string[] LogicFileTypes = [".dsl", ".fbwave"];
+
     private async void OpenCapture(object sender, RoutedEventArgs args) => await PickLogic();
 
-    private async Task PickLogic()
+    private Task PickLogic() => OpenLogicFile(null);
+
+    private Task OpenLogicFile(string? path)
     {
-        await LogicWork("读取采集文件", async token =>
+        return LogicWork("读取采集文件", async token =>
         {
-            var path = await PickOpen(".dsl", ".fbwave");
+            path ??= await PickOpen(LogicFileTypes);
             if (path == null || _closed) return;
             var cap = await Task.Run(() => LogicCapture.Open(path, token), token);
             token.ThrowIfCancellationRequested();

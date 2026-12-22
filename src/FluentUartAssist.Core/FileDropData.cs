@@ -4,10 +4,12 @@ using System.Text;
 
 namespace FluentUartAssist.Core;
 
-public static class PowerDropData
+public static class FileDropData
 {
+    // Format checks belong to the destination. A shell file list may include a UNC path.
     public static string? FilePath(string path) =>
-        Path.IsPathFullyQualified(path) && Path.GetExtension(path).Equals(".dlog", StringComparison.OrdinalIgnoreCase)
+        path.Length is > 0 and <= 32767 && Path.IsPathFullyQualified(path) &&
+        !path.AsSpan().ContainsAny(Path.GetInvalidPathChars()) && !Path.EndsInDirectorySeparator(path)
             ? path : null;
 
     // Text from a file manager must be one local drive path, optionally quoted or a file URI.
@@ -18,12 +20,12 @@ public static class PowerDropData
         if (path.AsSpan().ContainsAny('\r', '\n', '\0')) return null;
         if (path.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
-            if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || !uri.IsFile || uri.Host.Length != 0)
+            if (!Uri.TryCreate(path, UriKind.Absolute, out var uri) || !uri.IsFile || uri.Host.Length != 0 ||
+                uri.Query.Length != 0 || uri.Fragment.Length != 0)
                 return null;
             path = uri.LocalPath;
         }
-        if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
-            path.AsSpan(2).ContainsAny(Path.GetInvalidPathChars()) || path.AsSpan(2).Contains(':')) return null;
+        if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path.AsSpan(2).Contains(':')) return null;
         return FilePath(path);
     }
 
