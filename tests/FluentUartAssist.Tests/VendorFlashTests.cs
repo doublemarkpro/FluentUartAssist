@@ -23,6 +23,42 @@ public sealed class VendorFlashTests : IDisposable
         "ignored for hex", 2, 0, 0, 0, true) { Layout = StmLayout.Page1K };
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void JFlashConnectionUsesOnlyCommanderWithoutAnyImage(bool useProject)
+    {
+        var o = Options(FlashBackend.JFlash);
+        File.Delete(o.Boot);
+        File.Delete(o.File);
+        o = o with { Model = " stm32f407vg ", Config = useProject ? o.Config : "",
+            Slots = useProject ? 2 : -1, File = useProject ? o.File : "", Boot = "", Tool = Save("JFlash.exe", "") };
+        Assert.Throws<FileNotFoundException>(() => FlashPlan.Prepare(o, FlashOperation.Identify));
+        Save("JLink.exe", "");
+        using var plan = FlashPlan.Prepare(o, FlashOperation.Identify);
+        Assert.Empty(plan.Blocks);
+        var command = Assert.Single(plan.Commands);
+        Assert.Equal(MspStep.None, command.Step);
+        Assert.Equal("Connect", command.Commander);
+        Assert.Null(command.Readback);
+        Assert.Equal(new[] { "-Device", useProject ? "STM32F103C8" : "STM32F407VG", "-If", "SWD", "-Speed", "1000",
+            "-NoGui", "1", "-ExitOnError", "1", "-SelectEmuBySN", "1234", "-CommandFile" }, command.Arguments);
+    }
+
+    [Fact]
+    public void ConnectionRequiresValidModelAndDoesNotRelaxProgrammingChecks()
+    {
+        var o = Options(FlashBackend.JFlash) with { Config = "", Model = "STM32F103C8", Probe = "" };
+        using var connection = FlashPlan.Prepare(o, FlashOperation.Identify, true);
+        Assert.DoesNotContain("-SelectEmuBySN", connection.Commands.Single().Arguments);
+        foreach (string model in new[] { "", "F2806", "STM32F103C8\nExit" })
+            Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Model = model }, FlashOperation.Identify, true));
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Probe = "X" }, FlashOperation.Identify, true));
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Config = Save("bad.jflash","Device=other") }, FlashOperation.Identify, true));
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o, FlashOperation.Program, true));
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Config = Save("ok.jflash","Device=STM32F103C8"), Boot = "" }, FlashOperation.Program, true));
+    }
+
+    [Theory]
     [InlineData(FlashBackend.JFlash)]
     [InlineData(FlashBackend.CubeStLink)]
     [InlineData(FlashBackend.CubeJLink)]

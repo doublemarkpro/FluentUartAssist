@@ -43,7 +43,13 @@ public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments
                     if (!string.IsNullOrWhiteSpace(row)) report(row);
             }
             await Task.WhenAll(Drain(child.StandardOutput), Drain(child.StandardError), child.WaitForExitAsync()).ConfigureAwait(false);
-            if (child.ExitCode != 0) throw new IOException($"{Label} · 厂商工具返回 {child.ExitCode}。请核对驱动、工程和授权，检查实际芯片状态。");
+            if (child.ExitCode != 0)
+            {
+                string hint = Step == MspStep.None && Commander != null
+                    ? "请核对芯片型号、J-Link 序列号、目标供电和 SWD 接线。"
+                    : "请核对驱动、工程和授权，检查实际芯片状态。";
+                throw new IOException($"{Label} · 厂商工具返回 {child.ExitCode}。{hint}");
+            }
             if (output != null) Readback!.Check(FirmwareFile.ReadLimited(output));
         }
         finally

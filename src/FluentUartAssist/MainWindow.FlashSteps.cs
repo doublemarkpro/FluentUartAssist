@@ -88,7 +88,6 @@ public sealed partial class MainWindow
 
     private void RenderDspMap(string model, C2000Image? image)
     {
-        DspChip.Content = model;
         SectorMap.Children.Clear();
         SectorMap.ColumnDefinitions.Clear();
         int count = model == "F2806" ? 4 : 8;
@@ -203,6 +202,7 @@ public sealed partial class MainWindow
     private void EnableFlash(bool enable)
     {
         FlashKind.IsEnabled = FlashId.IsEnabled = FlashRead.IsEnabled = DspChip.IsEnabled =
+            JLinkDevice.IsEnabled = DspAdapter.IsEnabled = FlashDsp.IsEnabled = FlashDspProbe.IsEnabled =
             FlashStart.IsEnabled = FlashClear.IsEnabled = FlashOperations.IsEnabled = FlashSettingsLink.IsEnabled =
             FlashScope.IsEnabled = FlashFrom.IsEnabled = FlashTo.IsEnabled = FlashSettingsKind.IsEnabled =
             FlashBoth.IsEnabled = FlashJustApp.IsEnabled = FlashJustBoot.IsEnabled = enable;

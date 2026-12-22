@@ -60,26 +60,51 @@ public sealed partial class FlashPlan
         }
     }
 
-    private void BuildJFlash(FlashOptions o, MspStep steps, List<Slot> files)
+    private string JFlashPart(FlashOptions o, bool connectOnly)
     {
-        if (!o.Config.EndsWith(".jflash", StringComparison.OrdinalIgnoreCase) || files.Any(s => s.File.Path.Contains(',')))
-            throw new InvalidDataException("请选择 .jflash 工程，固件路径不能含逗号。");
+        if (connectOnly && string.IsNullOrWhiteSpace(o.Config))
+        {
+            string model = o.Model.Trim().ToUpperInvariant();
+            if (!Regex.IsMatch(model, @"\ASTM32[A-Z0-9][A-Z0-9_-]{2,40}\z"))
+                throw new InvalidDataException("请在顶部输入 J-Link 支持的 STM32 型号，或在设置中选择 .jflash 工程。连接测试无需固件。");
+            return model;
+        }
+        if (!o.Config.EndsWith(".jflash", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("请在设置 → 固件烧录中选择匹配的 .jflash 工程。");
         Hold(o.Config);
         var config = Encoding.UTF8.GetString(FirmwareFile.ReadLimited(o.Config, 2 * 1048576));
         var chip = Regex.Match(config, @"(?im)^\s*(?:ChipName|DeviceName|Device)\s*=[^\r\n]*?\b(STM32[A-Z0-9_\-]+)");
         if (!chip.Success) throw new InvalidDataException("工程未声明 STM32 芯片，请先用 J-Flash 保存内部 Flash 工程。");
-        Target = $"J-Flash · {chip.Groups[1].Value}";
-        var project = new List<string>();
-        if (o.Probe.Length > 0)
+        return chip.Groups[1].Value;
+    }
+
+    private void BuildJFlash(FlashOptions o, MspStep steps, List<Slot> files, bool offline)
+    {
+        bool connectOnly = steps == MspStep.None;
+        string part = JFlashPart(o, connectOnly);
+        if (files.Any(s => s.File.Path.Contains(','))) throw new InvalidDataException("固件路径不能含逗号。");
+        Target = $"J-Flash · {part}";
+        if (!offline && (connectOnly || (steps & (MspStep.Erase | MspStep.Blank)) != 0))
         {
-            if (!Regex.IsMatch(o.Probe, @"\A[0-9]{1,12}\z")) throw new InvalidDataException("J-Link 序列号必须是数字。");
-            project.Add("-usb" + o.Probe);
+            string tool = Path.Combine(Path.GetDirectoryName(o.Tool)!, "JLink.exe");
+            if (!File.Exists(tool)) throw new FileNotFoundException("未找到同目录的 JLink.exe，请检查 SEGGER J-Link 安装路径。", tool);
+            Hold(tool);
         }
+        if (o.Probe.Length > 0 && !Regex.IsMatch(o.Probe, @"\A[0-9]{1,12}\z"))
+            throw new InvalidDataException("J-Link 序列号必须是数字。");
+        string[] probe = o.Probe.Length == 0 ? [] : ["-SelectEmuBySN", o.Probe];
+        string[] options = ["-Device", part, "-If", "SWD", "-Speed", "1000", "-NoGui", "1", "-ExitOnError", "1"];
+        if (connectOnly)
+        {
+            // J-Flash -openprj can reopen the last data file. Give Commander only a device and a connection request.
+            Details.Add("J-Link Commander · SWD 1000 kHz · 仅测试连接，测试结束后释放探针。");
+            Commands.Add(new(MspStep.None, "测试 SWD 连接", [.. options, .. probe, "-CommandFile"], Commander: "Connect"));
+            return;
+        }
+        var project = new List<string>();
+        if (o.Probe.Length > 0) project.Add("-usb" + o.Probe);
         project.Add("-openprj" + o.Config);
-        string part = chip.Groups[1].Value;
-        string[] probe = o.Probe.Length == 0 ? [] : ["-SelectEmuBySN",o.Probe];
-        string[] commander = ["-Device", part, "-If", "SWD", "-Speed", "1000", "-NoGui", "1",
-            "-ExitOnError","1", "-AutoConnect","1", .. probe, "-CommandFile"];
+        string[] commander = [.. options, "-AutoConnect", "1", .. probe, "-CommandFile"];
         if (steps.HasFlag(MspStep.Erase))
         {
             var map = StmErase.Project(part,o.Layout);
@@ -96,7 +121,6 @@ public sealed partial class FlashPlan
             Warning = $"J-Link Commander · SWD · {label}\n{script}请核对芯片与扇区，扇区内其他数据会丢失。";
             Commands.Add(new(MspStep.Erase,label,commander,null,script.ToString()));
         }
-        if (steps == MspStep.None) Commands.Add(new(MspStep.None, "连接", [.. project, "-connect", "-exit"]));
         foreach (var step in MspWorkflow.Order.Where(s => steps.HasFlag(s)))
         {
             if (step is MspStep.Write or MspStep.Verify)
@@ -117,18 +141,42 @@ public sealed partial class FlashPlan
         }
     }
 
-    private void BuildDsp(FlashOptions o, FlashOperation op, MspStep steps)
+    private string PrepareDspConfig(FlashOptions o, bool preview, bool offline)
+    {
+        var probe = o.EffectiveDspProbe;
+        if (probe == C2000Probe.Custom)
+        {
+            if (!o.Config.EndsWith(".ccxml", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("请选择自定义 .ccxml 目标配置，或改选 XDS200 等自动配置。");
+            Hold(o.Config);
+            C2000Image.CheckTarget(FirmwareFile.ReadLimited(o.Config, 2 * 1048576), o.Model);
+            ConnectionInfo = "自定义配置 · " + o.Config;
+            return o.Config;
+        }
+        var config = C2000Target.Create(o.Model, probe);
+        ConnectionInfo = $"{probe} USB · 自动配置 · 仅连接一个对应探针";
+        if (preview) return "";
+        if (!offline) C2000Target.CheckInstallation(o.Tool, config);
+        var xml = Encoding.UTF8.GetBytes(config.ToString());
+        string path = Path.Combine(Path.GetTempPath(), $"FluentBench-{Guid.NewGuid():N}.ccxml");
+        using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            _generatedConfig = path;
+            file.Write(xml);
+        }
+        Hold(path);
+        if (!FirmwareFile.ReadLimited(path, 2 * 1048576).AsSpan().SequenceEqual(xml))
+            throw new InvalidDataException("自动生成的目标配置已改变，请重试。");
+        return path;
+    }
+
+    private void BuildDsp(FlashOptions o, FlashOperation op, MspStep steps, bool offline)
     {
         if (op == FlashOperation.Identify) throw new InvalidOperationException("请在 CCS 中检查 XDS 连接。");
         Target = o.Model;
-        if (op != FlashOperation.Preview || o.Config.Length > 0)
-        {
-            if (!o.Config.EndsWith(".ccxml", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("请在设置 → 固件烧录中选择 .ccxml 目标配置。");
-            Hold(o.Config);
-            Target = C2000Image.CheckTarget(FirmwareFile.ReadLimited(o.Config, 2 * 1048576), o.Model);
-        }
-        string[] connect = ["flash", "-c", o.Config, "-t", "180", "-e"];
+        string config = PrepareDspConfig(o, op == FlashOperation.Preview, offline);
+        Details.Add($"{Target} · {ConnectionInfo}");
+        string[] connect = ["flash", "-c", config, "-t", "180", "-e"];
         if (steps != MspStep.Reset)
         {
             if (Path.GetExtension(o.File).ToLowerInvariant() is not (".out" or ".elf") || o.File.Contains(','))
@@ -137,14 +185,14 @@ public sealed partial class FlashPlan
             var bytes = FirmwareFile.ReadLimited(o.File);
             var img = C2000Image.Parse(bytes, o.Model);
             Details.Add($"{Path.GetFileName(o.File)}  ·  {img.Format}  ·  {img.WordCount:N0} 字\nSHA-256  {Convert.ToHexString(SHA256.HashData(bytes))}");
-            Details.Add($"{Target}  ·  扇区 {img.Sectors}  ·  {Path.GetFileName(o.Config)}");
+            Details.Add($"{Target}  ·  扇区 {img.Sectors}");
             if (steps.HasFlag(MspStep.Erase))
             {
                 var selection = new List<string>();
                 foreach (char c in Target == "F2806" ? "ABCD" : "ABCDEFGH")
                     selection.AddRange(["-s", $"FlashSector{c}={(img.Sectors.Contains(c) ? 1 : 0)}"]);
                 Commands.Add(new(MspStep.Erase, "扇区 " + img.Sectors, [.. connect, .. selection, "-b", "Erase"]));
-                Warning = $"将整扇区擦除 {img.Sectors}，扇区内未写入的内容会丢失。请核对 .ccxml、探针及板上时钟。";
+                Warning = $"将整扇区擦除 {img.Sectors}，扇区内未写入的内容会丢失。";
             }
             if (steps.HasFlag(MspStep.Blank))
             {
@@ -152,7 +200,7 @@ public sealed partial class FlashPlan
                 {
                     int start = 0x3F6000 - (sector - 'A') * 0x2000;
                     Commands.Add(new(MspStep.Blank, "扇区 " + sector,
-                        ["memory", "-c", o.Config, "-t", "180", "-s", "16", "-r", $"0x{start:X},0x2000", "-o"],
+                        ["memory", "-c", config, "-t", "180", "-s", "16", "-r", $"0x{start:X},0x2000", "-o"],
                         new(start, 0x4000, null, 2)));
                 }
             }

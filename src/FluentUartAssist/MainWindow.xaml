@@ -632,6 +632,9 @@
                         <ComboBoxItem Content="STM32 · J-Link / Cube"/>
                     </ComboBox>
                     <TextBlock Grid.Column="2" x:Name="FlashTarget" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBox Grid.Column="2" x:Name="JLinkDevice" Width="245" HorizontalAlignment="Right" VerticalAlignment="Center"
+                             Visibility="Collapsed" PlaceholderText="连接型号，如 STM32F103C8" AutomationProperties.Name="J-Link 连接型号"
+                             ToolTipService.ToolTip="仅测试 SWD 连接。烧录仍需在设置中选择 .jflash 工程。" TextChanged="JLinkDeviceChanged"/>
                     <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
                         <Button x:Name="FlashId" Content="识别" Click="FlashAction" Tag="Identify"/>
                         <Button x:Name="FlashRead" Content="读取" Click="ShowFlashMemory"/>
@@ -661,9 +664,12 @@
                         </Grid>
                         <Grid Grid.Row="1" x:Name="FlashFiles" ColumnDefinitions="*,*" ColumnSpacing="10" Height="178">
                             <Grid x:Name="DspMap" Style="{StaticResource Panel}" RowDefinitions="Auto,*,Auto" Padding="12,9,12,12" Visibility="Collapsed">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock Text="Flash 扇区" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    <Button Grid.Column="1" x:Name="DspChip" Click="FlashGoSettings" Content="F2806" ToolTipService.ToolTip="前往设置选择目标芯片"/>
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                    <TextBlock x:Name="DspHeading" Text="目标配置" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" x:Name="DspChip" Width="110" AutomationProperties.Name="目标芯片"
+                                              ToolTipService.ToolTip="目标芯片" SelectionChanged="ChangeDsp"/>
+                                    <ComboBox Grid.Column="2" x:Name="DspAdapter" Width="126" AutomationProperties.Name="烧录器"
+                                              ToolTipService.ToolTip="选择 USB 探针，或在设置中指定 .ccxml" SelectionChanged="ChangeDsp"/>
                                 </Grid>
                                 <Grid Grid.Row="1" x:Name="SectorMap" VerticalAlignment="Center" ColumnSpacing="3"/>
                                 <TextBlock Grid.Row="2" x:Name="SectorInfo" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
@@ -2136,12 +2142,13 @@
                                         <Button x:Name="EndFetTest" Click="StopFlash" Content="停止" Visibility="Collapsed"/>
                                     </StackPanel>
                                     <TextBlock x:Name="FetStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" Visibility="Collapsed"/>
-                                    <Grid x:Name="FlashConfigRow" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                                        <ComboBox x:Name="FlashDsp" SelectedIndex="0" Width="120">
-                                            <ComboBoxItem Content="F2806"/><ComboBoxItem Content="F28035"/>
-                                        </ComboBox>
-                                        <TextBox Grid.Column="1" x:Name="FlashConfig"/>
-                                        <Button Grid.Column="2" Content="浏览" Click="PickFlash" Tag="config"/>
+                                    <Grid x:Name="DspSettings" ColumnDefinitions="*,*" ColumnSpacing="6" Visibility="Collapsed">
+                                        <ComboBox x:Name="FlashDsp" Header="目标芯片" HorizontalAlignment="Stretch" SelectionChanged="ChangeDsp"/>
+                                        <ComboBox Grid.Column="1" x:Name="FlashDspProbe" Header="烧录器" HorizontalAlignment="Stretch" SelectionChanged="ChangeDsp"/>
+                                    </Grid>
+                                    <Grid x:Name="FlashConfigRow" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                        <TextBox x:Name="FlashConfig"/>
+                                        <Button Grid.Column="1" Content="浏览" Click="PickFlash" Tag="config"/>
                                     </Grid>
                                     <TextBlock x:Name="FlashHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                                 </StackPanel>

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml.Linq;
 using FluentUartAssist.Core;
 using Xunit;
 
@@ -194,6 +195,56 @@ public sealed class FlashTests : IDisposable
         BitConverter.GetBytes(address).CopyTo(data, 30);
         data[38] = 1; data[42] = 70; data[62] = 32;
         return data;
+    }
+
+    [Theory]
+    [InlineData(C2000Probe.XDS200, "TIXDS2XXUSB", "tixds560")]
+    [InlineData(C2000Probe.XDS110, "TIXDS110", "tixds510")]
+    [InlineData(C2000Probe.XDS100v2, "TIXDS100v2", "tixds100v2")]
+    public void C2000AutomaticConfigurationIsSharedAndTemporary(C2000Probe probe, string connection, string driver)
+    {
+        foreach (string model in new[] { "F2806", "F28035" })
+        {
+            var o = Plan(FlashBackend.C2000, Save("sample.out", Coff(0x3F0000)), "obsolete.ccxml")
+                with { Model = model, DspProbe = probe };
+            using var preview = FlashPlan.Prepare(o, FlashOperation.Preview);
+            Assert.Empty(preview.Commands);
+            string path;
+            using (var plan = FlashPlan.Prepare(o, FlashOperation.Program, true))
+            {
+                path = plan.Commands.First().Arguments[2];
+                Assert.Equal(MspWorkflow.Order, plan.Commands.Select(c => c.Step));
+                Assert.All(plan.Commands, c => Assert.Equal(new[] { "-c", path }, c.Arguments[1..3]));
+                Assert.Equal(model, C2000Image.CheckTarget(File.ReadAllBytes(path), model));
+                var references = XDocument.Load(path).Descendants("instance").Select(x => (string)x.Attribute("href")!).ToArray();
+                Assert.Equal($"connections/{connection}_Connection.xml", references[0]);
+                Assert.Equal($"drivers/{driver}c28x.xml", references[1]);
+                Assert.Equal(model == "F28035" ? 4 : 3, references.Length);
+                if (model == "F28035") Assert.Equal($"drivers/{driver}cla.xml", references[2]);
+                Assert.Throws<IOException>(() => File.OpenWrite(path));
+                Assert.Contains(probe.ToString(), plan.ConnectionInfo);
+                Assert.DoesNotContain(o.Config, plan.ConnectionInfo);
+            }
+            Assert.False(File.Exists(path));
+        }
+    }
+
+    [Fact]
+    public void C2000DefaultsToXds200ButKeepsManualProfilesAndRejectsIncompleteTargets()
+    {
+        var o = Plan(FlashBackend.C2000, Save("demo.out", Coff(0x3F0000)));
+        Assert.Equal(C2000Probe.XDS200, o.EffectiveDspProbe);
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { DspProbe = C2000Probe.Custom }, FlashOperation.Preview));
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { DspProbe = (C2000Probe)88 }, FlashOperation.Preview));
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Model = "F28069" }, FlashOperation.Preview));
+        var missing = Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(o with { Tool = Save("DSLite.exe", []) }, FlashOperation.Program));
+        Assert.Contains("TIXDS2XXUSB_Connection.xml", missing.Message);
+        var old = o with { Config = Save("saved.ccxml", "<config><instance href='devices/f2806.xml'/></config>"u8.ToArray()) };
+        Assert.Equal(C2000Probe.Custom, old.EffectiveDspProbe);
+        Assert.Throws<InvalidDataException>(() => FlashPlan.Prepare(old with { Model = "F28035" }, FlashOperation.Preview));
+        using (var plan = FlashPlan.Prepare(old, FlashOperation.Program, true))
+            Assert.All(plan.Commands, c => Assert.Equal(old.Config, c.Arguments[2]));
+        Assert.True(File.Exists(old.Config));
     }
 
     [Theory]

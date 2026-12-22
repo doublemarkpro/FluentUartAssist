@@ -53,6 +53,11 @@ public sealed partial class MainWindow
             if (!_closed) FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true);
         });
         FlashPageLayout.ItemsSource = StmFlash.LayoutNames;
+        // A detached flash page can stay visible while its project is changed in Settings.
+        FlashConfig.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => RefreshFlash());
+        DspChip.ItemsSource = FlashDsp.ItemsSource = new[] { "F2806", "F28035" };
+        DspAdapter.ItemsSource = FlashDspProbe.ItemsSource = Enum.GetValues<C2000Probe>()
+            .Select(p => p == C2000Probe.Custom ? "自定义配置" : p.ToString()).ToArray();
         FlashSettingsKind.ItemsSource = FlashKind.Items.Cast<ComboBoxItem>().Select(c => (string)c.Content).ToArray();
         FlashKind.SelectedIndex = (int)_flashProfiles.Keys.FirstOrDefault();
     }
@@ -89,15 +94,46 @@ public sealed partial class MainWindow
     }
 
     private FlashOptions CurrentFlash() => new(_flashKind!.Value, FlashTool.Text.Trim(), FlashConfig.Text.Trim(),
-        FlashProbe.Text.Trim(), _flashKind == FlashBackend.C2000 ? (FlashDsp.SelectedIndex == 1 ? "F28035" : "F2806") : FlashExpected.Text.Trim(),
+        FlashProbe.Text.Trim(), IsDsp ? (string)DspChip.SelectedItem :
+            _flashKind == FlashBackend.JFlash ? JLinkDevice.Text.Trim() : FlashExpected.Text.Trim(),
         _appPath, FlashAddress.Text.Trim(), _bootPath, FlashBootAddress.Text.Trim(), IsDsp ? 0 : SelectedSlots,
         FlashInterface.SelectedIndex switch { 1 => 0, 2 => 1, _ => 3 },
         FlashSupply.SelectedIndex == 1 ? 3300 : 0, FlashSpeed.SelectedIndex - 1, SelectedSteps.HasFlag(MspStep.Reset))
     {
+        DspProbe = IsDsp ? (C2000Probe)DspAdapter.SelectedIndex : null,
         StepWorkflow = true, Layout = (StmLayout)Math.Max(0, FlashPageLayout.SelectedIndex),
         Steps = SelectedSteps, Scope = SelectedArea, RangeStart = _customFrom, RangeEnd = _customTo,
         SerialCheck = FlashSerial.IsChecked == true, Query = FlashQuery.Text, Match = FlashMatch.Text, Timeout = FlashTimeout.Text
     };
+
+    private void SetDspSelection(int chip, int probe)
+    {
+        DspChip.SelectedIndex = FlashDsp.SelectedIndex = chip;
+        DspAdapter.SelectedIndex = FlashDspProbe.SelectedIndex = probe;
+        FlashConfigRow.Visibility = ShowFlash(_flashKind == FlashBackend.JFlash || IsDsp && probe == (int)C2000Probe.Custom);
+    }
+
+    private void ChangeDsp(object sender, SelectionChangedEventArgs e)
+    {
+        if (_flashUpdating || !IsDsp || _flashTask != null || sender is not ComboBox { SelectedIndex: >= 0 } source) return;
+        _flashUpdating = true;
+        try
+        {
+            bool chip = source == DspChip || source == FlashDsp;
+            SetDspSelection(chip ? source.SelectedIndex : DspChip.SelectedIndex,
+                chip ? DspAdapter.SelectedIndex : source.SelectedIndex);
+        }
+        finally { _flashUpdating = false; }
+        RefreshFlash();
+        SaveFlashProfiles();
+    }
+
+    private void JLinkDeviceChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_flashUpdating || _flashTask != null || _flashKind != FlashBackend.JFlash) return;
+        ResetStepStatus();
+        FlashStatus.Text = "就绪";
+    }
 
     private void SwitchFlash(object sender, SelectionChangedEventArgs e)
     {
@@ -113,7 +149,8 @@ public sealed partial class MainWindow
         FlashToolTitle.Text = msp ? "TI MSPDebugStack · 32 位" : FlashPlan.Exe(kind);
         FlashTool.Text = p?.Tool ?? "";
         FlashConfig.Text = p?.Config ?? "";
-        FlashConfig.PlaceholderText = j ? "本地 J-Flash 工程 (.jflash)" : "目标配置 (.ccxml)";
+        FlashConfig.PlaceholderText = j ? "J-Flash 工程 (.jflash)，仅测连接可留空" : "自定义目标配置 (.ccxml)";
+        JLinkDevice.Text = j ? p?.Model ?? "" : "";
         FlashMsp.Visibility = FlashExpected.Visibility = FlashArea.Visibility = FlashRead.Visibility = ShowFlash(msp);
         FlashModes.Visibility = FlashBootCard.Visibility = UseApp.Visibility = FlashMerge.Visibility = ShowFlash(!dsp);
         DspMap.Visibility = ShowFlash(dsp);
@@ -122,11 +159,12 @@ public sealed partial class MainWindow
         FlashVendor.Visibility = ShowFlash(!msp);
         FlashId.Visibility = ShowFlash(!dsp);
         FlashId.Content = j ? "连接" : "识别";
+        ToolTipService.SetToolTip(FlashId, j ? "测试 SWD 连接，无需固件。连接可能暂停或复位目标，测试后释放探针。" : "识别芯片");
         FlashFetTools.Visibility = ShowFlash(msp);
         FetStatus.Visibility = Visibility.Collapsed;
-        FlashConfigRow.Visibility = ShowFlash(j || dsp);
-        FlashDsp.Visibility = ShowFlash(dsp);
-        FlashDsp.SelectedIndex = p?.Model == "F28035" ? 1 : 0;
+        DspSettings.Visibility = ShowFlash(dsp);
+        var probe = p?.EffectiveDspProbe ?? C2000Probe.XDS200;
+        SetDspSelection(p?.Model == "F28035" ? 1 : 0, (int)(Enum.IsDefined(probe) ? probe : C2000Probe.Custom));
         FlashProbeRow.Visibility = ShowFlash(!dsp && kind != FlashBackend.CubeJLink);
         Grid.SetColumnSpan(FlashProbe, msp ? 1 : 2);
         FlashProbe.PlaceholderText = msp ? "FET 端口（自动）" : "探针序列号（单探针可留空）";
@@ -135,8 +173,8 @@ public sealed partial class MainWindow
         FlashHint.Text = kind switch
         {
             FlashBackend.Msp430 => "识别会复位并暂停芯片。外部供电时请连接电压检测线。仅操作主存储区。",
-            FlashBackend.JFlash => "从工程读取芯片。SWD 下使用同目录 JLink.exe 定址擦除与查空。布局不明时停止。",
-            FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。请选择匹配的单芯片配置，按 C28x 字地址检查 Flash 映像。",
+            FlashBackend.JFlash => "连接测试使用同目录的 JLink.exe，无需固件。未选工程时，在烧录页输入芯片型号即可测试。烧录需匹配的 .jflash 工程。",
+            FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。选 XDS 探针后自动生成单芯片配置，请仅连接一支探针。特殊接线或多探针请使用自定义配置。",
             FlashBackend.CubeJLink => "CubeProgrammer · SWD。请安装 J-Link 软件并仅连接一支探针。",
             _ => "CubeProgrammer x64 · SWD。自动读取器件和扇区，多探针时请指定序列号。"
         };
@@ -185,6 +223,7 @@ public sealed partial class MainWindow
                 Path.Combine(x86, @"Elprotronic\MSP430\FET-Pro430\MSP430-TI.dll") }.Where(File.Exists)
                 .Concat(Find(Path.Combine(x86,"IAR Systems"), "*", @"430\bin\MSP430.dll")),
             FlashBackend.C2000 => Find(ti, "uniflash*", @"ccs_base\DebugServer\bin\DSLite.exe")
+                .Concat(Find(ti, "uniflash*", @"deskdb\content\TICloudAgent\win\ccs_base\DebugServer\bin\DSLite.exe"))
                 .Concat(Find(ti, "ccs*", @"ccs\ccs_base\DebugServer\bin\DSLite.exe")),
             FlashBackend.JFlash => Find(Path.Combine(pf, "SEGGER"), "JLink*", "JFlash.exe")
                 .Concat(Find(Path.Combine(x86, "SEGGER"), "JLink*", "JFlash.exe")),
@@ -309,7 +348,11 @@ public sealed partial class MainWindow
         double width = FlashLayout.ActualWidth;
         bool small = width < 795;
         FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && width > 680);
-        FlashTarget.Visibility = ShowFlash(width > 870);
+        bool enterDevice = _flashKind == FlashBackend.JFlash && string.IsNullOrWhiteSpace(FlashConfig.Text);
+        JLinkDevice.Visibility = ShowFlash(enterDevice);
+        if (enterDevice) JLinkDevice.Width = Math.Clamp(width - (width > 680 ? 535 : 425), 110, 245);
+        FlashTarget.Visibility = ShowFlash(!enterDevice && width > 690);
+        DspHeading.Visibility = ShowFlash(width > 725);
         FlashKind.Width = small ? 196 : 216;
         FlashFiles.Height = Math.Clamp(FlashLayout.ActualHeight * .255, 135, 228);
         FlashBody.Height = Math.Max(FlashLayout.ActualHeight - 96, (IsDsp ? 270 : 315) + FlashFiles.Height);
@@ -340,8 +383,10 @@ public sealed partial class MainWindow
         ResetStepStatus();
         var o = CurrentFlash();
         FlashTarget.Text = IsMsp ? $"{((ComboBoxItem)FlashInterface.SelectedItem).Content}  ·  {((ComboBoxItem)FlashSupply.SelectedItem).Content}" :
-            o.Config.Length > 0 ? Path.GetFileName(o.Config) : o.Tool.Length == 0 ? "请配置工具" :
-            IsDsp ? "请选择目标配置 (.ccxml)" : "SWD";
+            o.Tool.Length == 0 ? "请在设置中选择工具" :
+            IsDsp && o.EffectiveDspProbe != C2000Probe.Custom ? "DSLite  ·  USB 自动配置" :
+            o.Config.Length > 0 ? Path.GetFileName(o.Config) : IsDsp ? "请在设置中选择 .ccxml" : "SWD";
+        ToolTipService.SetToolTip(FlashTarget, FlashTarget.Text);
         bool standard = SelectedArea == MspScope.Image && SelectedSteps == MspStep.All;
         FlashBoth.IsChecked = standard && o.Slots == 2;
         FlashJustBoot.IsChecked = standard && o.Slots == 1;
@@ -359,7 +404,8 @@ public sealed partial class MainWindow
         {
             string selection = o.Slots switch { 2 => "BOOT → APP", 1 => "仅 BOOT", 0 => "仅 APP", _ => "未选择" };
             FlashVendor.Text = dsp ? "选中步骤顺序执行，单击卡片执行单项" : selection + "  ·  " + (o.Backend == FlashBackend.JFlash ?
-                "按固件地址擦除" : o.Layout == StmLayout.Unset ? o.Backend == FlashBackend.CubeStLink ? "自动识别芯片与扇区" : "请在设置中选择 Flash 布局" : StmFlash.LayoutNames[(int)o.Layout]);
+                o.Config.Length == 0 ? "连接无需固件，烧录需工程" : "按固件地址擦除" :
+                o.Layout == StmLayout.Unset ? o.Backend == FlashBackend.CubeStLink ? "自动识别芯片与扇区" : "请在设置中选择 Flash 布局" : StmFlash.LayoutNames[(int)o.Layout]);
             ToolTipService.SetToolTip(FlashVendor, FlashVendor.Text);
             if (dsp) RenderDspMap(o.Model, null);
         }

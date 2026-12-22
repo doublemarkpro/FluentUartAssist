@@ -9,6 +9,10 @@ public sealed record FlashOptions(FlashBackend Backend, string Tool, string Conf
     [System.Text.Json.Serialization.JsonIgnore]
     public StmDevice? Detected { get; init; }
     public StmLayout Layout { get; init; }
+    public C2000Probe? DspProbe { get; init; }
+    // Preserve user-supplied CCXML paths in profiles saved before the probe selector existed.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public C2000Probe EffectiveDspProbe => DspProbe ?? (string.IsNullOrWhiteSpace(Config) ? C2000Probe.XDS200 : C2000Probe.Custom);
     public bool StepWorkflow { get; init; }
     public MspStep? Steps { get; init; }
     public MspScope Scope { get; init; }
@@ -23,6 +27,8 @@ public sealed record FlashOptions(FlashBackend Backend, string Tool, string Conf
 public sealed partial class FlashPlan : IDisposable
 {
     private readonly List<FileStream> _locks = [];
+    private string? _generatedConfig;
+    public string ConnectionInfo { get; private set; } = "";
     public List<string> Details { get; } = [];
     public List<FlashCommand> Commands { get; } = [];
     public FlashBlock[] Blocks { get; private set; } = [];
@@ -76,7 +82,7 @@ public sealed partial class FlashPlan : IDisposable
             MspWorkflow.Create(steps, MspScope.Image, "", "");
         if (o.Backend == FlashBackend.C2000)
         {
-            BuildDsp(o, op, steps);
+            BuildDsp(o, op, steps, offline);
             return;
         }
         var files = new List<Slot>();
@@ -110,9 +116,7 @@ public sealed partial class FlashPlan : IDisposable
         {
             if (o.Backend == FlashBackend.JFlash)
             {
-                if (!offline && (steps & (MspStep.Erase | MspStep.Blank)) != 0)
-                    Hold(Path.Combine(Path.GetDirectoryName(o.Tool)!, "JLink.exe"));
-                BuildJFlash(o, steps, files);
+                BuildJFlash(o, steps, files, offline);
             }
             else if (o.Backend is FlashBackend.CubeStLink or FlashBackend.CubeJLink) BuildCube(o, steps, files);
             else throw new InvalidOperationException("未知烧录方式。");
@@ -134,5 +138,11 @@ public sealed partial class FlashPlan : IDisposable
     {
         foreach (var f in _locks) f.Dispose();
         _locks.Clear();
+        if (_generatedConfig is { } file)
+        {
+            _generatedConfig = null;
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 }

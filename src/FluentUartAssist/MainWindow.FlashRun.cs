@@ -34,6 +34,13 @@ public sealed partial class MainWindow
     private async Task ExecuteFlash(string tag, (int Start, int End)? read = null)
     {
         if (_closed || _exiting || _flashTask != null) return;
+        if (tag == "Identify" && _flashKind == FlashBackend.JFlash && string.IsNullOrWhiteSpace(FlashConfig.Text)
+            && string.IsNullOrWhiteSpace(JLinkDevice.Text))
+        {
+            JLinkDevice.Focus(FocusState.Programmatic);
+            FlashLine("请在顶部输入 STM32 型号，或在设置中选择 .jflash 工程。连接测试无需 BIN / HEX。", "提示");
+            return;
+        }
         if (!FlashLease.Wait(0)) { FlashLine("其他会话正在使用烧录工具。", "错误"); return; }
         using var task = new CancellationTokenSource();
         _flashTask = task;
@@ -64,6 +71,7 @@ public sealed partial class MainWindow
             string verb = flow != null ? string.Join(" → ", MspWorkflow.Order.Where(flow.Has).Select(StepName)) : (offline ? "离线预检" : op switch
             {
                 FlashOperation.Program => "烧录并校验", FlashOperation.Verify => "仅校验",
+                FlashOperation.Identify when o.Backend == FlashBackend.JFlash => "测试 SWD 连接",
                 FlashOperation.Read => "读取主存储区", _ => "识别芯片"
             });
             FlashLine($"{FlashKind.SelectionBoxItem} · {verb} · {DateTime.Now:yyyy-MM-dd}");
@@ -118,8 +126,10 @@ public sealed partial class MainWindow
             if (selfTest) files += $"\n串口  {serial!.Options.PortName}  ·  {(query == "" ? "监听" : "发送 " + query)}";
             if (msp ? o.Millivolts != 0 : flow?.Has(MspStep.Erase | MspStep.Write) == true)
             {
+                string connection = IsDsp ? plan.ConnectionInfo : $"{o.Config}\n{o.Probe}";
+                if (IsDsp) connection += "\n使用当前 TI 工具的默认 Flash 时钟设置，请确认与板卡相符。";
                 string caution = msp ? "FET 将提供 3.3 V，请确认板卡允许且没有外部供电。" :
-                    $"请核对实际芯片与探针。{(plan.Warning.Length > 0 ? plan.Warning : "仅执行所选步骤，写入前不会自动擦除。")}\n{o.Config}\n{o.Probe}";
+                    $"请核对实际芯片与探针。{(plan.Warning.Length > 0 ? plan.Warning : "仅执行所选步骤，写入前不会自动擦除。")}\n{connection}";
                 if (!await ConfirmFlash($"{verb} · {plan.Target}", $"{caution.Trim()}\n\n{files}\n\n工具  {o.Tool}", msp ? "连接 FET" : "确认执行"))
                     throw new OperationCanceledException();
             }
@@ -176,8 +186,10 @@ public sealed partial class MainWindow
             verified = flow?.Has(MspStep.Verify) == true;
             FlashProgress.Value = 100;
             FlashPercent.Text = "100%";
-            FlashStatus.Text = flow != null && MspWorkflow.Order.Count(flow.Has) > 1 ? $"已完成 · {MspWorkflow.Order.Count(flow.Has)} 步" : verb + "完成";
-            FlashLine($"{verb}完成 · {timer.Elapsed.TotalSeconds:F2} s", "成功");
+            string result = op == FlashOperation.Identify && o.Backend == FlashBackend.JFlash
+                ? "连接测试通过 · 已释放探针" : verb + "完成";
+            FlashStatus.Text = flow != null && MspWorkflow.Order.Count(flow.Has) > 1 ? $"已完成 · {MspWorkflow.Order.Count(flow.Has)} 步" : result;
+            FlashLine($"{result} · {timer.Elapsed.TotalSeconds:F2} s", "成功");
             if (selfTest)
             {
                 FlashStop.IsEnabled = true;
