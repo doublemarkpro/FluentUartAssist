@@ -137,7 +137,7 @@ public sealed partial class MainWindow
 
     private void ReplayMenu(object sender, RoutedEventArgs args)
     {
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         void Item(string title, RoutedEventHandler click)
         {
             var item = new MenuFlyoutItem { Text = title, IsEnabled = !_changingReplay && !_benchRecording && !AnalysisBusy };

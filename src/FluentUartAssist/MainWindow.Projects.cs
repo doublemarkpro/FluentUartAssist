@@ -1,7 +1,6 @@
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace FluentUartAssist;
 
@@ -14,10 +13,7 @@ public sealed partial class MainWindow
     {
         if (AnalysisBusy) { Notify("请等待当前分析任务完成。", InfoBarSeverity.Informational); return; }
         bool logic = ReferenceEquals(sender, LogicProject);
-        var menu = new MenuFlyout
-        {
-            Placement = logic ? FlyoutPlacementMode.BottomEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedRight
-        };
+        var menu = ButtonMenu.Create();
         void Item(string text, RoutedEventHandler handler, bool enabled = true)
         {
             var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };

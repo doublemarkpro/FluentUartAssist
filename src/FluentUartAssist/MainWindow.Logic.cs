@@ -306,7 +306,7 @@ public sealed partial class MainWindow
     private void ChooseLogicEncoding(object sender, RoutedEventArgs args)
     {
         if (SelectedLogic is not { Uart: { } uart } frame || _logic is not { } report || AnalysisBusy) return;
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         foreach (var mode in Enum.GetValues<LogicEncoding>())
         {
             var item = new RadioMenuFlyoutItem

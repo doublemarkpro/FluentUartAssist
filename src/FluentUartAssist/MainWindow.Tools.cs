@@ -2,7 +2,6 @@ using System.Text;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace FluentUartAssist;
@@ -57,7 +56,7 @@ public sealed partial class MainWindow
     private void OpenToolMenu(object sender, RoutedEventArgs args)
     {
         if (NetworkDragHint.Visibility == Visibility.Visible) return;
-        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        var menu = ButtonMenu.Create();
         foreach (var pane in _order.Append(ToolPane.Modbus))
         {
             var entry = Tools[(int)pane];

@@ -199,7 +199,7 @@
                     <FontIcon Glyph="&#xE70D;" FontSize="10"/>
                 </StackPanel>
                 <Button.Flyout>
-                    <Flyout x:Name="SessionFlyout" Opening="SessionsOpening" Closed="SessionsClosed" Placement="BottomEdgeAlignedRight">
+                    <Flyout x:Name="SessionFlyout" Opening="SessionsOpening" Closed="SessionsClosed" Placement="BottomEdgeAlignedLeft">
                         <StackPanel Width="340" Spacing="10">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="SessionsTitle" Text="串口会话" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>
@@ -645,7 +645,7 @@
                         <Button x:Name="FlashRead" Content="读取" Click="ShowFlashMemory"/>
                         <DropDownButton Content="操作" x:Name="FlashOperations">
                             <DropDownButton.Flyout>
-                                <MenuFlyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                     <MenuFlyoutItem x:Name="FlashPreview" Text="检查固件文件" Click="FlashAction" Tag="preview"/>
                                     <MenuFlyoutItem x:Name="FlashMerge" Text="合并固件为 HEX…" Click="FlashMergeFiles"/>
                                     <MenuFlyoutItem Text="导出执行记录…" Click="ExportFlash"/>
@@ -840,7 +840,7 @@
                         <Button x:Name="Save" Style="{StaticResource LogTool}" AutomationProperties.Name="保存日志" ToolTipService.ToolTip="保存显示文本或缓冲区数据">
                             <FontIcon Glyph="&#xE74E;" FontSize="16"/>
                             <Button.Flyout>
-                                <MenuFlyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                     <MenuFlyoutItem x:Name="SaveScreen" Text="保存当前显示文本 (.txt)" Click="SaveVisibleText"/>
                                     <MenuFlyoutSeparator/>
                                     <MenuFlyoutItem Text="保存缓冲区收发日志 (.txt)" Click="SaveText"/>
@@ -959,7 +959,7 @@
                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                         </Grid>
                         <Button.Flyout>
-                            <Flyout x:Name="SendOptionsFlyout" Placement="Top">
+                            <Flyout x:Name="SendOptionsFlyout" Placement="BottomEdgeAlignedLeft">
                                 <StackPanel Width="262" Spacing="10">
                                     <TextBlock Text="发送设置" FontSize="16" FontWeight="SemiBold"/>
                                     <CheckBox x:Name="Escapes" Content="解析转义符" Click="OptionChanged"
@@ -1026,7 +1026,7 @@
                         <Button x:Name="CsvMenu" Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource Tool}" AutomationProperties.Name="指令 CSV">
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                             <Button.Flyout>
-                                <MenuFlyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                     <MenuFlyoutItem Text="从 CSV 导入" Click="ImportCsv"/>
                                     <MenuFlyoutItem Text="导出全部指令为 CSV" Click="ExportCsv"/>
                                 </MenuFlyout>
@@ -1212,7 +1212,7 @@
                     <Button Grid.Column="6" x:Name="PowerProject" Style="{StaticResource LogTool}" Click="ShowProjects" ToolTipService.ToolTip="分析工程" AutomationProperties.Name="分析工程"><FontIcon Glyph="&#xE8B7;" FontSize="15"/></Button>
                     <DropDownButton Grid.Column="5" x:Name="PowerExport" IsEnabled="False" Content="导出">
                         <DropDownButton.Flyout>
-                            <MenuFlyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                 <MenuFlyoutItem Text="导出选区或可见范围 CSV…" Click="ExportPower"/>
                                 <MenuFlyoutItem x:Name="PowerCopyRegion" Text="复制选区截图" Click="PowerImage"/>
                                 <MenuFlyoutItem Text="复制全部截图" Click="PowerImage"/>
@@ -1637,7 +1637,7 @@
                         <Button Grid.Column="3" Width="34" Padding="0" AutomationProperties.Name="更多协议操作" ToolTipService.ToolTip="导出、恢复和示例">
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                             <Button.Flyout>
-                                <MenuFlyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                     <MenuFlyoutItem Text="导出协议…" Click="ExportProtocol"/>
                                     <MenuFlyoutItem Text="恢复导入前的协议…" Click="RestoreProtocol"/>
                                     <MenuFlyoutSeparator/>
@@ -1671,7 +1671,7 @@
                                 <Button Width="32" Height="32" Padding="0" AutomationProperties.Name="更多字段操作" ToolTipService.ToolTip="删除或复用字段">
                                     <FontIcon Glyph="&#xE712;" FontSize="16"/>
                                     <Button.Flyout>
-                                        <MenuFlyout>
+                                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                             <MenuFlyoutItem Text="删除字段…" Click="DeleteWireField"/>
                                             <MenuFlyoutItem Text="复用主站字段…" Click="ImportWireFields"/>
                                         </MenuFlyout>

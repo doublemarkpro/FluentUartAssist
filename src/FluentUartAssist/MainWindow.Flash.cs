@@ -240,7 +240,7 @@ public sealed partial class MainWindow
         var paths = LocateFlashTool(_flashKind!.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (paths.Length == 0) { FlashSaved.Text = "未在默认位置找到工具，请浏览选择。"; return; }
         if (paths.Length == 1) { FlashTool.Text = paths[0]; FlashSaved.Text = "已找到本机工具。"; return; }
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         foreach (var path in paths)
         {
             var item = new MenuFlyoutItem { Text = path };

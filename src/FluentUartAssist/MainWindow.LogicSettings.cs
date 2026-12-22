@@ -2,7 +2,6 @@ using System.Text.Json;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace FluentUartAssist;
 
@@ -244,7 +243,7 @@ public sealed partial class MainWindow
                 validation.Text = "";
                 scroll.ChangeView(null, 0, null, true);
             }
-            var choices = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+            var choices = ButtonMenu.Create();
             foreach (var kind in Enum.GetValues<LogicKind>())
             {
                 var item = new MenuFlyoutItem

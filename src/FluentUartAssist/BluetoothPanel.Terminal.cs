@@ -62,7 +62,7 @@ public sealed partial class BluetoothPanel
     {
         bool receive = ReferenceEquals(sender, RxEncoding);
         var selected = receive ? _profile.Receive : _profile.Send;
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         var labels = Charsets.Labels;
         foreach (var encoding in Enum.GetValues<Charset>())
         {

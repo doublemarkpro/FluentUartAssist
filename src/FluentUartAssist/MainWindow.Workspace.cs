@@ -24,7 +24,7 @@ public sealed partial class MainWindow
 
     private void WorkspaceMenu(object sender, RoutedEventArgs args)
     {
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         bool idle = !_changingReplay && !_benchRecording && !AnalysisBusy;
         void Item(string title, RoutedEventHandler click, bool enabled = true)
         {

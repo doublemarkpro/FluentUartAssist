@@ -29,7 +29,7 @@ public sealed partial class MainWindow
                 FetStatus.Text = "查找 USB 调试器…";
                 var probes = await FetSession.PortsAsync(o.Tool);
                 FetStatus.Text = probes.Count == 0 ? "未发现 FET。" : $"检测到 {probes.Count} 个 FET。";
-                var menu = new MenuFlyout();
+                var menu = ButtonMenu.Create();
                 foreach (var (port, busy) in probes.Prepend((Port:"", Busy:false)))
                 {
                     var item = new MenuFlyoutItem { Text = port == "" ? "自动选择唯一可用的 FET" :

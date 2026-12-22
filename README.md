@@ -2,11 +2,13 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.11.5 更新说明](docs/发布说明-2.11.5.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.11.6 更新说明](docs/发布说明-2.11.6.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
 图中是随仓库提供的 [UART 示例波形](docs/examples/uart-read.dsl)。CH0 发出查询，CH1 返回温度。下方选中应答后，可以同时看到字符、原始字节和首应答间隔。
+
+[串口、波形与协议示例](#不接硬件也能试的五个例子) · [蓝牙调试](#蓝牙调试) · [电源分析仪](#电源分析仪) · [固件烧录](#固件烧录) · [更多工作流](#更多工作流)
 
 ## 安装
 
@@ -21,7 +23,7 @@
 
 ## 不接硬件也能试的五个例子
 
-以下截图来自 FluentBench 2.11.5 的 Windows 实际运行界面。示例使用本地回环、内置模拟数据和合成波形。下载单个示例文件时，在 GitHub 文件页选择 **Download raw file**。
+以下截图来自 FluentBench 2.11.5 和 2.11.6 的 Windows 实际运行界面。前五个例子使用本地回环、内置模拟数据和合成波形。下载单个示例文件时，在 GitHub 文件页选择 **Download raw file**。
 
 ### 1. 在波形上找到请求和应答
 
@@ -79,6 +81,49 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 
 </details>
 
+## 蓝牙调试
+
+用 BLE UART 读一次温湿度。下图来自 Windows 上运行的 FluentBench，`Demo-Sensor` 是截图时使用的模拟外设。复现收发需要连接支持相应指令的 BLE 设备。
+
+1. 点「扫描设备」，输入设备名筛选，选中外设并连接。设备没有广播名称时，取消勾选隐藏未命名设备的选项。
+2. 在「服务与特征」展开 UART 服务。本例将 `6E400002` 设为写入通道，并打开 `6E400003` 的 **Notify**。这些是界面显示的 UUID 前缀，实际通道和指令以设备协议为准。
+3. 发送区选择「文本」、UTF-8 和 CRLF，输入 `AT+READ?`，按 `Ctrl+Enter`。日志中能看到 **10 B** 的 TX 和 **20 B** 的 RX，返回内容为 `TEMP=24.6,HUM=52.3` 加行尾。
+
+![蓝牙调试界面，右侧选择写入特征并订阅 Notify，左侧显示设备名称、电量和温湿度的请求与响应](docs/screenshots/bluetooth.png)
+
+切换收发日志到「HEX」，最后一条 TX 应为 `41 54 2B 52 45 41 44 3F 0D 0A`。末尾的 `0D 0A` 就是 CRLF。调试中文设备时，可分别在收发日志和发送区选择 UTF-8、GBK 或 GB2312。
+
+## 电源分析仪
+
+用一段模拟传感器周期唤醒的记录，测量一次唤醒消耗的能量。下载 [sensor-cycle.dlog](docs/examples/sensor-cycle.dlog) 并拖入「电源分析仪」。这份合成记录长 6 秒，每 1 ms 采样一次，共 6,000 个采样点。
+
+1. 在右侧「曲线」保留电压和功率，取消勾选电流。「测量对象」选「槽 1 功率 (W)」。
+2. 输入 M1 为 `2.12`、M2 为 `2.46`，点「应用光标」。也可以双击波形放置两个标记，再拖动标记微调。
+3. 用滚轮放大选区附近的波形。蓝线表示电压，橙线表示功率。第二个功率尖峰出现时，电压也出现了短暂下跌。
+
+![电源分析仪以 M1 和 M2 框出一次唤醒，右侧显示平均功率与能量，底部总览显示六个周期](docs/screenshots/power.png)
+
+本例选区长 **340 ms**，平均功率为 **105.802 mW**，能量为 **36.0784 mJ**。软件统计时包含首尾两个采样点，因此右侧显示 341 个有效点。
+
+## 固件烧录
+
+先用 MSP430 的离线预检验证 Intel HEX 文件的地址和长度。**示例只有 16 字节文本，仅供检查文件。请勿点击「开始」或将它写入芯片。**
+
+将以下两行按纯文本保存为 `demo-check.hex`，使用 ASCII 或无 BOM 的 UTF-8 编码。
+
+```text
+:10C00000466C75656E7442656E63682044656D6F3D
+:00000001FF
+```
+
+1. 在「固件烧录」选择「MSP430 · TI FET」和「仅 APP」，把文件拖到「APP 应用程序」。
+2. 点击右上角「操作 → 检查固件文件」，查看检查结果后关闭弹窗。
+3. 核对文件地址范围为 `0xC000–0xC00F`，长度为 **16 B**。执行记录显示「文件预检通过，未访问硬件」，擦除、写入等步骤均保持「未执行」。
+
+![固件烧录页显示 MSP430 的 APP 地址、长度以及离线预检通过的执行记录](docs/screenshots/flash.png)
+
+离线检查只能核对文件及地址。连接真实设备前，请按[固件烧录指南](docs/使用指南.md#固件烧录)核对目标芯片、供电方式和实际固件的地址范围。
+
 ## 更多工作流
 
 | 任务 | 入口与说明 |
@@ -99,7 +144,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.11.5-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.11.6-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

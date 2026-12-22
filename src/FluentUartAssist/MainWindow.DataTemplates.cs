@@ -16,7 +16,7 @@ public sealed partial class MainWindow
 
     private void ChooseDataEngine(object sender, RoutedEventArgs args)
     {
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         DataMenuItem(menu, "通用定长 · 示例模板", (_, _) =>
         {
             SetDataEngine(new(RecordLayout.Demo));
@@ -89,7 +89,7 @@ public sealed partial class MainWindow
 
     private void DataTemplateMenu(object sender, RoutedEventArgs args)
     {
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         if (GeneratingData && _dataEngine?.Catalog.Templates == true)
         {
             DataMenuItem(menu, "载入扩展生成模板…", async (_, _) => await DataTask("选择生成模板…", async token =>

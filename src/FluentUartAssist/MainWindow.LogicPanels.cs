@@ -75,7 +75,7 @@ public sealed partial class MainWindow
     private void WaveOptions(object sender, RoutedEventArgs args)
     {
         if (_capture is not { } cap) return;
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         void Show(int mode)
         {
             if (WaveExpand.IsChecked == true) SetWaveExpanded(false);

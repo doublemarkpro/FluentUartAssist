@@ -267,7 +267,7 @@ public sealed partial class MainWindow
 
     private void BusMenu(object sender, RoutedEventArgs args)
     {
-        var menu = new MenuFlyout();
+        var menu = ButtonMenu.Create();
         void Item(string title, Action action, bool enabled = true)
         {
             var item = new MenuFlyoutItem { Text = title, IsEnabled = enabled };
