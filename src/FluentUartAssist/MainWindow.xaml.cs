@@ -163,6 +163,12 @@ public sealed partial class MainWindow : Window
                 OpenLogic(this, new());
                 _ = LoadProjectAsync(path);
             }
+            else if (Path.GetExtension(path).ToLowerInvariant() is ".zip" or ".gbr" or ".ger" or ".grb" or ".gtl" or ".gbl"
+                     or ".gto" or ".gbo" or ".gts" or ".gbs" or ".gko" or ".gm1" or ".drl" or ".xln" or ".gtp" or ".gbp")
+            {
+                OpenGerber(this, new());
+                _ = LoadGerber([path]);
+            }
         }
     }
 
@@ -190,6 +196,8 @@ public sealed partial class MainWindow : Window
         SaveFlashProfiles();
         SavePreferences();
         _closed = true;
+        _gerberLoad?.Cancel();
+        _gerberDrawing?.Cancel();
         _diskTimer.Stop();
         _storageScan?.Cancel();
         CloseSeries();

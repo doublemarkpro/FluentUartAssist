@@ -12,5 +12,6 @@
     <ProjectReference Include="../../src/FluentUartAssist.Core/FluentUartAssist.Core.csproj" />
     <None Include="../../docs/设备点表示例.csv" Link="设备点表示例.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/回环示例.csv" Link="回环示例.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/examples/USB-UART_RevB.zip" Link="USB-UART_RevB.zip" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

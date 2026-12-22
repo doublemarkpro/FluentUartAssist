@@ -44,6 +44,10 @@ try {
             if (Test-Path -LiteralPath "$app/$file") { throw "Unexpected unused component in package: $file" }
         }
         $config = (Get-Content "$app/FluentUartAssist.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
+        foreach ($file in 'SkiaSharp.dll','libSkiaSharp.dll','Assets/USB-UART_RevB.zip') {
+            if (!(Test-Path -LiteralPath "$app/$file")) { throw "Missing Gerber dependency: $file" }
+        }
+        if (Test-Path "$app/libSkiaSharp.pdb") { throw 'Unexpected native debug symbols' }
         foreach ($dll in 'coreclr.dll','Microsoft.UI.Xaml.dll','DWriteCore.dll') {
             if ((Test-Path "$app/$dll") -ne $Standalone) { throw "Incorrect runtime payload: $dll" }
         }

@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Management" Version="10.0.0" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <!-- Use the WinUI component graph, without the unrelated AI, ML, search and widgets runtimes. -->
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" Condition="'$(WindowsAppSDKSelfContained)' == 'true'" />
@@ -23,7 +24,13 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2526" />
     <ProjectReference Include="../FluentUartAssist.Core/FluentUartAssist.Core.csproj" />
     <Content Include="Assets\Logo.ico;Assets\Logo.png" />
+    <Content Include="..\..\docs\examples\USB-UART_RevB.zip" Link="Assets\USB-UART_RevB.zip" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="ExcludeSkiaSymbols" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libSkiaSharp.pdb'" />
+    </ItemGroup>
+  </Target>
   <Target Name="BuildFetBridge" AfterTargets="Build" Inputs="$(MSBuildProjectDirectory)\..\FetBridge\FetBridge.cs" Outputs="$(TargetDir)FetBridge.exe">
     <Exec Command="&quot;$(SystemRoot)\Microsoft.NET\Framework\v4.0.30319\csc.exe&quot; /nologo /optimize+ /platform:x86 /codepage:65001 /out:&quot;$(TargetDir)FetBridge.exe&quot; &quot;$(MSBuildProjectDirectory)\..\FetBridge\FetBridge.cs&quot;" />
   </Target>

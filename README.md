@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.11.7 更新说明](docs/发布说明-2.11.7.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.12.0 更新说明](docs/发布说明-2.12.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -10,7 +10,7 @@
 
 **通信与数据**　[串口终端](#串口终端) · [网络调试](#网络调试) · [蓝牙调试](#蓝牙调试) · [Modbus](#modbus) · [协议解析](#协议解析) · [数据文件](#数据文件)
 
-**分析与烧录**　[联合调试](#联合调试) · [逻辑分析仪](#逻辑分析仪) · [电源分析仪](#电源分析仪) · [固件烧录](#固件烧录)
+**分析与烧录**　[联合调试](#联合调试) · [逻辑分析仪](#逻辑分析仪) · [电源分析仪](#电源分析仪) · [固件烧录](#固件烧录) · [Gerber 查看器](#gerber-查看器)
 
 ## 安装
 
@@ -23,7 +23,7 @@
 
 已有版本可在左下角「关于和更新」检查新版。更新前请先结束采集和烧录，保存临时日志与草稿。项目已签署校验清单，EXE 尚未做 Authenticode 签名。详见[打包与更新](docs/打包与更新.md)。
 
-以下截图来自 FluentBench 2.11.5 至 2.11.7 在 Windows 上的实际运行界面。下载示例文件时，打开 GitHub 文件页并选择 **Download raw file**。
+以下截图来自 FluentBench 2.11.5 至 2.12.0 在 Windows 上的实际运行界面。下载示例文件时，打开 GitHub 文件页并选择 **Download raw file**。
 
 ## 串口终端
 
@@ -177,6 +177,16 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 
 离线检查只能核对文件及地址。连接真实设备前，请按[固件烧录指南](docs/使用指南.md#固件烧录)核对目标芯片、供电方式和实际固件的地址范围。
 
+## Gerber 查看器
+
+打开「Gerber 查看器 → 打开 USB-UART 示例」，或直接拖入 [示例 ZIP](docs/examples/USB-UART_RevB.zip)。示例是用于验证显示和测量的合成板图，不能用于生产。
+
+1. 确认共加载 8 个图层，板框尺寸为 **60 × 40 mm**。切换「叠层」对照两面的走线，再切回「正面」。
+2. 开启「测量」和「吸附」，从左到右点击上方两个安装孔的孔心。距离应为 **54.00 mm**，ΔY 为 0。右键清除测量。
+3. 查看自己的板图时，拖入制板 ZIP 或使用「打开文件」同时选中所有图层和钻孔文件。支持的格式与限制见[使用指南](docs/使用指南.md#gerber-查看器)。
+
+![FluentBench 中的 Gerber 查看器，已测得 USB-UART 示例板上两个安装孔间距为 54.00 mm](docs/screenshots/gerber.png)
+
 ## 更多工作流
 
 | 任务 | 入口与说明 |
@@ -197,7 +207,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.11.7-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.12.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

@@ -34,6 +34,12 @@ public sealed partial class MainWindow
                 DataTabs.SelectedItem = DataParseTab;
                 await LoadDataInput(path);
             }));
+        Register(GerberLayout, () => _gerberLoad == null,
+            new FileDropZone(GerberLayout, () => "打开 Gerber 图层或 ZIP", async path =>
+            {
+                if (path == null) Notify("请拖入单个文件或 ZIP，多选图层请使用「打开文件」。");
+                else await LoadGerber([path]);
+            }));
         Register(FlashLayout, () => _flashKind != null && !_flashUpdating && _flashTask == null,
             Firmware(FlashBootCard, true), Firmware(FlashAppCard, false));
     }

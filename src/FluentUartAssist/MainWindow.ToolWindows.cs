@@ -48,6 +48,8 @@ public sealed partial class MainWindow
         Add(NavLogic, "逻辑分析仪", LogicLayout, OpenLogic);
         Add(NavPower, "电源分析仪", PowerLayout, OpenPower);
         Add(NavFlash, "固件烧录", FlashLayout, OpenFlash);
+        Add(NavGerber, "Gerber 查看器", GerberLayout, OpenGerber);
+        WatchHandle(GerberTitle, _targets[GerberLayout]);
         Add(NavSettings, "设置", SettingsLayout, OpenSettings);
         Add(NavUpdate, "关于和更新", UpdateLayout, OpenUpdates);
         WatchHandle(NetworkGrip, _targets[NetLayout]);
@@ -96,7 +98,8 @@ public sealed partial class MainWindow
         double width = _expanded ? 148 : 52;
         RailHost.Width = _editingRail ? 148 : width;
         RailHeader.Orientation = _expanded || _editingRail ? Orientation.Horizontal : Orientation.Vertical;
-        bool shortRail = !_expanded && !_editingRail && Root.ActualHeight < 690;
+        bool shortRail = !_editingRail && Root.ActualHeight < (_expanded ? 680 : 730);
+        RailPages.Spacing = shortRail ? 2 : 4;
         RailHeader.Spacing = shortRail ? 0 : _expanded || _editingRail ? 8 : 2;
         RailSwitch.Height = FindToolButton.Height = SortPages.Height = shortRail ? 32 : 36;
         PageDivider.Visibility = ShowFlash(!shortRail);
@@ -113,7 +116,7 @@ public sealed partial class MainWindow
         foreach (var (nav, label) in _labels)
         {
             nav.Width = width - 12;
-            nav.Height = 36;
+            nav.Height = shortRail ? 32 : 36;
             label.Visibility = ShowFlash(_expanded);
         }
     }

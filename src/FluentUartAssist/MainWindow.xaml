@@ -355,6 +355,9 @@
                             M7.5,1.5 V4.5 M12.5,1.5 V4.5 M7.5,15.5 V18.5 M12.5,15.5 V18.5 M1.5,7.5 H4.5 M1.5,12.5 H4.5 M15.5,7.5 H18.5
                             M15.5,12.5 H18.5 M10.5,7 V12.5 M8,10 L10.5,12.5 13,10"/>
                     </ToggleButton>
+                    <ToggleButton x:Name="NavGerber" Click="OpenGerber" AutomationProperties.Name="Gerber 查看器">
+                        <Path Style="{StaticResource RailGlyph}" Data="M3,2 H17 Q18,2 18,3 V17 Q18,18 17,18 H3 Q2,18 2,17 V3 Q2,2 3,2 Z M2,12 H6 L10,8 V2 M10,18 V14 L13,11 H18 M4.5,6 A1.5,1.5 0 1 1 7.5,6 A1.5,1.5 0 1 1 4.5,6 M13,15 H15"/>
+                    </ToggleButton>
                 </StackPanel>
             </ScrollViewer>
             <StackPanel x:Name="RailFoot" Grid.Row="2" Spacing="8" Margin="6,8">
@@ -625,6 +628,117 @@
                             <TextBlock x:Name="JointDetail" IsTextSelectionEnabled="True" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12"
                                        TextWrapping="Wrap" Margin="0,0,10,0"/>
                         </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Grid>
+            <Grid x:Name="GerberLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*" Background="Transparent" SizeChanged="GerberResize">
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <TextBlock x:Name="GerberTitle" Text="Gerber 查看器" Style="{StaticResource PageHeading}" Margin="0,0,8,0"/>
+                    <Button x:Name="GerberOpen" Style="{StaticResource AccentButtonStyle}" Click="GerberPick" ToolTipService.ToolTip="多选 Gerber、钻孔文件或 ZIP">
+                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开文件"/></StackPanel>
+                    </Button>
+                    <StackPanel x:Name="GerberActions" Orientation="Horizontal" Spacing="7" Visibility="Collapsed">
+                        <Button Click="GerberFit" AutomationProperties.Name="适合窗口" ToolTipService.ToolTip="适合窗口">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE740;" FontSize="14"/><TextBlock x:Name="GerberFitLabel" Text="适合窗口"/></StackPanel>
+                        </Button>
+                        <Button Click="GerberRotate" AutomationProperties.Name="顺时针旋转 90°" ToolTipService.ToolTip="顺时针旋转 90°">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72C;" FontSize="14"/><TextBlock x:Name="GerberRotateLabel" Text="旋转"/></StackPanel>
+                        </Button>
+                        <Button Content="翻面" Click="GerberFlip"/>
+                        <ToggleButton x:Name="GerberMeasure" Click="GerberMeasureChanged" ToolTipService.ToolTip="点击两点测量，右键清除">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xED5E;" FontSize="15"/><TextBlock Text="测量"/></StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="GerberSnap" IsChecked="True" Content="吸附" ToolTipService.ToolTip="吸附可见焊盘中心、孔心和板框端点"/>
+                        <DropDownButton Content="导出">
+                            <DropDownButton.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                    <MenuFlyoutItem Text="导出板图 PNG…" Tag=".png" Click="GerberExport"/>
+                                    <MenuFlyoutItem Text="导出矢量 SVG…" Tag=".svg" Click="GerberExport"/>
+                                </MenuFlyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
+                    </StackPanel>
+                    <Button x:Name="GerberWarnings" Visibility="Collapsed">
+                        <Button.Flyout><Flyout Placement="BottomEdgeAlignedLeft"><ScrollViewer MaxHeight="360" MaxWidth="420"><TextBlock x:Name="GerberIssues" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer></Flyout></Button.Flyout>
+                    </Button>
+                    <ProgressRing x:Name="GerberBusy" Width="22" Height="22" IsActive="False" Visibility="Collapsed"/>
+                </StackPanel>
+                <Grid x:Name="GerberEmpty" Grid.Row="1" Background="#0C192B" CornerRadius="8">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
+                        <Viewbox Width="144" Height="100">
+                            <Canvas Width="144" Height="100">
+                                <Rectangle Width="144" Height="100" RadiusX="9" RadiusY="9" Fill="#096448" Stroke="#82E3B8"/>
+                                <Path Stroke="#FFC857" StrokeThickness="4" Data="M10,12 A4,4 0 1 1 18,12 A4,4 0 1 1 10,12 M126,12 A4,4 0 1 1 134,12 A4,4 0 1 1 126,12 M10,88 A4,4 0 1 1 18,88 A4,4 0 1 1 10,88 M126,88 A4,4 0 1 1 134,88 A4,4 0 1 1 126,88"/>
+                                <Path Stroke="#69DCA0" StrokeThickness="2" Data="M4,38 H24 L32,46 H54 M4,46 H20 L28,54 H54 M4,58 H14 L25,69 H40 L50,59 H54 M90,40 H98 L108,30 H134 M90,49 H134 M90,58 H104 L116,70 H134 M66,34 V18 L57,9 H34 M77,34 V8 M66,66 V78 L58,86 H34 M77,66 V90"/>
+                                <Path Stroke="#FDCD67" StrokeThickness="5" Data="M46,41 H56 M46,50 H56 M46,59 H56 M88,41 H98 M88,50 H98 M88,59 H98 M63,24 V34 M72,24 V34 M81,24 V34 M63,66 V76 M72,66 V76 M81,66 V76"/>
+                                <Rectangle Width="27" Height="27" Canvas.Left="58.5" Canvas.Top="36.5" Stroke="White" StrokeThickness="1.5"/>
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="打开 Gerber 板图" FontSize="21" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+                        <TextBlock Foreground="#C3D3E7" Text="拖入单个图层或 ZIP，也可以使用「打开文件」多选图层" HorizontalAlignment="Center"/>
+                        <Button x:Name="GerberDemo" HorizontalAlignment="Center" Click="GerberExample" Content="打开 USB-UART 示例"/>
+                    </StackPanel>
+                </Grid>
+                <Grid x:Name="GerberBody" Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10" Visibility="Collapsed">
+                    <Grid RowDefinitions="Auto,*,Auto" CornerRadius="8" Background="#0C192B" RequestedTheme="Dark">
+                        <Grid ColumnDefinitions="Auto,*,Auto" Padding="12,8" ColumnSpacing="8">
+                            <FontIcon Glyph="&#xE8A5;" FontSize="15"/>
+                            <TextBlock x:Name="GerberFilename" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
+                                <ToggleButton x:Name="GerberFront" Content="正面" Tag="0" Click="GerberSide"/>
+                                <ToggleButton x:Name="GerberBack" Content="背面" Tag="1" Click="GerberSide"/>
+                                <ToggleButton x:Name="GerberStack" Content="叠层" Tag="2" Click="GerberSide"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid x:Name="GerberSurface" Grid.Row="1" Background="Transparent" SizeChanged="GerberSurfaceResize"
+                              PointerPressed="GerberPress" PointerMoved="GerberMove" PointerReleased="GerberRelease" PointerWheelChanged="GerberWheel"
+                              PointerCaptureLost="GerberLost" PointerExited="GerberExit" RightTapped="GerberClear">
+                            <Image x:Name="GerberImage" Stretch="Fill" IsHitTestVisible="False"/>
+                            <Canvas x:Name="GerberOverlay" IsHitTestVisible="False"/>
+                        </Grid>
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Padding="12,5,8,6">
+                            <TextBlock x:Name="GerberXY" TextTrimming="CharacterEllipsis" FontFamily="Consolas" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" Grid.Column="1" Spacing="4">
+                                <Button Style="{StaticResource LogTool}" Click="GerberMinus" AutomationProperties.Name="缩小"><FontIcon Glyph="&#xE738;" FontSize="14"/></Button>
+                                <Button x:Name="GerberZoom" Style="{StaticResource Tool}" Click="GerberFit" ToolTipService.ToolTip="适合窗口"/>
+                                <Button Style="{StaticResource LogTool}" Click="GerberPlus" AutomationProperties.Name="放大"><FontIcon Glyph="&#xE710;" FontSize="14"/></Button>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                    <Grid x:Name="GerberInspector" Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="10" Width="268">
+                        <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="6">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
+                                <FontIcon Glyph="&#xE81E;" FontSize="17"/>
+                                <TextBlock Grid.Column="1" Text="图层" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="16"/>
+                                <Button Grid.Column="2" Style="{StaticResource LogTool}" AutomationProperties.Name="图层操作">
+                                    <FontIcon Glyph="&#xE712;" FontSize="15"/>
+                                    <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                        <MenuFlyoutItem Text="显示全部" Tag="all" Click="GerberVisibility"/>
+                                        <MenuFlyoutItem Text="仅显示选中图层" Tag="one" Click="GerberVisibility"/>
+                                        <MenuFlyoutItem Text="隐藏全部" Tag="none" Click="GerberVisibility"/>
+                                    </MenuFlyout></Button.Flyout>
+                                </Button>
+                            </Grid>
+                            <ListView x:Name="GerberList" Grid.Row="1" SelectionChanged="GerberSelection" AutomationProperties.Name="图层列表" SelectionMode="Single">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="3,0"/><Setter Property="MinHeight" Value="34"/></Style>
+                                </ListView.ItemContainerStyle>
+                            </ListView>
+                            <Grid x:Name="GerberLayerDetail" Grid.Row="2" RowDefinitions="Auto,Auto" Padding="4,8" RowSpacing="4"
+                                  BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                <TextBlock x:Name="GerberLayerFile" TextTrimming="CharacterEllipsis" FontSize="13" IsTextSelectionEnabled="True"/>
+                                <TextBlock x:Name="GerberLayerInfo" Grid.Row="1" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                            <Grid Grid.Row="3"><TextBlock Text="不透明度" Style="{StaticResource Caption}"/><TextBlock x:Name="GerberAlphaLabel" Style="{StaticResource Caption}" HorizontalAlignment="Right"/></Grid>
+                            <Slider x:Name="GerberAlpha" Grid.Row="4" Margin="0,-5,0,0" Minimum="0" Maximum="100" Value="100" ValueChanged="GerberAlphaChange" AutomationProperties.Name="选中图层不透明度"/>
+                        </Grid>
+                        <Grid Grid.Row="1" Style="{StaticResource Panel}" Padding="14,9,14,13" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+                            <Grid><TextBlock Text="测量结果" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <Button x:Name="GerberCopy" HorizontalAlignment="Right" Style="{StaticResource LogTool}" Click="GerberCopyResult" IsEnabled="False" AutomationProperties.Name="复制测量结果" ToolTipService.ToolTip="复制测量结果"><FontIcon Glyph="&#xE8C8;" FontSize="15"/></Button>
+                            </Grid>
+                            <TextBlock x:Name="GerberDistance" Grid.Row="1" Text="—" FontWeight="SemiBold" FontSize="24" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="GerberDelta" Grid.Row="2" Style="{StaticResource Caption}" TextWrapping="Wrap" Text="开启测量后，依次点击两点。"/>
+                        </Grid>
                     </Grid>
                 </Grid>
             </Grid>
@@ -2302,6 +2416,7 @@
                 <TextBlock x:Name="ToolDragText" Text="松开以独立显示" FontSize="13"/>
             </Border>
         </Canvas>
+        <TextBlock x:Name="GerberFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Gerber RS-274X / X2   ·   Excellon   ·   ZIP" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="PowerFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Keysight N6705  ·  离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="LogicFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>

@@ -80,6 +80,8 @@ public sealed partial class MainWindow
         if (!_floating.ContainsKey(LogicLayout)) LogicLayout.Visibility = Visibility.Collapsed;
         NavFlash.IsChecked = false;
         if (!_floating.ContainsKey(FlashLayout)) FlashLayout.Visibility = Visibility.Collapsed;
+        NavGerber.IsChecked = false;
+        if (!_floating.ContainsKey(GerberLayout)) GerberLayout.Visibility = Visibility.Collapsed;
         NavPower.IsChecked = false;
         if (!_floating.ContainsKey(PowerLayout)) PowerLayout.Visibility = Visibility.Collapsed;
     }
