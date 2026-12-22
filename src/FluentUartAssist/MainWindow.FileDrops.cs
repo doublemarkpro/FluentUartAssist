@@ -35,11 +35,11 @@ public sealed partial class MainWindow
                 await LoadDataInput(path);
             }));
         Register(GerberLayout, () => _gerberLoad == null,
-            new FileDropZone(GerberLayout, () => "打开 SchDoc、PcbDoc、Gerber 或 ZIP", async path =>
+            new FileDropZone(GerberLayout, () => "分标签打开图纸，同目录 Gerber 散层合并", _ =>
             {
-                if (path == null) Notify("请拖入单个文件或 ZIP，多选图层请使用「打开文件」。");
-                else await LoadGerber([path]);
-            }));
+                Notify("请拖入 1 至 128 个可读取的图纸文件。");
+                return Task.CompletedTask;
+            }, LoadGerber));
         Register(FlashLayout, () => _flashKind != null && !_flashUpdating && _flashTask == null,
             Firmware(FlashBootCard, true), Firmware(FlashAppCard, false));
     }

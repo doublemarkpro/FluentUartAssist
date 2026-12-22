@@ -2,7 +2,7 @@ FluentBench   ·   Windows x64
 
 轻量安装版需 .NET 10 x64 和 Windows App Runtime 2.7 x64，缺少时安装向导会提示下载。离线请选择自带运行库的便携 ZIP。
 安装版可从开始菜单打开。便携版请完整解压到新目录，双击 FluentUartAssist.exe。
-「硬件图纸」可离线打开二进制 SchDoc、PcbDoc 和 Gerber 制板 ZIP。Altium 图纸支持搜索定位和导出 PNG，外部拼板引用仅显示排布轮廓。
+「硬件图纸」可多选或拖入二进制 SchDoc、PcbDoc 和 Gerber 制板 ZIP 分标签离线查看。标签在重启后清空。Altium 图纸支持搜索定位和导出 PNG。带闭合板框的 PCB 单板默认按实体预览，关闭「实体」可查看原始图层。外部拼板引用仅显示排布轮廓。
 点「打开 USB-UART 示例」后开启测量和吸附，点击上方两个安装孔，孔距应为 54.00 mm。
 蓝牙调试支持 BLE GATT。在扫描设备后选择写入特征、订阅 Notify 或 Indicate，按设备协议确认行尾、编码及分包设置。
 先用「使用本地回环测试」验证收发，确认要操作的端口与指令后再连接真实设备。

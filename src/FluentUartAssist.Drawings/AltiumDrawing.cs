@@ -27,10 +27,13 @@ public sealed class AltiumDrawing : IAsyncDisposable
 {
     internal SchDocument? Sheet { get; }
     internal PcbDocument? Board { get; }
+    private PcbSurface? _surface;
+    internal PcbSurface Surface => _surface ??= new PcbSurface(Board!);
     internal (PcbRegion Region, int Layer)[] Pours { get; } = [];
     public bool HasPours => Pours.Length > 0;
     internal SemaphoreSlim RenderGate { get; } = new(1, 1);
     public bool IsBoard => Board != null;
+    public bool IsPanel => Board?.EmbeddedBoards.Count > 0;
     public string Name { get; }
     public string Summary { get; }
     public PcbBounds Bounds { get; }
@@ -111,6 +114,9 @@ public sealed class AltiumDrawing : IAsyncDisposable
         }
         foreach (var label in sheet.NetLabels.Cast<SchNetLabel>())
             items.Add(new(label.Text, "网络标签", Point(label.Location)));
+        foreach (var label in sheet.Labels.Cast<SchLabel>())
+            if (!string.IsNullOrWhiteSpace(label.Text))
+                items.Add(new(label.Text, "图纸注释", Point(label.Location)));
         foreach (var port in sheet.Ports.Cast<SchPort>())
             items.Add(new(port.Name, "端口", Point(port.Location)));
         foreach (var symbol in sheet.SheetSymbols)

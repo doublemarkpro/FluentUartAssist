@@ -17,6 +17,77 @@ public sealed class HardwareDrawingTests : IDisposable
     private static CoordPoint At(double x, double y) => new(Coord.FromMm(x), Coord.FromMm(y));
 
     [Fact]
+    public void IndependentDocumentsAndArchivesDoNotAbsorbLooseArtwork()
+    {
+        string[] paths = ["a/main.SchDoc", "a/main.gtl", "a/main.PcbDoc", "a/rev1.zip", "a/main.drl",
+            "b/main.gtl", "a/rev2.ZIP", "a/MAIN.schdoc"];
+        Assert.Collection(DrawingFiles.Group(paths),
+            g => Assert.Equal([paths[0]],g),
+            g => Assert.Equal([paths[1],paths[4]],g),
+            g => Assert.Equal([paths[2]],g),
+            g => Assert.Equal([paths[3]],g),
+            g => Assert.Equal([paths[5]],g),
+            g => Assert.Equal([paths[6]],g));
+    }
+
+    [Fact]
+    public async Task DifferentChineseAnnotationsHaveDifferentGlyphsAndAreSearchable()
+    {
+        async Task<byte[]> Render(string text)
+        {
+            await using var doc = new SchDocument();
+            doc.AddPrimitive(new SchLabel { Text = text, Location = At(60,60) });
+            var file = FileIn(text + ".SchDoc");
+            await new SchDocWriter().WriteAsync(doc, file);
+            await using var drawing = await AltiumDrawing.OpenAsync(file);
+            Assert.Contains(drawing.Items, item => item.Title == text && item.Detail == "图纸注释");
+            var view = new GerberView(new(60,60), new(50,160), 8, 0, false);
+            return new DrawingRender(drawing,view,480,240,1,true,[]).Pixels(default);
+        }
+        var source = await Render("PFC电路");
+        var changed = await Render("PFC采样");
+        Assert.False(source.SequenceEqual(changed));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 32)]
+    public async Task SolidPreviewUsesRealPadWindowsDrillsAndMaskedTraces(bool back, int layer)
+    {
+        await using var board = new PcbDocument();
+        board.SetBoardOutline(new CoordRect(At(0,0),At(40,20)));
+        board.AddTrack(new PcbTrack { Layer=layer, Start=At(-6,8), End=At(25,8), Width=Coord.FromMm(1) });
+        board.AddTrack(new PcbTrack { Layer=33-layer, Start=At(2,5), End=At(25,5), Width=Coord.FromMm(1) });
+        board.AddPad(new PcbPad { Layer=layer, Location=At(22,8), HoleSize=Coord.Zero, SizeTop=At(3,3) });
+        board.AddVia(new PcbVia { Location=At(10,8), HoleSize=Coord.FromMm(1), Diameter=Coord.FromMm(2) });
+        string file = FileIn("surface.PcbDoc");
+        await new PcbDocWriter().WriteAsync(board,file);
+        await using var d = await AltiumDrawing.OpenAsync(file);
+        var view = GerberView.Fit(d.Bounds,540,360,0,back);
+        var render = new DrawingRender(d,view,540,360,1,true,[],Surface:SurfaceLayers.All);
+        var original = render.Pixels(default);
+        SKColor Sample(byte[] b, int x, int y)
+        {
+            var p = view.Screen(new(x,y));
+            var k = ((int)p.Y*540 + (int)p.X)*4;
+            return new SKColor(b[k+2], b[k+1], b[k], b[k+3]);
+        }
+        Assert.Equal(SKColors.White, Sample(original,-2,8));
+        Assert.Equal(new SKColor(0xffffcf5a), Sample(original,22,8));
+        Assert.Equal(new SKColor(0xff050d19), Sample(original,10,8));
+        Assert.NotEqual(Sample(original,7,8), Sample(original,7,5));
+        Assert.Equal(Sample(original,7,12), Sample(original,7,5));
+        var bare = render with { Surface = SurfaceLayers.All & ~SurfaceLayers.Mask };
+        Assert.NotEqual(Sample(original,7,8), Sample(bare.Pixels(default),7,8));
+        var png = FileIn("preview.png");
+        render.Export(png);
+        using var image = SKBitmap.Decode(png);
+        var pad = view.Screen(new(22,8));
+        Assert.Equal(Sample(original,22,8), image.GetPixel((int)pad.X,(int)pad.Y));
+        Assert.Equal(original, render.Pixels(default));
+    }
+
+    [Fact]
     public async Task ReadBinaryPcbAndFilterTheTwoFacesWithoutTouchingTheInput()
     {
         string file = FileIn("测试.PcBDoc");

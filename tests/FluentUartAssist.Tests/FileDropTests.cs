@@ -56,6 +56,17 @@ public sealed class FileDropTests
         Assert.False(FileDropData.Supported(new DragData(null, null)));
     }
 
+    [Fact]
+    public void OnlyOptedInPagesAcceptMultipleShellFiles()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string[] paths = [@"D:\项目\主板.SchDoc", @"D:\项目\主板.PcbDoc", @"D:\打样.zip"];
+        Assert.Equal(paths, FileDropData.ReadPaths(new DragData(paths, null), true));
+        Assert.Null(FileDropData.ReadPaths(new DragData(paths, paths[0])));
+        Assert.Null(FileDropData.ReadPaths(new DragData([paths[0], "relative"], paths[0]), true));
+        Assert.Null(FileDropData.ReadPaths(new DragData(Enumerable.Repeat(paths[0], 129).ToArray(), null), true));
+    }
+
     // Minimal shell payload. GetData hands ownership of its HGLOBAL to the receiver.
     private sealed class DragData(string[]? files, string? text) : IDataObject
     {

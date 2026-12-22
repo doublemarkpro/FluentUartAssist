@@ -3,7 +3,7 @@ using FluentUartAssist.Core;
 using OriginalCircuit.Altium.Rendering;
 using OriginalCircuit.Eda.Primitives;
 using OriginalCircuit.Eda.Rendering;
-using OriginalCircuit.Eda.Rendering.Raster;
+using OriginalCircuit.Altium.Models.Pcb;
 using SkiaSharp;
 
 namespace FluentUartAssist.Drawings;
@@ -12,7 +12,7 @@ public enum PourMode { Dimmed, Full, Hidden }
 
 public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int Width, int Height,
     double Dpi, bool Light, HashSet<int> Layers, DrawingItem? Selected = null, PourMode Pour = PourMode.Dimmed,
-    OutlineSource Outline = OutlineSource.Auto)
+    OutlineSource Outline = OutlineSource.Auto, SurfaceLayers? Surface = null)
 {
     // Keep red/blue copper and yellow overlay distinguishable from the substrate in either theme.
     private static readonly float[] Palette =
@@ -90,62 +90,15 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                     Scale = View.Scale / Coord.UnitsPerMm
                 };
                 canvas.Translate((float)(-transform.ScreenWidth / 2), (float)(-transform.ScreenHeight / 2));
-                using var context = new SkiaRenderContext(canvas);
+                using var context = new DrawingContext(canvas);
                 if (Drawing.Board is { } board)
                 {
                     var outline = Drawing.Outline(Outline);
                     using var path = OutlinePath(outline, transform);
-                    using var filter = SKColorFilter.CreateColorMatrix(Palette);
-                    using var paint = new SKPaint { ColorFilter = filter };
-                    canvas.SaveLayer(paint);
-                    var renderer = new PcbComponentRenderer(transform)
-                    {
-                        ViewSide = PcbViewSide.Both,
-                        LayerFilter = id => Layers.Contains(id) || outline is { Closed: false } && outline.Layer == id
-                    };
-                    void DrawBoard()
-                    {
-                        if (outline == null || outline.Source == OutlineSource.BoardShape)
-                        {
-                            renderer.Render(board, context);
-                            return;
-                        }
-                        // The upstream renderer fills Board6 regardless of layer visibility. Suppress
-                        // that substrate only for this locked pass and use the selected perimeter.
-                        var parameters = board.BoardParameters;
-                        try
-                        {
-                            board.BoardParameters = null;
-                            if (outline.Closed)
-                            {
-                                using var substrate = new SKPaint { Color = SKColors.Black, IsAntialias = true };
-                                canvas.DrawPath(path, substrate);
-                            }
-                            renderer.Render(board, context);
-                        }
-                        finally { board.BoardParameters = parameters; }
-                    }
-                    bool separate = Pour != PourMode.Full && Drawing.Pours.Any(p => Layers.Contains(p.Layer));
-                    if (!separate || Pour != PourMode.Hidden) DrawBoard();
-                    if (separate)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        // The library filters by layer only. Under the document's render lock, mask
-                        // poured regions for a second pass while retaining tracks, pads and cutouts.
-                        using var mix = new SKPaint { Color = SKColors.White.WithAlpha(Pour == PourMode.Hidden ? (byte)255 : (byte)185) };
-                        canvas.SaveLayer(mix);
-                        try
-                        {
-                            foreach (var (region, _) in Drawing.Pours) region.Layer = -1;
-                            DrawBoard();
-                        }
-                        finally
-                        {
-                            foreach (var (region, layer) in Drawing.Pours) region.Layer = layer;
-                            canvas.Restore();
-                        }
-                    }
-                    canvas.Restore();
+                    if (Surface is { } layers && outline is { Closed: true } && board.EmbeddedBoards.Count == 0)
+                        Drawing.Surface.Paint(canvas, context, transform, path, View.Back, layers, token);
+                    else
+                        PaintLayers(board, canvas, context, transform, path, outline, token);
                     if (outline is { Closed: true })
                     {
                         // A contrasting edge above the copper stays legible on both paper colours.
@@ -185,5 +138,61 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
             catch { bitmap.Dispose(); throw; }
         }
         finally { Drawing.RenderGate.Release(); }
+    }
+
+    private void PaintLayers(PcbDocument board, SKCanvas canvas, DrawingContext context, CoordTransform transform,
+        SKPath path, BoardOutline? outline, CancellationToken token)
+    {
+        using var filter = SKColorFilter.CreateColorMatrix(Palette);
+        using var paint = new SKPaint { ColorFilter = filter };
+        canvas.SaveLayer(paint);
+        var renderer = new PcbComponentRenderer(transform)
+        {
+            ViewSide = PcbViewSide.Both,
+            LayerFilter = id => Layers.Contains(id) || outline is { Closed: false } && outline.Layer == id
+        };
+        void DrawBoard()
+        {
+            if (outline == null || outline.Source == OutlineSource.BoardShape)
+            {
+                renderer.Render(board, context);
+                return;
+            }
+            // The upstream renderer fills Board6 regardless of layer visibility. Suppress
+            // that substrate only for this locked pass and use the selected perimeter.
+            var parameters = board.BoardParameters;
+            try
+            {
+                board.BoardParameters = null;
+                if (outline.Closed)
+                {
+                    using var substrate = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+                    canvas.DrawPath(path, substrate);
+                }
+                renderer.Render(board, context);
+            }
+            finally { board.BoardParameters = parameters; }
+        }
+        bool separate = Pour != PourMode.Full && Drawing.Pours.Any(p => Layers.Contains(p.Layer));
+        if (!separate || Pour != PourMode.Hidden) DrawBoard();
+        if (separate)
+        {
+            token.ThrowIfCancellationRequested();
+            // The library filters by layer only. Under the document's render lock, mask
+            // poured regions for a second pass while retaining tracks, pads and cutouts.
+            using var mix = new SKPaint { Color = SKColors.White.WithAlpha(Pour == PourMode.Hidden ? (byte)255 : (byte)185) };
+            canvas.SaveLayer(mix);
+            try
+            {
+                foreach (var (region, _) in Drawing.Pours) region.Layer = -1;
+                DrawBoard();
+            }
+            finally
+            {
+                foreach (var (region, layer) in Drawing.Pours) region.Layer = layer;
+                canvas.Restore();
+            }
+        }
+        canvas.Restore();
     }
 }

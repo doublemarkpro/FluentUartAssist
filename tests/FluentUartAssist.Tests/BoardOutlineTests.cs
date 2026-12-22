@@ -83,6 +83,23 @@ public sealed class BoardOutlineTests : IDisposable
     }
 
     [Fact]
+    public async Task MatchingRoutedPerimetersOverrideASlightlyLargerRectangle()
+    {
+        await using var board = new PcbDocument();
+        board.SetBoardOutline(new CoordRect(At(0,0), At(44,34)));
+        CoordPoint[] path = [At(2,2), At(42,2), At(42,28), At(38,32), At(2,32)];
+        for (int i = 0; i < path.Length; i++)
+        {
+            Line(board,57,path[i],path[(i+1)%path.Length]);
+            Line(board,56,path[(i+1)%path.Length],path[i]);
+        }
+        Line(board,1,At(3,3),At(40,30));
+        await using var drawing = await Read(board);
+        Assert.Equal(40, drawing.AutomaticOutline!.Bounds.Width, 4);
+        Assert.Equal(44, drawing.Outline(OutlineSource.BoardShape)!.Bounds.Width, 4);
+    }
+
+    [Fact]
     public async Task InternalKeepoutCannotReplaceTheBoard()
     {
         await using var board = new PcbDocument();

@@ -117,11 +117,38 @@ public sealed record BoardOutline(OutlineSource Source, PcbBounds Bounds, PcbPoi
             .MaxBy(c => Area(c.Points));
         if (alternate == null) return native;
         if (native == null || !Covers(native)) return alternate;
+        // Some legacy projects retain a rectangular page around a routed perimeter.
+        // Require independent, matching artwork on both layers before preferring the
+        // tighter shape over a reasonably sized Board6. Ignore winding and start point.
+        if (circuit is { } content && content.Width >= .8 * alternate.Bounds.Width &&
+            content.Height >= .8 * alternate.Bounds.Height && native.Points.Length <= 5 &&
+            Math.Abs(Area(native.Points) - native.Bounds.Width * native.Bounds.Height) < .001 &&
+            native.Bounds.Left < alternate.Bounds.Left && native.Bounds.Right > alternate.Bounds.Right &&
+            native.Bounds.Bottom < alternate.Bounds.Bottom && native.Bounds.Top > alternate.Bounds.Top &&
+            alternate.Bounds.Width * alternate.Bounds.Height - Area(alternate.Points) > .01 &&
+            choices.FirstOrDefault(c => c.Closed && c != native && c != alternate) is { } other &&
+            SamePerimeter(alternate.Points, other.Points))
+            return alternate;
         // Prefer the authored board shape, except for an oversized template around a
         // much tighter drawn perimeter that is well supported by the circuitry.
         if (circuit is { } occupied && occupied.Width >= alternate.Bounds.Width * .6 &&
             occupied.Height >= alternate.Bounds.Height * .6 && Area(native.Points) > 2 * Area(alternate.Points))
             return alternate;
         return native;
+    }
+
+    private static bool SamePerimeter(PcbPoint[] a, PcbPoint[] b)
+    {
+        if (a.Length != b.Length) return false;
+        static PcbPoint Rounded(PcbPoint p) => new(Math.Round(p.X, 3), Math.Round(p.Y, 3));
+        int start = Array.FindIndex(b, p => Rounded(p) == Rounded(a[0]));
+        if (start < 0) return false;
+        bool forward = true, reverse = true;
+        for (int i = 1; i < a.Length && (forward || reverse); i++)
+        {
+            forward &= Rounded(a[i]) == Rounded(b[(start + i) % b.Length]);
+            reverse &= Rounded(a[i]) == Rounded(b[(start - i + b.Length) % b.Length]);
+        }
+        return forward || reverse;
     }
 }

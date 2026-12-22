@@ -10,15 +10,14 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private AltiumDrawing? _drawing;
-    private DrawingItem? _drawingSelected;
-    private HashSet<int> _drawingVisible = [];
-    private PourMode _drawingPour;
-    private OutlineSource _drawingOutline;
+    private AltiumDrawing? _drawing => _tab.Document;
+    private bool CanShowSurface => _drawing is { IsBoard: true, IsPanel: false } drawing &&
+        drawing.Outline(_tab.Outline) is { Closed: true };
+    private SurfaceLayers? ActiveSurface => CanShowSurface && _tab.Solid && _tab.Side != BoardSide.Stack
+        ? _tab.Surface : null;
 
     private void SetupOutlines(AltiumDrawing drawing)
     {
-        _drawingOutline = OutlineSource.Auto;
         DrawingOutlineChoice.Items.Clear();
         if (!drawing.IsBoard) return;
         DrawingOutlineChoice.Items.Add(new ComboBoxItem
@@ -32,16 +31,24 @@ public sealed partial class MainWindow
                 Content = outline.Title + (outline.Closed ? "" : " · 原线"),
                 Tag = outline.Source
             });
-        DrawingOutlineChoice.SelectedIndex = 0;
+        DrawingOutlineChoice.SelectedItem = DrawingOutlineChoice.Items.Cast<ComboBoxItem>()
+            .First(item => (OutlineSource)item.Tag == _tab.Outline);
         DrawingOutlineChoice.IsEnabled = drawing.Outlines.Length > 0;
     }
 
     private void DrawingOutlineChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (_drawing is not { IsBoard: true } drawing ||
+        if (_bindingDrawing || _drawing is not { IsBoard: true } drawing ||
             DrawingOutlineChoice.SelectedItem is not ComboBoxItem { Tag: OutlineSource source }) return;
-        _drawingOutline = source;
-        var outline = drawing.Outline(source);
+        _tab.Outline = source;
+        UpdateDrawingInfo(drawing);
+        BuildDrawingLayers(drawing);
+        FitGerber();
+    }
+
+    private void UpdateDrawingInfo(AltiumDrawing drawing)
+    {
+        var outline = drawing.Outline(_tab.Outline);
         var label = outline switch
         {
             { Closed: true } => $"板框 · {outline.Title}  {outline.Bounds.Width:F2} × {outline.Bounds.Height:F2} mm",
@@ -49,78 +56,122 @@ public sealed partial class MainWindow
             _ => "未识别闭合板框"
         };
         GerberFooter.Text = $"{label}   |   {drawing.Summary}   |   滚轮缩放，拖动平移，右键清除定位";
-        FitGerber();
+    }
+
+    private void DrawingSolidChanged(object sender, RoutedEventArgs args)
+    {
+        if (_drawing == null || !CanShowSurface) return;
+        _tab.Solid = DrawingSolid.IsChecked == true;
+        if (_tab.Solid && _tab.Side == BoardSide.Stack) DrawingPreset(BoardSide.Front);
+        else
+        {
+            BuildDrawingLayers(_drawing);
+            RenderGerber();
+        }
     }
 
     private void DrawingPourChanged(object sender, RoutedEventArgs args)
     {
         var option = (MenuFlyoutItem)sender;
-        _drawingPour = Enum.Parse<PourMode>((string)option.Tag);
+        _tab.Pour = Enum.Parse<PourMode>((string)option.Tag);
         DrawingPourButton.Content = option.Text;
         RenderGerber();
     }
 
     private void SetupDrawing(AltiumDrawing drawing)
     {
-        _drawingPour = PourMode.Dimmed;
-        DrawingPourButton.Content = "淡化铺铜";
+        DrawingPourButton.Content = _tab.Pour switch
+        {
+            PourMode.Hidden => "隐藏铺铜", PourMode.Full => "原色铺铜", _ => "淡化铺铜"
+        };
         GerberFooter.Text = drawing.Summary + "   |   滚轮缩放，拖动平移，右键清除定位";
         DrawingLayerCard.Visibility = ShowFlash(drawing.IsBoard);
         SetupOutlines(drawing);
         DrawingSearchTitle.Text = drawing.IsBoard ? "元件定位" : "图纸定位";
-        DrawingSearch.PlaceholderText = drawing.IsBoard ? "位号、封装或型号" : "位号、型号或网络标签";
-        DrawingSearch.Text = "";
+        DrawingSearch.PlaceholderText = drawing.IsBoard ? "位号、封装或型号" : "位号、型号、网络或注释";
+        DrawingSearch.Text = _tab.Query;
         FilterDrawing();
-        DrawingLayers.Children.Clear();
-        foreach (var layer in drawing.Layers)
+        if (_tab.Selected is { } item)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-            row.Children.Add(new Border
-            {
-                Width = 13, Height = 13, CornerRadius = new(3),
-                Background = new SolidColorBrush(ColorOf(DrawingRender.Swatch(layer.Color))),
-                BorderThickness = new(.6), BorderBrush = new SolidColorBrush(ColorOf(0x737373, 120))
-            });
-            row.Children.Add(new TextBlock { Text = layer.Title, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
-            var check = new CheckBox { Tag = layer.Id, Content = row, MinWidth = 0, MinHeight = 32 };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, layer.Title);
-            check.Click += DrawingLayerChanged;
-            DrawingLayers.Children.Add(check);
+            DrawingResults.SelectedItem = item;
+            DrawingResults.ScrollIntoView(item);
+            SetLocationHint(item);
         }
-        if (drawing.IsBoard)
+        if (!drawing.IsBoard) return;
+        UpdateDrawingInfo(drawing);
+        if (_tab.Initialized) BuildDrawingLayers(drawing);
+        else
         {
             var side = !drawing.Layers.Any(l => l.Id == 1) && drawing.Layers.Any(l => l.Id == 32)
                 ? BoardSide.Back : BoardSide.Front;
             DrawingPreset(side);
         }
-        FitGerber();
     }
+
+    private void BuildDrawingLayers(AltiumDrawing drawing)
+    {
+        DrawingLayers.Children.Clear();
+        DrawingSolid.IsEnabled = CanShowSurface;
+        DrawingSolid.IsChecked = ActiveSurface != null;
+        ToolTipService.SetToolTip(DrawingSolid, CanShowSurface ? "切换实体预览与原始图层" : "实体预览需要单板和闭合板框");
+        DrawingPourButton.Visibility = ShowFlash(drawing.HasPours && ActiveSurface == null);
+        if (ActiveSurface is { } active)
+        {
+            bool back = _tab.Side == BoardSide.Back;
+            void Row(SurfaceLayers flag, string title, uint color) => Add(flag, title, color, active.HasFlag(flag));
+            Row(SurfaceLayers.Silk, "丝印", 0xfff7fbf4);
+            Row(SurfaceLayers.Mask, "阻焊", back ? 0xff195b92 : 0xff086245);
+            Row(SurfaceLayers.Pads, "焊盘与过孔", 0xffffcf5a);
+            Row(SurfaceLayers.Copper, "铜箔走线", back ? 0xff70bfe9 : 0xffffcf5a);
+            if (drawing.HasPours) Row(SurfaceLayers.Pours, "铺铜", back ? 0xff357daa : 0xff59854c);
+        }
+        else
+            foreach (var layer in drawing.Layers)
+                Add(layer.Id, layer.Title, DrawingRender.Swatch(layer.Color), _tab.Visible.Contains(layer.Id));
+        UpdateLayerCount();
+
+        void Add(object tag, string title, uint color, bool visible)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+            row.Children.Add(new Border
+            {
+                Width = 13, Height = 13, CornerRadius = new(3),
+                Background = new SolidColorBrush(ColorOf(color)),
+                BorderThickness = new(.6), BorderBrush = new SolidColorBrush(ColorOf(0x737373, 120))
+            });
+            row.Children.Add(new TextBlock { Text = title, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            var check = new CheckBox { Tag = tag, IsChecked = visible, Content = row, MinWidth = 0, MinHeight = 32 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, title);
+            check.Click += DrawingLayerChanged;
+            DrawingLayers.Children.Add(check);
+        }
+    }
+
+    private void UpdateLayerCount() => DrawingLayerCount.Text =
+        $"{DrawingLayers.Children.Cast<CheckBox>().Count(c => c.IsChecked == true)}/{DrawingLayers.Children.Count}";
 
     private GerberView FitDrawing(PcbBounds b, double w, double h)
     {
         double x = b.Width, y = b.Height;
-        if ((_gerberView.Turns & 1) != 0) (x,y) = (y,x);
-        return new(b.Center, new(w/2, h/2), .94 * Math.Min(w/x, h/y), _gerberView.Turns, _gerberView.Back);
+        if ((_tab.View.Turns & 1) != 0) (x,y) = (y,x);
+        return new(b.Center, new(w/2, h/2), .94 * Math.Min(w/x, h/y), _tab.View.Turns, _tab.View.Back);
     }
 
     private void DrawingPreset(BoardSide side)
     {
         if (_drawing is not { IsBoard: true } drawing) return;
-        _drawingVisible = drawing.Preset(side);
-        if (_drawingVisible.Count == 0 && drawing.Layers.Length > 0 && drawing.Outline(_drawingOutline) == null)
-            _drawingVisible.Add(drawing.Layers[0].Id);
-        foreach (CheckBox box in DrawingLayers.Children) box.IsChecked = _drawingVisible.Contains((int)box.Tag);
-        DrawingLayerCount.Text = $"{_drawingVisible.Count} / {drawing.Layers.Length}";
-        GerberFront.IsChecked = side == BoardSide.Front;
-        GerberBack.IsChecked = side == BoardSide.Back;
-        GerberStack.IsChecked = side == BoardSide.Stack;
-        if (_gerberView.Scale <= 0)
+        _tab.Visible = drawing.Preset(side);
+        if (_tab.Visible.Count == 0 && drawing.Layers.Length > 0 && drawing.Outline(_tab.Outline) == null)
+            _tab.Visible.Add(drawing.Layers[0].Id);
+        UpdateDrawingSide(side);
+        BuildDrawingLayers(drawing);
+        if (_tab.View.Scale <= 0)
         {
-            _gerberView = _gerberView with { Back = side == BoardSide.Back };
+            _tab.View = _tab.View with { Back = side == BoardSide.Back };
             return;
         }
         var center = new PcbPoint(GerberSurface.ActualWidth/2, GerberSurface.ActualHeight/2);
-        _gerberView = _gerberView with { Center = _gerberView.Board(center), Origin = center, Back = side == BoardSide.Back };
+        _tab.View = _tab.View with { Center = _tab.View.Board(center), Origin = center, Back = side == BoardSide.Back };
         RenderGerber();
     }
 
@@ -128,13 +179,18 @@ public sealed partial class MainWindow
     {
         if (_drawing == null) return;
         var box = (CheckBox)sender;
-        if (box.IsChecked == true) _drawingVisible.Add((int)box.Tag);
-        else _drawingVisible.Remove((int)box.Tag);
-        DrawingLayerCount.Text = $"{_drawingVisible.Count} / {_drawing.Layers.Length}";
+        if (box.Tag is SurfaceLayers layer)
+            _tab.Surface = box.IsChecked == true ? _tab.Surface | layer : _tab.Surface & ~layer;
+        else if (box.IsChecked == true) _tab.Visible.Add((int)box.Tag);
+        else _tab.Visible.Remove((int)box.Tag);
+        UpdateLayerCount();
         RenderGerber();
     }
 
-    private void DrawingSearchChanged(object sender, TextChangedEventArgs args) => FilterDrawing();
+    private void DrawingSearchChanged(TextBox sender, TextBoxTextChangingEventArgs args)
+    {
+        if (!_bindingDrawing) FilterDrawing();
+    }
 
     private void FilterDrawing()
     {
@@ -147,15 +203,16 @@ public sealed partial class MainWindow
         DrawingCount.Text = $"{results.Length:N0}";
         DrawingNoMatches.Text = _drawing.Items.Length == 0 ? "没有可定位的对象" : "没有匹配的对象";
         DrawingNoMatches.Visibility = ShowFlash(results.Length == 0);
-        ClearDrawingLocation();
+        if (!_bindingDrawing) ClearDrawingLocation();
+        else DrawingHint.Text = "点击列表或按回车放大定位";
     }
 
     private void ClearDrawingLocation()
     {
         DrawingHint.Text = "点击列表或按回车放大定位";
         DrawingResults.SelectedIndex = -1;
-        if (_drawingSelected == null) return;
-        _drawingSelected = null;
+        if (_tab.Selected == null) return;
+        _tab.Selected = null;
         RenderGerber();
     }
 
@@ -169,17 +226,21 @@ public sealed partial class MainWindow
 
     private void DrawingLocate(object sender, ItemClickEventArgs args) => LocateDrawingItem((DrawingItem)args.ClickedItem);
 
+    private void SetLocationHint(DrawingItem item) =>
+        DrawingHint.Text = $"{item.Title}   {item.Detail}\nX {item.Point.X:F2}   Y {item.Point.Y:F2} mm";
+
     private void LocateDrawingItem(DrawingItem item)
     {
-        if (_drawing == null || _gerberFitScale <= 0) return;
-        if (_drawing.IsBoard && item.Layer is 1 or 32 && !_drawingVisible.Contains(item.Layer))
+        if (_drawing == null || _tab.FitScale <= 0) return;
+        if (_drawing.IsBoard && item.Layer is 1 or 32 && (ActiveSurface != null
+            ? _tab.View.Back != (item.Layer == 32) : !_tab.Visible.Contains(item.Layer)))
             DrawingPreset(item.Layer == 32 ? BoardSide.Back : BoardSide.Front);
-        _drawingSelected = item;
-        DrawingHint.Text = $"{item.Title}   {item.Detail}\nX {item.Point.X:F2}   Y {item.Point.Y:F2} mm";
-        _gerberView = _gerberView with
+        _tab.Selected = item;
+        SetLocationHint(item);
+        _tab.View = _tab.View with
         {
             Center = item.Point, Origin = new(GerberSurface.ActualWidth/2, GerberSurface.ActualHeight/2),
-            Scale = Math.Max(_gerberView.Scale, _gerberFitScale * 4)
+            Scale = Math.Max(_tab.View.Scale, _tab.FitScale * 4)
         };
         RenderGerber();
     }
@@ -190,14 +251,14 @@ public sealed partial class MainWindow
         try
         {
             var name = Path.GetFileNameWithoutExtension(drawing.Name);
-            var bounds = drawing.FrameBounds(_drawingOutline);
+            var bounds = drawing.FrameBounds(_tab.Outline);
             double w = bounds.Width, h = bounds.Height;
-            if ((_gerberView.Turns & 1) != 0) (w,h) = (h,w);
+            if ((_tab.View.Turns & 1) != 0) (w,h) = (h,w);
             double scale = 3000 / Math.Max(w,h);
             int width = (int)Math.Ceiling(w*scale)+72, height = (int)Math.Ceiling(h*scale)+72;
-            var view = _gerberView with { Center = bounds.Center, Origin = new(width/2d,height/2d), Scale = scale };
-            var render = new DrawingRender(drawing, view, width, height, 1, GerberLight, [.._drawingVisible],
-                Pour: _drawingPour, Outline: _drawingOutline);
+            var view = _tab.View with { Center = bounds.Center, Origin = new(width/2d,height/2d), Scale = scale };
+            var render = new DrawingRender(drawing, view, width, height, 1, GerberLight, [.._tab.Visible],
+                Pour: _tab.Pour, Outline: _tab.Outline, Surface: ActiveSurface);
             if (await PickSave(name, ".png", "硬件图纸 PNG") is not string path || _closed || _drawing != drawing) return;
             await Task.Run(() => render.Export(path));
             if (!_closed) Notify("已导出 " + path);

@@ -43,7 +43,9 @@ public static class FileDropData
 
     public static bool Supported(IDataObject source) => Offers(source, FileDrop) || Offers(source, UnicodeText);
 
-    public static string? Read(IDataObject source)
+    public static string? Read(IDataObject source) => ReadPaths(source) is [var path] ? path : null;
+
+    public static string[]? ReadPaths(IDataObject source, bool multiple = false)
     {
         // Never turn a rejected multi-selection into a single file via its text representation.
         bool files = Offers(source, FileDrop);
@@ -54,18 +56,22 @@ public static class FileDropData
         {
             nint handle = medium.unionmember;
             if (medium.tymed != TYMED.TYMED_HGLOBAL || handle == 0) return null;
-            return files ? ReadFile(handle) : ReadText(handle);
+            if (!files) return ReadText(handle) is { } text ? [text] : null;
+            uint count = DragQueryFile(handle, uint.MaxValue, null, 0);
+            if (count is 0 or > 128 || (!multiple && count != 1)) return null;
+            var paths = new string[count];
+            for (uint i = 0; i < count; i++)
+            {
+                uint length = DragQueryFile(handle, i, null, 0);
+                if (length is 0 or > 32767) return null;
+                var buffer = new StringBuilder((int)length + 1);
+                if (DragQueryFile(handle, i, buffer, length + 1) != length ||
+                    FilePath(buffer.ToString()) is not string path) return null;
+                paths[i] = path;
+            }
+            return paths;
         }
         finally { ReleaseStgMedium(ref medium); }
-    }
-
-    private static string? ReadFile(nint handle)
-    {
-        if (DragQueryFile(handle, uint.MaxValue, null, 0) != 1) return null;
-        uint length = DragQueryFile(handle, 0, null, 0);
-        if (length is 0 or > 32767) return null;
-        var buffer = new StringBuilder((int)length + 1);
-        return DragQueryFile(handle, 0, buffer, length + 1) == length ? FilePath(buffer.ToString()) : null;
     }
 
     private static string? ReadText(nint handle)

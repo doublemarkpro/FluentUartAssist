@@ -10,7 +10,7 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private PcbPoint? _gerberA, _gerberB, _gerberHover;
+    private PcbPoint? _gerberHover;
     private (uint Id, PcbPoint Start, PcbPoint Origin)? _gerberDrag;
     private bool _gerberMoved;
 
@@ -21,20 +21,20 @@ public sealed partial class MainWindow
     }
 
     private PcbPoint GerberTarget(PcbPoint pos) => GerberSnap.IsChecked == true && GerberMeasure.IsChecked == true
-        ? _gerberView.Snap(pos, _gerberLayers, 10) : _gerberView.Board(pos);
+        ? _tab.View.Snap(pos, _tab.Layers, 10) : _tab.View.Board(pos);
 
     private void GerberPress(object sender, PointerRoutedEventArgs args)
     {
-        if (_gerberView.Scale <= 0 || _gerberDrag != null || !args.GetCurrentPoint(GerberSurface).Properties.IsLeftButtonPressed) return;
+        if (_tab.View.Scale <= 0 || _gerberDrag != null || !args.GetCurrentPoint(GerberSurface).Properties.IsLeftButtonPressed) return;
         if (!GerberSurface.CapturePointer(args.Pointer)) return;
-        _gerberDrag = (args.Pointer.PointerId, GerberPosition(args), _gerberView.Origin);
+        _gerberDrag = (args.Pointer.PointerId, GerberPosition(args), _tab.View.Origin);
         _gerberMoved = false;
         args.Handled = true;
     }
 
     private void GerberMove(object sender, PointerRoutedEventArgs args)
     {
-        if (_gerberView.Scale <= 0) return;
+        if (_tab.View.Scale <= 0) return;
         var pos = GerberPosition(args);
         if (_gerberDrag is { } drag)
         {
@@ -43,7 +43,7 @@ public sealed partial class MainWindow
             if (delta.Length > 3) _gerberMoved = true;
             if (_gerberMoved)
             {
-                _gerberView = _gerberView with { Origin = drag.Origin + delta };
+                _tab.View = _tab.View with { Origin = drag.Origin + delta };
                 _gerberHover = null;
                 RenderGerber();
             }
@@ -65,8 +65,8 @@ public sealed partial class MainWindow
         var pos = GerberPosition(args);
         if (pos.X < 36 || pos.Y < 25) return;
         var p = GerberTarget(pos);
-        if (_gerberA == null || _gerberB != null) { _gerberA = p; _gerberB = null; }
-        else _gerberB = p;
+        if (_tab.A == null || _tab.B != null) { _tab.A = p; _tab.B = null; }
+        else _tab.B = p;
         _gerberHover = null;
         DrawGerberMeasurement();
     }
@@ -89,9 +89,9 @@ public sealed partial class MainWindow
     private void GerberMinus(object sender, RoutedEventArgs args) => ZoomGerber(new(GerberSurface.ActualWidth/2, GerberSurface.ActualHeight/2), .8);
     private void ZoomGerber(PcbPoint p, double multiplier)
     {
-        if (_gerberView.Scale <= 0 || _gerberDrag != null) return;
-        double current = _gerberView.Scale/_gerberFitScale;
-        _gerberView = _gerberView.Zoom(p, Math.Clamp(current*multiplier,.15,200)/current);
+        if (_tab.View.Scale <= 0 || _gerberDrag != null) return;
+        double current = _tab.View.Scale/_tab.FitScale;
+        _tab.View = _tab.View.Zoom(p, Math.Clamp(current*multiplier,.15,200)/current);
         _gerberHover = null;
         RenderGerber();
     }
@@ -99,7 +99,7 @@ public sealed partial class MainWindow
     private void GerberClear(object sender, RightTappedRoutedEventArgs args)
     {
         if (_drawing != null) { ClearDrawingLocation(); return; }
-        _gerberA = _gerberB = _gerberHover = null;
+        _tab.A = _tab.B = _gerberHover = null;
         DrawGerberMeasurement();
     }
 
@@ -113,7 +113,7 @@ public sealed partial class MainWindow
     {
         GerberOverlay.Children.Clear();
         bool active = GerberMeasure.IsChecked == true;
-        GerberCopy.IsEnabled = active && _gerberB.HasValue;
+        GerberCopy.IsEnabled = active && _tab.B.HasValue;
         var ink = new SolidColorBrush(ColorOf(GerberLight ? 0x0069B9u : 0x48EDFFu));
         var contrast = new SolidColorBrush(ColorOf(GerberLight ? 0xFFFFFFu : 0x0C2132u));
         void Dot(PcbPoint p, double size)
@@ -131,18 +131,18 @@ public sealed partial class MainWindow
             GerberOverlay.Children.Add(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = contrast, StrokeThickness = 3.2 });
             GerberOverlay.Children.Add(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = ink, StrokeThickness = 1.6 });
         }
-        if (active && _gerberHover is { } hover) Dot(_gerberView.Screen(hover),14);
-        if (active && _gerberA is { } start) Dot(_gerberView.Screen(start),9);
-        if (!active || _gerberA is not { } a || (_gerberB ?? _gerberHover) is not { } b)
+        if (active && _gerberHover is { } hover) Dot(_tab.View.Screen(hover),14);
+        if (active && _tab.A is { } start) Dot(_tab.View.Screen(start),9);
+        if (!active || _tab.A is not { } a || (_tab.B ?? _gerberHover) is not { } b)
         {
             GerberDistance.Text = "—";
-            GerberDelta.Text = !active ? "开启测量后，依次点击两点。" : _gerberA == null ? "点击起点，可吸附孔心和焊盘。" : "点击终点完成测量。";
+            GerberDelta.Text = !active ? "开启测量后，依次点击两点。" : _tab.A == null ? "点击起点，可吸附孔心和焊盘。" : "点击终点完成测量。";
             return;
         }
         var delta = b-a;
         GerberDistance.Text = $"{delta.Length:0.00#} mm";
         GerberDelta.Text = $"ΔX      {delta.X:F3} mm\nΔY      {delta.Y:F3} mm\n角度    {Math.Atan2(delta.Y,delta.X)*180/Math.PI:F2}°";
-        var first = _gerberView.Screen(a); var last = _gerberView.Screen(b);
+        var first = _tab.View.Screen(a); var last = _tab.View.Screen(b);
         var mid = (first+last)*.5;
         double y = mid.Y-38;
         if (Math.Abs(first.Y-last.Y)<.1 && Math.Abs(first.X-last.X)>150)

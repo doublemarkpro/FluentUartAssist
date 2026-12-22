@@ -93,11 +93,11 @@ internal sealed class FileDropTarget(FileDropPage page, XamlRoot root) : IOleDro
         DragLeave();
         if (zone == null) return 0;
         var receive = page.BeginDrop(zone);
-        string? path;
-        try { path = FileDropData.Read(data); }
-        catch (Exception) { path = null; }
+        string[]? paths;
+        try { paths = FileDropData.ReadPaths(data, zone.Multiple != null); }
+        catch (Exception) { paths = null; }
         // Release the incoming medium before starting any I/O or changing the visual tree.
-        if (zone.Area.DispatcherQueue.TryEnqueue(async () => await receive(path)) && path != null) effect = Copy;
+        if (zone.Area.DispatcherQueue.TryEnqueue(async () => await receive(paths)) && paths != null) effect = Copy;
         return 0;
     }
 

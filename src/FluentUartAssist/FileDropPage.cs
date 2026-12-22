@@ -8,7 +8,8 @@ using Windows.Storage;
 
 namespace FluentUartAssist;
 
-internal sealed record FileDropZone(Grid Area, Func<string> Caption, Func<string?, Task> Receive);
+internal sealed record FileDropZone(Grid Area, Func<string> Caption, Func<string?, Task> Receive,
+    Func<string[], Task>? Multiple = null);
 
 // One native registration per visible page, even when it has multiple destinations.
 // XAML and OLE share the same hit test, feedback and deferred delivery.
@@ -127,18 +128,20 @@ internal sealed class FileDropPage : IDisposable
     }
 
     // Capture the destination at release, before reading a potentially delayed drag source.
-    internal Func<string?, Task> BeginDrop(FileDropZone zone)
+    internal Func<string[]?, Task> BeginDrop(FileDropZone zone)
     {
         CancelPending();
         long generation = _generation;
         bool Current() => generation == _generation && Visible && _available() && zone.Area.Visibility == Visibility.Visible;
-        return async path =>
+        return async paths =>
         {
             if (!Current()) return;
             try
             {
-                if (path != null && !await Task.Run(() => File.Exists(path))) path = null;
-                if (Current()) await zone.Receive(path);
+                if (paths != null && !await Task.Run(() => paths.All(File.Exists))) paths = null;
+                if (!Current()) return;
+                if (paths != null && zone.Multiple != null) await zone.Multiple(paths);
+                else await zone.Receive(paths is [var path] ? path : null);
             }
             catch (Exception ex)
             {
@@ -167,12 +170,14 @@ internal sealed class FileDropPage : IDisposable
 
     private void DragLeave(object sender, DragEventArgs args) => Preview(null);
 
-    private static async Task<string?> ReadAsync(DataPackageView data)
+    private static async Task<string[]?> ReadAsync(DataPackageView data, bool multiple)
     {
         if (!data.Contains(StandardDataFormats.StorageItems))
-            return FileDropData.TextPath(await data.GetTextAsync());
-        return await data.GetStorageItemsAsync() is [var item] && item.IsOfType(StorageItemTypes.File)
-            ? FileDropData.FilePath(item.Path) : null;
+            return FileDropData.TextPath(await data.GetTextAsync()) is { } text ? [text] : null;
+        var items = await data.GetStorageItemsAsync();
+        if (items.Count is 0 or > 128 || (!multiple && items.Count != 1)) return null;
+        if (items.Any(i => !i.IsOfType(StorageItemTypes.File) || FileDropData.FilePath(i.Path) == null)) return null;
+        return items.Select(i => i.Path).ToArray();
     }
 
     private async void Drop(object sender, DragEventArgs args)
@@ -181,10 +186,10 @@ internal sealed class FileDropPage : IDisposable
         if (Destination(args) is not { } zone) return;
         var receive = BeginDrop(zone);
         var pending = args.GetDeferral();
-        string? path;
-        try { path = await ReadAsync(args.DataView); }
-        catch (Exception) { path = null; }
+        string[]? paths;
+        try { paths = await ReadAsync(args.DataView, zone.Multiple != null); }
+        catch (Exception) { paths = null; }
         finally { pending.Complete(); }
-        await receive(path);
+        await receive(paths);
     }
 }

@@ -141,7 +141,14 @@ public sealed partial class MainWindow : Window
         // The first tab stop is the session menu. Start in the composer without hiding keyboard focus cues.
         Draft.Focus(FocusState.Programmatic);
         InitializeUpdates();
-        if (_slot == 1 && _launchFrom == null && Environment.GetCommandLineArgs() is [_, var path] && File.Exists(path))
+        var files = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        if (_slot == 1 && _launchFrom == null && files.Length > 0 &&
+            files.All(Drawings.DrawingFiles.SupportsLaunch) && files.All(File.Exists))
+        {
+            OpenGerber(this, new());
+            _ = LoadGerber(files);
+        }
+        else if (_slot == 1 && _launchFrom == null && files is [var path] && File.Exists(path))
         {
             if (path.EndsWith(".dlog", StringComparison.OrdinalIgnoreCase))
             {
@@ -162,12 +169,6 @@ public sealed partial class MainWindow : Window
             {
                 OpenLogic(this, new());
                 _ = LoadProjectAsync(path);
-            }
-            else if (Drawings.AltiumDrawing.Supports(path) || Path.GetExtension(path).ToLowerInvariant() is ".zip" or ".gbr" or ".ger" or ".grb" or ".gtl" or ".gbl"
-                     or ".gto" or ".gbo" or ".gts" or ".gbs" or ".gko" or ".gm1" or ".drl" or ".xln" or ".gtp" or ".gbp")
-            {
-                OpenGerber(this, new());
-                _ = LoadGerber([path]);
             }
         }
     }
@@ -198,7 +199,8 @@ public sealed partial class MainWindow : Window
         _closed = true;
         _gerberLoad?.Cancel();
         _gerberDrawing?.Cancel();
-        if (_drawing != null) _ = _drawing.DisposeAsync();
+        foreach (TabViewItem item in DrawingTabs.TabItems)
+            if (item.Tag is DrawingTab { Document: { } document }) _ = document.DisposeAsync();
         _diskTimer.Stop();
         _storageScan?.Cancel();
         CloseSeries();

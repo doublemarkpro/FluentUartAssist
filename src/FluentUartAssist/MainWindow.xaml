@@ -637,10 +637,10 @@
                     </Grid>
                 </Grid>
             </Grid>
-            <Grid x:Name="GerberLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*" Background="Transparent" SizeChanged="GerberResize" ActualThemeChanged="GerberThemeChanged">
+            <Grid x:Name="GerberLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,Auto,*" Background="Transparent" SizeChanged="GerberResize" ActualThemeChanged="GerberThemeChanged">
                 <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                     <TextBlock x:Name="GerberTitle" Text="硬件图纸" Style="{StaticResource PageHeading}" Margin="0,0,8,0"/>
-                    <Button x:Name="GerberOpen" Style="{StaticResource AccentButtonStyle}" Click="GerberPick" ToolTipService.ToolTip="打开 SchDoc、PcbDoc、制板 ZIP 或多选 Gerber 和钻孔文件">
+                    <Button x:Name="GerberOpen" Style="{StaticResource AccentButtonStyle}" Click="GerberPick" ToolTipService.ToolTip="在新标签页打开一份或多份 SchDoc、PcbDoc、Gerber 和 ZIP">
                         <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开文件"/></StackPanel>
                     </Button>
                     <StackPanel x:Name="GerberActions" Orientation="Horizontal" Spacing="7" Visibility="Collapsed">
@@ -679,7 +679,7 @@
                     </Button>
                     <ProgressRing x:Name="GerberBusy" Width="22" Height="22" IsActive="False" Visibility="Collapsed"/>
                 </StackPanel>
-                <Grid x:Name="GerberEmpty" Grid.Row="1" Style="{StaticResource Panel}" Background="{ThemeResource GerberPaper}">
+                <Grid x:Name="GerberEmpty" Grid.Row="2" Style="{StaticResource Panel}" Background="{ThemeResource GerberPaper}">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
                         <Viewbox Width="144" Height="100">
                             <Canvas Width="144" Height="100">
@@ -692,21 +692,22 @@
                         </Viewbox>
                         <TextBlock Text="打开硬件图纸" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                         <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="原理图 SchDoc     ·     电路板 PcbDoc     ·     Gerber / ZIP"/>
-                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="将文件拖到这里，或用「打开文件」多选 Gerber 图层和钻孔文件" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="拖入或多选图纸，在不同标签页查看。同目录的 Gerber 散层与钻孔文件合并显示。" TextWrapping="Wrap" HorizontalAlignment="Center"/>
                         <Button x:Name="GerberDemo" HorizontalAlignment="Center" Click="GerberExample" Content="打开 USB-UART 示例" ToolTipService.ToolTip="查看 Gerber 示例板"/>
                     </StackPanel>
                 </Grid>
-                <Grid x:Name="GerberBody" Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10" Visibility="Collapsed">
-                    <Grid RowDefinitions="Auto,*,Auto" Style="{StaticResource Panel}" Background="{ThemeResource GerberPaper}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" Padding="12,8" ColumnSpacing="8">
-                            <FontIcon Glyph="&#xE8A5;" FontSize="15"/>
-                            <TextBlock x:Name="GerberFilename" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            <StackPanel x:Name="GerberSides" Grid.Column="2" Orientation="Horizontal" Spacing="4">
-                                <ToggleButton x:Name="GerberFront" Content="正面" Tag="0" Click="GerberSide"/>
-                                <ToggleButton x:Name="GerberBack" Content="背面" Tag="1" Click="GerberSide"/>
-                                <ToggleButton x:Name="GerberStack" Content="叠层" Tag="2" Click="GerberSide"/>
-                            </StackPanel>
-                        </Grid>
+                <Grid x:Name="DrawingTabBar" Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" Visibility="Collapsed" Margin="0,0,0,6">
+                    <TabView x:Name="DrawingTabs" Height="42" TabWidthMode="SizeToContent" CanReorderTabs="False" CanDragTabs="False"
+                             AutomationProperties.Name="已打开的图纸" AddTabButtonClick="DrawingTabAdd" SelectionChanged="DrawingTabChanged"
+                             TabCloseRequested="DrawingTabClose"/>
+                    <StackPanel x:Name="GerberSides" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                        <ToggleButton x:Name="GerberFront" Content="正面" Tag="0" Click="GerberSide"/>
+                        <ToggleButton x:Name="GerberBack" Content="背面" Tag="1" Click="GerberSide"/>
+                        <ToggleButton x:Name="GerberStack" Content="叠层" Tag="2" Click="GerberSide"/>
+                    </StackPanel>
+                </Grid>
+                <Grid x:Name="GerberBody" Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10" Visibility="Collapsed">
+                    <Grid RowDefinitions="0,*,Auto" Style="{StaticResource Panel}" Background="{ThemeResource GerberPaper}">
                         <Grid x:Name="GerberSurface" Grid.Row="1" Background="Transparent" SizeChanged="GerberSurfaceResize"
                               PointerPressed="GerberPress" PointerMoved="GerberMove" PointerReleased="GerberRelease" PointerWheelChanged="GerberWheel"
                               PointerCaptureLost="GerberLost" PointerExited="GerberExit" RightTapped="GerberClear">
@@ -724,10 +725,11 @@
                     </Grid>
                     <Grid x:Name="DrawingInspector" Grid.Column="1" RowDefinitions="Auto,*" Width="268" Visibility="Collapsed">
                         <Grid x:Name="DrawingLayerCard" Style="{StaticResource Panel}" Padding="13" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" Margin="0,0,0,10">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                                <FontIcon Glyph="&#xE81E;" FontSize="16"/>
-                                <TextBlock Grid.Column="1" Text="PCB 图层" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="2" x:Name="DrawingLayerCount" Style="{StaticResource Caption}"/>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                                <TextBlock Text="PCB 图层" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" x:Name="DrawingLayerCount" HorizontalAlignment="Center" Style="{StaticResource Caption}"/>
+                                <ToggleButton Grid.Column="2" x:Name="DrawingSolid" Content="实体" Padding="9,4" Click="DrawingSolidChanged"
+                                              AutomationProperties.Name="实体预览" ToolTipService.ToolTip="切换实体预览与原始图层"/>
                             </Grid>
                             <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="8">
                                 <TextBlock Text="板框" FontSize="13" VerticalAlignment="Center"/>
@@ -745,7 +747,7 @@
                                 <TextBlock x:Name="DrawingSearchTitle" Grid.Column="1" Text="图纸定位" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="2" x:Name="DrawingCount" Style="{StaticResource Caption}"/>
                             </Grid>
-                            <TextBox x:Name="DrawingSearch" Grid.Row="1" PlaceholderText="查找位号、型号或网络标签" TextChanged="DrawingSearchChanged"
+                            <TextBox x:Name="DrawingSearch" Grid.Row="1" PlaceholderText="查找位号、型号或网络标签" TextChanging="DrawingSearchChanged"
                                      KeyDown="DrawingSearchKey" AutomationProperties.Name="查找图纸对象"/>
                             <ListView x:Name="DrawingResults" Grid.Row="2" IsItemClickEnabled="True" ItemClick="DrawingLocate" SelectionMode="Single">
                                 <ListView.ItemTemplate>
