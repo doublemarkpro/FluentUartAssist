@@ -8,7 +8,12 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private sealed record FlashCard(Button Button, CheckBox Include, FontIcon Icon, TextBlock Title, TextBlock Caption, ProgressBar Bar);
+    private sealed record FlashCard(Button Button, CheckBox Include, Grid Surface, Border Outline,
+        FontIcon Icon, TextBlock Title, TextBlock Caption)
+    {
+        public string State { get; set; } = "";
+        public int Percent { get; set; }
+    }
     private readonly Dictionary<MspStep, FlashCard> _stepCards = [];
     private MspStep _activeStep;
     private MspStep SelectedSteps => _stepCards.Aggregate(MspStep.None, (s, p) => p.Value.Include.IsChecked == true ? s | p.Key : s);
@@ -21,6 +26,9 @@ public sealed partial class MainWindow
             var step = MspWorkflow.Order[i];
             string name = MspWorkflow.Label(step);
             var grid = new Grid { Height = 86 };
+            // The disabled button template can replace its own border on a theme change.
+            var outline = new Border { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1),
+                IsHitTestVisible = false };
             var icon = new FontIcon { Glyph = symbols[i], FontSize = 21,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var tile = (Border)((DataTemplate)Root.Resources["FlashStepTile"]).LoadContent();
@@ -32,6 +40,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(labels, 1);
             var content = new Grid
             {
+                CornerRadius = new CornerRadius(3),
                 ColumnDefinitions = { new() { Width = GridLength.Auto }, new() },
                 Children = { tile, labels }
             };
@@ -57,12 +66,12 @@ public sealed partial class MainWindow
                 labels.Margin = new Thickness(0, 0, tight ? 3 : 26, 0);
                 check.Margin = new Thickness(0, tight ? -3 : 0, 4, 0);
             };
-            var bar = new ProgressBar { Height = 4, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed,
-                Margin = new Thickness(5, 0, 5, 1), IsHitTestVisible = false };
-            grid.Children.Add(action); grid.Children.Add(check); grid.Children.Add(bar);
+            grid.Children.Add(action);
+            grid.Children.Add(outline);
+            grid.Children.Add(check);
             Grid.SetColumn(grid, i);
             FlashSteps.Children.Add(grid);
-            _stepCards.Add(step, new(action, check, icon, title, status, bar));
+            _stepCards.Add(step, new(action, check, content, outline, icon, title, status));
         }
         SetConnectionStyle(FlashStop, true);
     }
@@ -132,27 +141,53 @@ public sealed partial class MainWindow
         }));
     }
 
-    private void ShowStep(MspStep step, string state, string label, int percent = -1)
+    private void ShowStep(MspStep step, string state, string label, int percent = 0)
     {
         var card = _stepCards[step];
+        card.State = state;
+        card.Percent = Math.Clamp(percent, 0, 100);
         card.Caption.Text = label;
         ToolTipService.SetToolTip(card.Caption, label);
-        card.Caption.Foreground = card.Icon.Foreground = FlashInk(state);
-        card.Bar.Visibility = ShowFlash(percent >= 0);
-        card.Bar.Value = Math.Max(0, percent);
-        card.Bar.Foreground = FlashInk(state);
-        if (percent >= 0 || state == "错误")
+        AutomationProperties.SetItemStatus(card.Button, label);
+        PaintFlashCard(card);
+    }
+
+    private void PaintFlashCard(FlashCard card)
+    {
+        var ink = FlashInk(card.State);
+        card.Caption.Foreground = card.Icon.Foreground = ink;
+        if (card.State == "")
         {
-            var color = FlashInk(state).Color;
-            card.Button.BorderBrush = new SolidColorBrush(color);
-            color.A = 21;
-            card.Button.Background = new SolidColorBrush(color);
+            card.Surface.Background = null;
+            card.Title.ClearValue(TextBlock.ForegroundProperty);
+            card.Outline.BorderBrush = null;
+            return;
         }
-        else
+
+        card.Outline.BorderBrush = ink;
+        card.Title.Foreground = FlashInk("");
+        var color = ink.Color;
+        if (card.State != "执行")
         {
-            card.Button.ClearValue(Control.BackgroundProperty);
-            card.Button.ClearValue(Control.BorderBrushProperty);
+            color.A = 30;
+            card.Surface.Background = new SolidColorBrush(color);
+            return;
         }
+
+        // Two stops at the same relative position keep the edge sharp on resize.
+        double fraction = card.Percent / 100d;
+        var track = color;
+        track.A = 7;
+        color.A = 48;
+        card.Surface.Background = new LinearGradientBrush
+        {
+            StartPoint = new(0, 0), EndPoint = new(1, 0),
+            GradientStops =
+            {
+                new GradientStop { Color = color, Offset = fraction },
+                new GradientStop { Color = track, Offset = fraction }
+            }
+        };
     }
 
     private void RefreshFlashInk()
@@ -160,14 +195,7 @@ public sealed partial class MainWindow
         if (_flashKind == null) return;
         foreach (Grid row in FlashLog.Children)
             if (row.Children[1] is TextBlock level) level.Foreground = FlashInk(level.Text);
-        foreach (var (step, card) in _stepCards)
-        {
-            string state = card.Caption.Text switch
-            {
-                "失败" => "错误", _ when card.Bar.Visibility == Visibility.Visible => card.Bar.Value >= 100 ? "成功" : "执行", _ => ""
-            };
-            ShowStep(step, state, card.Caption.Text, card.Bar.Visibility == Visibility.Visible ? (int)card.Bar.Value : -1);
-        }
+        foreach (var card in _stepCards.Values) PaintFlashCard(card);
     }
 
     private void ResetStepStatus()

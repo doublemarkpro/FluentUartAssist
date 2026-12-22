@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>2.11.1</Version>
+    <Version>2.11.2</Version>
     <Product>FluentBench</Product>
     <Company>doublemarkpro</Company>
     <RepositoryUrl>https://github.com/doublemarkpro/FluentUartAssist</RepositoryUrl>
