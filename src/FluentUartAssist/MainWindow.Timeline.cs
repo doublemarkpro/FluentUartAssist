@@ -220,6 +220,13 @@ public sealed partial class MainWindow
     private void MarkersFromPower()
     {
         if (_timeline is not { } axis) return;
+        if (!HasMarkers)
+        {
+            _a = 0;
+            _b = axis.Samples;
+            ShowBounds(false);
+            return;
+        }
         long? first = _m1 is int a ? axis.Cursor(a) : null;
         long? last = _m2 is int b ? axis.Cursor(b) : null;
         _a = first ?? 0;

@@ -3,6 +3,7 @@ using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Windows.Foundation;
 using Windows.System;
 
 namespace FluentUartAssist;
@@ -15,10 +16,14 @@ public sealed partial class MainWindow
     private double _pressPowerX, _markerOffset;
     private int _pressPowerFirst, _pressPowerLast, _pressPowerIndex;
     private bool _powerRight, _powerMoved;
+    private WaveTap _powerTap;
+    private PowerMarkers _beforePowerDrag;
+    private PowerMarkers CurrentPowerMarkers => new(_m1, _m2);
 
     private void PowerView(double center, double span)
     {
         if (_power == null) return;
+        _powerTap = default;
         int last = _power.Count - 1;
         int width = (int)Math.Clamp(Math.Round(span), Math.Min(1, last), last);
         _powerFirst = (int)Math.Clamp(Math.Round(center - width / 2d), 0, last - width);
@@ -53,12 +58,54 @@ public sealed partial class MainWindow
         PowerView((a + b) / 2.0, b - a);
     }
 
+    private void ChangePowerMarkers(PowerMarkers markers)
+    {
+        _powerTap = default;
+        (_m1, _m2) = markers;
+        if (_m1 == null) PowerM1.Text = "";
+        if (_m2 == null) PowerM2.Text = "";
+        MarkersFromPower();
+        QueuePowerDraw(false);
+    }
+
     private void ClearPowerMarkers(object sender, RoutedEventArgs e)
     {
-        _m1 = _m2 = null;
-        MarkersFromPower();
-        PowerM1.Text = PowerM2.Text = "";
-        QueuePowerDraw(false);
+        PowerChartHost.ShowMarkerCursor(false);
+        ChangePowerMarkers(default);
+    }
+
+    private void DeletePowerMarker(object sender, RoutedEventArgs e)
+    {
+        PowerChartHost.ShowMarkerCursor(false);
+        ChangePowerMarkers(CurrentPowerMarkers.Remove(((FrameworkElement)sender).Tag as string == "1" ? 1 : 2));
+    }
+
+    private void ShowPowerMarkerMenu(int marker, Point point)
+    {
+        var menu = new MenuFlyout();
+        var remove = new MenuFlyoutItem { Text = $"删除 M{marker}", Tag = marker.ToString() };
+        remove.Click += DeletePowerMarker;
+        menu.Items.Add(remove);
+        if (HasMarkers)
+        {
+            var clear = new MenuFlyoutItem { Text = "清除选区" };
+            clear.Click += ClearPowerMarkers;
+            menu.Items.Add(clear);
+        }
+        menu.ShowAt(PowerCursors, point);
+    }
+
+    private void TapPowerPlot(Point point, ulong timestamp)
+    {
+        if (!_powerTap.Matches(point, timestamp))
+        {
+            _powerTap = new(point, timestamp);
+            return;
+        }
+        int index = IndexAt(point.X);
+        ChangePowerMarkers(CurrentPowerMarkers.Place(index));
+        FollowPowerCursor(index);
+        PowerChartHost.ShowMarkerCursor(true);
     }
 
     private void SetPowerMarkers(object sender, RoutedEventArgs args)
@@ -69,6 +116,7 @@ public sealed partial class MainWindow
         int a = Index(PowerM1), b = Index(PowerM2);
         if (a < 0 || b < 0) { Notify($"M1、M2 请输入 0 至 {log.Duration:G10} 秒之间的时间。"); return; }
         Notice.IsOpen = false;
+        _powerTap = default;
         _m1 = a; _m2 = b;
         FollowPowerCursor(a);
         MarkersFromPower();
@@ -82,10 +130,39 @@ public sealed partial class MainWindow
     private int IndexAt(double x) => _powerFirst + (int)Math.Round((_powerLast - _powerFirst) *
         Math.Clamp((x - _plotStart) / Math.Max(1, _plotWidth), 0, 1));
 
+    private bool InPowerPlot(Point p) => p.X >= _plotStart && p.X <= _plotStart + _plotWidth &&
+        p.Y >= 29 && p.Y <= PowerCursors.ActualHeight - 30;
+
+    private PowerDrag HitPowerMarker(Point point)
+    {
+        if (_power == null || _plotWidth < 1 || point.Y < 0 || point.Y > PowerCursors.ActualHeight - 30)
+            return PowerDrag.None;
+        bool labels = point.Y < 25;
+        double Distance(int? i, bool first) => i is int n && n >= _powerFirst && n <= _powerLast ?
+            Math.Abs(point.X - (labels ? MarkerLabelX(n, first) + PowerMarkers.LabelWidth / 2 : MarkerX(n))) : double.PositiveInfinity;
+        double d1 = Distance(_m1, true), d2 = Distance(_m2, false);
+        if (Math.Min(d1, d2) > (labels ? PowerMarkers.LabelWidth / 2 : 6)) return PowerDrag.None;
+        return d1 <= d2 ? PowerDrag.Marker1 : PowerDrag.Marker2;
+    }
+
+    private void CancelPowerDrag()
+    {
+        var drag = _powerDrag;
+        _powerDrag = PowerDrag.None;
+        _powerTap = default;
+        PowerChartHost.ShowMarkerCursor(false);
+        if (_powerMoved && drag is (PowerDrag.Marker1 or PowerDrag.Marker2 or PowerDrag.Box))
+            ChangePowerMarkers(_beforePowerDrag);
+    }
+
     private void BindPowerPointers()
     {
-        PowerCursors.DoubleTapped += PowerReset;
-        PowerCursors.PointerExited += (_, _) => QueuePowerDraw(false);
+        PowerCursors.PointerExited += (_, _) =>
+        {
+            if (_powerDrag == PowerDrag.None) PowerChartHost.ShowMarkerCursor(false);
+            QueuePowerDraw(false);
+        };
+        PowerCursors.Unloaded += (_, _) => CancelPowerDrag();
         PowerCursors.PointerWheelChanged += (_, e) =>
         {
             if (_power == null || _plotWidth <= 0) return;
@@ -104,7 +181,11 @@ public sealed partial class MainWindow
             canvas.PointerPressed += StartPowerDrag;
             canvas.PointerMoved += MovePowerDrag;
             canvas.PointerReleased += EndPowerDrag;
-            canvas.PointerCaptureLost += (_, _) => _powerDrag = PowerDrag.None;
+            canvas.PointerCaptureLost += (_, e) =>
+            {
+                if (_powerDrag != PowerDrag.None && e.Pointer.PointerId == _powerPointer) CancelPowerDrag();
+            };
+            canvas.PointerCanceled += (_, e) => { if (e.Pointer.PointerId == _powerPointer) CancelPowerDrag(); };
         }
     }
 
@@ -122,6 +203,8 @@ public sealed partial class MainWindow
         _pressPowerFirst = _powerFirst; _pressPowerLast = _powerLast;
         _pressPowerIndex = IndexAt(_pressPowerX);
         _powerMoved = false;
+        _beforePowerDrag = CurrentPowerMarkers;
+        if (_powerRight || canvas == PowerOverview) _powerTap = default;
         if (canvas == PowerOverview)
         {
             _powerDrag = PowerDrag.Overview;
@@ -129,13 +212,10 @@ public sealed partial class MainWindow
         }
         else
         {
-            bool labels = point.Position.Y < 25;
-            double Distance(int? i, bool first) => i is int n && n >= _powerFirst && n <= _powerLast ?
-                Math.Abs(_pressPowerX - (labels ? MarkerLabelX(n, first) + 14 : MarkerX(n))) : double.PositiveInfinity;
-            double d1 = Distance(_m1, true), d2 = Distance(_m2, false);
-            if (Math.Min(d1, d2) <= (labels ? 14 : 6))
+            _powerDrag = HitPowerMarker(point.Position);
+            if (_powerDrag != PowerDrag.None)
             {
-                _powerDrag = d1 < d2 || d1 == d2 && !_powerRight ? PowerDrag.Marker1 : PowerDrag.Marker2;
+                PowerChartHost.ShowMarkerCursor(true);
                 _markerOffset = MarkerX(_powerDrag == PowerDrag.Marker1 ? _m1!.Value : _m2!.Value) - _pressPowerX;
             }
             else _powerDrag = !_powerRight && PowerMode.SelectedIndex == 1 ? PowerDrag.Box : PowerDrag.Pan;
@@ -146,9 +226,11 @@ public sealed partial class MainWindow
     private void MovePowerDrag(object sender, PointerRoutedEventArgs e)
     {
         if (_power == null || _measuring == null || _plotWidth <= 0) return;
-        double x = e.GetCurrentPoint((Canvas)sender).Position.X;
+        var point = e.GetCurrentPoint((Canvas)sender).Position;
+        double x = point.X;
         if (_powerDrag == PowerDrag.None)
         {
+            PowerChartHost.ShowMarkerCursor(ReferenceEquals(sender, PowerCursors) && HitPowerMarker(point) != PowerDrag.None);
             if (ReferenceEquals(sender, PowerCursors) && x >= _plotStart && x <= _plotStart + _plotWidth)
             {
                 int i = IndexAt(x);
@@ -157,8 +239,15 @@ public sealed partial class MainWindow
             return;
         }
         if (e.Pointer.PointerId != _powerPointer) return;
+        DragPowerTo(x);
+        e.Handled = true;
+    }
+
+    private void DragPowerTo(double x)
+    {
+        if (_power == null) return;
         double shift = x - _pressPowerX;
-        if (Math.Abs(shift) > 3) _powerMoved = true;
+        if (Math.Abs(shift) > 3) { _powerMoved = true; _powerTap = default; }
         int span = _pressPowerLast - _pressPowerFirst;
         if (_powerDrag == PowerDrag.Overview)
             PowerView(x / Math.Max(1, PowerOverview.ActualWidth) * (_power.Count - 1), span);
@@ -177,25 +266,27 @@ public sealed partial class MainWindow
                 QueuePowerDraw(false);
             }
         }
-        e.Handled = true;
     }
 
     private void EndPowerDrag(object sender, PointerRoutedEventArgs e)
     {
         if (_powerDrag == PowerDrag.None || e.Pointer.PointerId != _powerPointer) return;
-        if (!_powerMoved && _powerDrag != PowerDrag.Overview)
-        {
-            if (PowerMode.SelectedIndex == 0)
-            {
-                if (_powerRight) _m2 = _pressPowerIndex; else _m1 = _pressPowerIndex;
-            }
-            else if (!_powerRight) _m1 = _m2 = null;
-            MarkersFromPower();
-            if (PowerMode.SelectedIndex == 0) FollowPowerCursor(_pressPowerIndex);
-            QueuePowerDraw(false);
-        }
+        var canvas = (Canvas)sender;
+        var point = e.GetCurrentPoint(canvas);
+        if (_powerMoved || Math.Abs(point.Position.X - _pressPowerX) > 3) DragPowerTo(point.Position.X);
+        var drag = _powerDrag;
         _powerDrag = PowerDrag.None;
-        ((Canvas)sender).ReleasePointerCapture(e.Pointer);
+        canvas.ReleasePointerCapture(e.Pointer);
+        PowerChartHost.ShowMarkerCursor(canvas == PowerCursors && HitPowerMarker(point.Position) != PowerDrag.None);
+        if (!_powerMoved && drag != PowerDrag.Overview)
+        {
+            if (_powerRight && drag is (PowerDrag.Marker1 or PowerDrag.Marker2))
+                ShowPowerMarkerMenu(drag == PowerDrag.Marker1 ? 1 : 2, point.Position);
+            else if (!_powerRight && InPowerPlot(point.Position) && PowerMode.SelectedIndex == 0)
+                TapPowerPlot(point.Position, point.Timestamp);
+            else if (drag == PowerDrag.Box && InPowerPlot(point.Position)) ClearPowerMarkers(this, new());
+            else _powerTap = default;
+        }
         e.Handled = true;
     }
 }

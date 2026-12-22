@@ -1224,7 +1224,7 @@
                 <Grid Grid.Row="1" x:Name="PowerBody" ColumnDefinitions="*,Auto" Visibility="Collapsed" ColumnSpacing="8">
                     <Grid RowDefinitions="Auto,*,Auto,Auto" Style="{StaticResource Panel}" Background="{ThemeResource Paper}">
                         <Grid x:Name="PowerBar" Padding="8,5" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
-                            <ComboBox x:Name="PowerMode" Width="84" SelectedIndex="0" AutomationProperties.Name="测量方式">
+                            <ComboBox x:Name="PowerMode" Width="84" SelectedIndex="0" AutomationProperties.Name="测量方式" ToolTipService.ToolTip="点选时双击放置标记，框选时拖动选择区间">
                                 <ComboBoxItem Content="点选"/><ComboBoxItem Content="框选"/>
                             </ComboBox>
                             <CheckBox x:Name="PowerPeaks" Grid.Column="1" Content="包络" MinWidth="0" Margin="6,0,0,0" Click="TogglePowerPeaks" ToolTipService.ToolTip="同时显示每个间隔的 min/max 范围"/>
@@ -1233,15 +1233,15 @@
                             <Button Grid.Column="5" Style="{StaticResource Tool}" Click="PowerFit" Content="适幅" ToolTipService.ToolTip="适应可见范围的幅值 (F)"/>
                             <Button Grid.Column="6" Style="{StaticResource Tool}" Click="PowerReset" Content="全览" ToolTipService.ToolTip="恢复全程视图 (R)"/>
                         </Grid>
-                        <Grid Grid.Row="1" x:Name="PowerChartHost" SizeChanged="PowerChartResized">
+                        <local:WaveTimeSurface Grid.Row="1" x:Name="PowerChartHost" SizeChanged="PowerChartResized">
                             <Canvas x:Name="PowerChart" IsHitTestVisible="False"/>
                             <Canvas x:Name="PowerCursors" Background="Transparent" ManipulationMode="None"/>
-                        </Grid>
+                        </local:WaveTimeSurface>
                         <Canvas Grid.Row="2" x:Name="PowerOverview" Height="54" Background="{ThemeResource LayerFillColorDefaultBrush}" Margin="9,0,9,3" ToolTipService.ToolTip="点击或拖动移动视窗"/>
                         <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" Padding="8,4">
                             <TextBlock x:Name="PowerRange" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
                             <Button x:Name="PowerFocus" Grid.Column="1" Style="{StaticResource Tool}" Content="放大选区" Click="PowerSelection"/>
-                            <Button Grid.Column="2" Style="{StaticResource Tool}" Content="清除" Click="ClearPowerMarkers" ToolTipService.ToolTip="清除光标 (Esc)"/>
+                            <Button Grid.Column="2" x:Name="PowerClear" Style="{StaticResource Tool}" Content="清除标记" Click="ClearPowerMarkers" ToolTipService.ToolTip="清除两个标记和选区 (Esc)"/>
                         </Grid>
                     </Grid>
                     <Grid Grid.Column="1" x:Name="PowerSide" Width="285" Style="{StaticResource Panel}">
@@ -1255,9 +1255,13 @@
                                 </Grid>
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                                 <ComboBox x:Name="PowerTarget" HorizontalAlignment="Stretch" Header="测量对象" AutomationProperties.Name="测量对象"/>
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                                    <TextBox x:Name="PowerM1" Header="M1 (s)" FontSize="12" Padding="5,5" PlaceholderText="左键" MaxLength="28"/>
-                                    <TextBox x:Name="PowerM2" Grid.Column="1" Header="M2 (s)" FontSize="12" Padding="5,5" PlaceholderText="右键" MaxLength="28"/>
+                                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="2">
+                                    <TextBlock Text="M1 (s)" VerticalAlignment="Center"/>
+                                    <Button x:Name="DeletePowerM1" Click="DeletePowerMarker" Tag="1" Style="{StaticResource SubtleButtonStyle}" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" HorizontalAlignment="Right" AutomationProperties.Name="删除 M1" ToolTipService.ToolTip="删除 M1"><FontIcon Glyph="&#xE711;" FontSize="11"/></Button>
+                                    <TextBlock Grid.Column="1" Text="M2 (s)" VerticalAlignment="Center"/>
+                                    <Button x:Name="DeletePowerM2" Grid.Column="1" Click="DeletePowerMarker" Tag="2" Style="{StaticResource SubtleButtonStyle}" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" HorizontalAlignment="Right" AutomationProperties.Name="删除 M2" ToolTipService.ToolTip="删除 M2"><FontIcon Glyph="&#xE711;" FontSize="11"/></Button>
+                                    <TextBox x:Name="PowerM1" Grid.Row="1" AutomationProperties.Name="M1 (s)" FontSize="12" Padding="5,5" MaxLength="28"/>
+                                    <TextBox x:Name="PowerM2" Grid.Row="1" Grid.Column="1" AutomationProperties.Name="M2 (s)" FontSize="12" Padding="5,5" MaxLength="28"/>
                                 </Grid>
                                 <Button Content="应用光标" HorizontalAlignment="Stretch" Click="SetPowerMarkers"/>
                                 <Grid x:Name="PowerNumbers" ColumnDefinitions="Auto,*" ColumnSpacing="6" RowSpacing="4"/>
@@ -1321,7 +1325,7 @@
                     </Button>
                 </StackPanel>
                 <Grid Grid.Row="1" x:Name="LogicBody" Visibility="Collapsed" RowDefinitions="3*,Auto,2*" SizeChanged="SizeLogic">
-                    <local:LogicTimeSurface x:Name="TimeSurface" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{ThemeResource Paper}">
+                    <local:WaveTimeSurface x:Name="TimeSurface" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{ThemeResource Paper}">
                         <Grid Padding="6,3" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="2">
                             <Button x:Name="LogicChannels" Style="{StaticResource SubtleButtonStyle}" Content="通道" Click="ChooseLogicChannels" ToolTipService.ToolTip="显示、隐藏或恢复编号顺序。上下拖动左侧通道名称可以排序。"/>
                             <Button Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" Content="适配高度" x:Name="WaveFit" Click="FitLogicHeight" ToolTipService.ToolTip="均分可见通道高度，尽量在一屏内显示全部通道"/>
@@ -1333,7 +1337,9 @@
                             <Button Grid.Column="6" Style="{StaticResource LogTool}" Click="LogicZoomOut" AutomationProperties.Name="缩小时间轴" ToolTipService.ToolTip="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="14"/></Button>
                             <Button Grid.Column="7" Style="{StaticResource LogTool}" Click="LogicZoomIn" AutomationProperties.Name="放大时间轴" ToolTipService.ToolTip="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
                             <Button Grid.Column="8" Style="{StaticResource SubtleButtonStyle}" Click="LogicOverview" Content="全览" ToolTipService.ToolTip="缩放到整段采集，保留选区"/>
-                            <Button Grid.Column="9" Style="{StaticResource LogTool}" Click="WaveOptions" AutomationProperties.Name="波形布局" ToolTipService.ToolTip="面板布局与通道显示"><PathIcon Width="15" Height="14" Data="M0,0 H16 V14 H0 Z M1,1 V7 H15 V1 Z M1,8 V13 H9 V8 Z M10,8 V13 H15 V8 Z"/></Button>
+                            <Button Grid.Column="9" Style="{StaticResource LogTool}" Click="WaveOptions" AutomationProperties.Name="波形布局" ToolTipService.ToolTip="面板布局与通道显示">
+                                <PathIcon Width="18" Height="16" Data="M1,1 H17 V15 H1 Z M2.25,2.25 V7 H15.75 V2.25 Z M2.25,8.25 V13.75 H10 V8.25 Z M11.25,8.25 V13.75 H15.75 V8.25 Z"/>
+                            </Button>
                             <ToggleButton Grid.Column="10" x:Name="WaveExpand" Width="32" Height="32" Padding="0" Click="ExpandLinked" AutomationProperties.Name="最大化或恢复波形" ToolTipService.ToolTip="最大化或恢复波形"><FontIcon Glyph="&#xE740;" FontSize="15"/></ToggleButton>
                         </Grid>
                         <Canvas Grid.Row="1" x:Name="LogicMap" Height="25" Background="{ThemeResource LayerFillColorDefaultBrush}" ToolTipService.ToolTip="拖动平移视窗"/>
@@ -1346,6 +1352,11 @@
                             <Canvas x:Name="LogicPlot" Background="Transparent" SizeChanged="ResizeLogicPlot"/>
                         </ScrollViewer>
                         <Canvas Grid.Row="3" x:Name="PulseOverlay" IsHitTestVisible="False">
+                            <Canvas x:Name="PulseGuide" Visibility="Collapsed">
+                                <Line x:Name="PulseSpan" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="1.5"/>
+                                <Line x:Name="PulseFrom" Y1="-5" Y2="5" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="2"/>
+                                <Line x:Name="PulseTo" Y1="-5" Y2="5" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="2"/>
+                            </Canvas>
                             <Border x:Name="PulseCard" Background="{ThemeResource DrawerSurface}" CornerRadius="7" BorderThickness="1"
                                     BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}" Padding="11,7" Visibility="Collapsed">
                                 <StackPanel Spacing="3">
@@ -1366,7 +1377,7 @@
                             </Grid>
                             <Canvas Grid.Row="1" x:Name="LinkedChart" Background="Transparent" ManipulationMode="None" SizeChanged="ResizeLogicPlot"/>
                         </Grid>
-                    </local:LogicTimeSurface>
+                    </local:WaveTimeSurface>
                     <local:LogicHeightGrip Grid.Row="1" x:Name="LogicDivider" Height="10" Background="Transparent" ManipulationMode="None"
                                           ToolTipService.ToolTip="上下拖动分配波形与解析区高度，双击恢复默认" AutomationProperties.Name="调整波形与解析区高度">
                         <Border Background="{ThemeResource TextFillColorSecondaryBrush}" Opacity="0.6" Width="46" Height="3" CornerRadius="2"/>
@@ -1558,7 +1569,7 @@
                                 <TextBlock Text="脉冲测量" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <ToggleSwitch Grid.Column="1" x:Name="PulseEnabled" OnContent="悬停" OffContent="关闭" IsOn="True" MinWidth="0" AutomationProperties.Name="悬停测量"/>
                             </Grid>
-                            <TextBlock x:Name="PulseInfo" Text="指向完整脉冲，右键单击固定读数。右拖仍可放大。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="PulseInfo" MinHeight="56" LineHeight="18" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Grid x:Name="PulseCommands" Visibility="Collapsed" ColumnDefinitions="*,*" ColumnSpacing="6">
                                 <Button Content="复制测量值" Click="CopyPulse" HorizontalAlignment="Stretch"/>
                                 <Button Grid.Column="1" Content="解除固定" Click="UnpinPulse" HorizontalAlignment="Stretch"/>
@@ -1570,7 +1581,7 @@
                                     <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE710;" FontSize="12"/><TextBlock Text="添加"/></StackPanel>
                                 </Button>
                             </Grid>
-                            <TextBlock Text="终点 − 起点　·　时间差 / 采样点数" Style="{StaticResource Caption}"/>
+                            <TextBlock Text="时间差 = 终点 − 起点" Style="{StaticResource Caption}"/>
                             <StackPanel x:Name="DistanceRows" Spacing="3"/>
                             <TextBlock Text="点击编号切换标记，点击时间差编辑或解析区间。" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,4"/>

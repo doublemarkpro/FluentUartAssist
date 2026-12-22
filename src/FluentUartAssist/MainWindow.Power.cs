@@ -51,7 +51,7 @@ public sealed partial class MainWindow
                     _powerColors = JsonSerializer.Deserialize<Dictionary<string, uint>>(File.ReadAllBytes(PowerColorsPath)) ?? [];
             }
             catch (Exception ex) { Notify("读取曲线颜色失败。" + ex.Message); }
-            PowerMode.SelectionChanged += (_, _) => PowerHints();
+            PowerMode.SelectionChanged += (_, _) => { _powerTap = default; PowerHints(); };
             PowerTarget.SelectionChanged += (_, _) =>
             {
                 if (_changingPower || _power == null || PowerTarget.SelectedIndex < 0) return;
@@ -81,6 +81,15 @@ public sealed partial class MainWindow
             args.Handled || IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu) ||
             FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or RichEditBox or ComboBox ||
             VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
+        if (_powerDrag != PowerDrag.None)
+        {
+            if (args.Key != VirtualKey.Escape) return;
+            CancelPowerDrag();
+            PowerCursors.ReleasePointerCaptures();
+            PowerOverview.ReleasePointerCaptures();
+            args.Handled = true;
+            return;
+        }
         switch (args.Key)
         {
             case VirtualKey.Delete:
@@ -162,6 +171,8 @@ public sealed partial class MainWindow
         PowerFilename.Text = _powerFile;
         _powerHidden.Clear();
         _powerFirst = 0; _powerLast = log.Count - 1; _powerY = 1;
+        _powerTap = default;
+        PowerChartHost.ShowMarkerCursor(false);
         _m1 = _m2 = null;
         PowerSupply.Text = log.Traces.FirstOrDefault(t => t.FixedVoltage != null)?.FixedVoltage?.ToString() ?? "";
         PowerSupplyRow.Visibility = log.NeedsVoltage ? Visibility.Visible : Visibility.Collapsed;
@@ -282,9 +293,15 @@ public sealed partial class MainWindow
         QueuePowerDraw();
     }
 
-    private void PowerHints() => PowerTips.Text = (PowerMode.SelectedIndex == 0 ?
-        "左键放 M1，右键放 M2，左键拖动平移。" : "左键拖动框选，单击清除，右键拖动平移。") +
-        "拖动光标可微调。滚轮缩放时间，Ctrl 或 Shift + 滚轮缩放幅值，双击全览。";
+    private void PowerHints()
+    {
+        bool box = PowerMode.SelectedIndex == 1;
+        PowerClear.Content = box ? "清除选区" : "清除标记";
+        PowerM1.PlaceholderText = PowerM2.PlaceholderText = box ? "拖动框选" : "双击波形";
+        PowerTips.Text = (box ? "左拖框选，单击空白清除，右拖平移。" :
+            "双击波形依次放置 M1、M2，再双击移动较近的标记。左拖平移。") +
+            "拖动标签或竖线微调，右键可删除。滚轮缩放时间，Ctrl 或 Shift + 滚轮缩放幅值，R 全览。";
+    }
 
     private static string Engineering(double n, string unit)
     {
@@ -324,6 +341,9 @@ public sealed partial class MainWindow
     {
         if (_power is not { } log || _measuring is not { } trace) return;
         PowerCopy.IsEnabled = HasMarkers && _powerJob == null;
+        DeletePowerM1.IsEnabled = _m1 != null;
+        DeletePowerM2.IsEnabled = _m2 != null;
+        PowerClear.IsEnabled = _m1 != null || _m2 != null;
         PowerCopyRegion.IsEnabled = PowerFocus.IsEnabled = HasMarkers;
         string Seconds(int? index) => index is int n ? (n * log.Interval).ToString("G13") : "";
         if (PowerM1.FocusState == FocusState.Unfocused) PowerM1.Text = Seconds(_m1);

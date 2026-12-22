@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace FluentUartAssist;
 
-public sealed partial class LogicTimeSurface : Grid
+public sealed partial class WaveTimeSurface : Grid
 {
     private readonly InputSystemCursor _horizontal = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
 

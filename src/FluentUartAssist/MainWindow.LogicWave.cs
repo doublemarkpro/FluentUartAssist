@@ -20,8 +20,12 @@ public sealed partial class MainWindow
     private enum LogicDrag { None, Select, Map, Pan, Zoom, Channel, Height, Flag }
     private LogicDrag _dragLogic;
     private long _panLeft;
-    private ulong _lastClick;
-    private Point _lastPoint;
+    private readonly record struct WaveTap(Point Point, ulong Timestamp)
+    {
+        public bool Matches(Point point, ulong timestamp) => Timestamp != 0 && timestamp - Timestamp < 450000 &&
+            Math.Abs(point.X - Point.X) < 5 && Math.Abs(point.Y - Point.Y) < 5;
+    }
+    private WaveTap _lastClick;
     private Canvas? _tapSurface;
     private int _tapLabel;
     private readonly DispatcherTimer _frameTap = new() { Interval = TimeSpan.FromMilliseconds(450) };
@@ -201,17 +205,15 @@ public sealed partial class MainWindow
     {
         _frameTap.Stop();
         _pendingFrame = null;
-        _lastClick = 0;
+        _lastClick = default;
     }
 
     private bool DoubleLogicTap(Canvas surface, Point point, ulong timestamp, int label = -1)
     {
-        bool match = _lastClick != 0 && timestamp - _lastClick < 450000 && _tapSurface == surface && _tapLabel == label &&
-            Math.Abs(point.X - _lastPoint.X) < 5 && Math.Abs(point.Y - _lastPoint.Y) < 5;
+        bool match = _tapSurface == surface && _tapLabel == label && _lastClick.Matches(point, timestamp);
         CancelLogicClick();
         if (match) return true;
-        _lastClick = timestamp;
-        _lastPoint = point;
+        _lastClick = new(point, timestamp);
         _tapSurface = surface;
         _tapLabel = label;
         return false;
@@ -574,6 +576,16 @@ public sealed partial class MainWindow
     private readonly List<Image> _waveRows = [];
     private uint[] _wavePixels = [];
 
+    private (double Top, double Bottom) SignalInsets(double height)
+    {
+        if (_logic is { Pending: true })
+        {
+            double inset = Math.Floor(height * .2);
+            return (inset, inset);
+        }
+        return (Math.Min(9, Math.Floor((height - 25) / 3)), 25);
+    }
+
     private void DrawSignal(Canvas lane, LogicChannel ch, Color color, int row)
     {
         // Paint at the monitor's native resolution. No line joins, miter spikes
@@ -582,8 +594,7 @@ public sealed partial class MainWindow
         int stroke = Math.Max(1, (int)Math.Round(1.4 * scale));
         int x = (int)Math.Round(Axis * scale);
         // Leave room for byte labels only when the decode layer is active.
-        double bottom = _logic is { Pending: true } ? Math.Floor(lane.Height * .2) : 25;
-        double inset = _logic is { Pending: true } ? bottom : Math.Min(9, Math.Floor((lane.Height - bottom) / 3));
+        var (inset, bottom) = SignalInsets(lane.Height);
         int y = (int)Math.Round(inset * scale) - stroke / 2;
         int width = Math.Max(1, (int)Math.Round((Axis + WaveWidth) * scale) - x);
         int height = (int)Math.Round((lane.Height - bottom - inset) * scale) + stroke;

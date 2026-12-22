@@ -186,16 +186,15 @@ public sealed partial class MainWindow
         foreach (var (pair, value) in _distanceValues)
         {
             if (moved != 0 && pair.Start != moved && pair.End != moved) continue;
-            long samples = Math.Abs(_timeMarks.Difference(pair));
-            value.Text = $"{MarkDelta(pair)}\n{samples:N0} 点";
-            ToolTipService.SetToolTip(value, $"{pair.End} − {pair.Start} = {MarkDelta(pair)}  ·  {samples:N0} 个采样点");
+            value.Text = MarkDelta(pair);
+            ToolTipService.SetToolTip(value, $"{pair.End} − {pair.Start} = {value.Text}");
         }
         foreach (var mark in _timeMarks.Items)
         {
             if (moved != 0 && moved != mark.Id) continue;
             var value = _markValues[mark.Id];
             value.Text = $"{_capture!.Ms(mark.Sample):0.#########} ms";
-            ToolTipService.SetToolTip(value, $"{value.Text}  ·  采样点 {mark.Sample:N0}  ·  点击定位");
+            ToolTipService.SetToolTip(value, $"{value.Text}  ·  点击定位");
         }
     }
 
@@ -266,7 +265,7 @@ public sealed partial class MainWindow
             dialog.IsPrimaryButtonEnabled = !duplicate && pair.Start != pair.End;
             dialog.IsSecondaryButtonEnabled = samples > 0;
             preview.Text = pair.Start == pair.End ? "请选择两个不同的标记。" :
-                $"{pair.End} − {pair.Start} = {MarkDelta(pair)}  ·  {samples:N0} 点" + (duplicate ? "\n这组测量已存在。" : "");
+                $"{pair.End} − {pair.Start} = {MarkDelta(pair)}" + (duplicate ? "\n这组测量已存在。" : "");
         }
         start.SelectionChanged += (_, _) => ShowPair();
         end.SelectionChanged += (_, _) => ShowPair();

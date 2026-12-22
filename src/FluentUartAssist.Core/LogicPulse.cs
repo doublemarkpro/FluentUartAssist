@@ -38,13 +38,13 @@ public readonly record struct LogicPulse(int Pin, long Start, long End, bool Hig
         string Span(long? samples) => samples.HasValue ? Duration(samples.Value, rate) : "—";
         string timing = Frequency(rate) switch
         {
-            null => "仅有一个完整脉冲",
+            null => $"脉宽 {Duration(Width, rate)}   ·   无完整周期",
             >= 1e6 and double f => $"{f / 1e6:0.####} MHz",
             >= 1e3 and double f => $"{f / 1e3:0.####} kHz",
             double f => $"{f:G6} Hz"
         };
-        if (Period.HasValue) timing += $"   ·   占空比 {Duty:0.##}%\n周期 {Span(Period)}   ·   {Period:N0} 点";
-        return $"{timing}\n高 {Span(HighWidth)}   ·   低 {Span(LowWidth)}";
+        if (!Period.HasValue) return timing;
+        return $"周期 {Span(Period)}   ·   {timing}\n高电平占空比 {Duty:0.##}%   ·   {(High ? "低" : "高")}脉宽 {Span(OtherWidth)}";
     }
 }
 

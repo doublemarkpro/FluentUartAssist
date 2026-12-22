@@ -26,6 +26,24 @@ public sealed class LogicPulseTests
     }
 
     [Fact]
+    public void MovingAcrossAnEdgeChangesWidthAndKeepsTimeOnlyReadings()
+    {
+        var pwm = new LogicChannel(1, "", false, [1000, 1859, 9659, 10518]);
+        var high = LogicPulse.At(pwm, 1858)!.Value;
+        var low = LogicPulse.At(pwm, 1859)!.Value;
+        Assert.Equal(859, high.Width);
+        Assert.Equal(7800, low.Width);
+        Assert.Equal(8659, low.Period);
+        Assert.Equal(high.Frequency(100_000_000), low.Frequency(100_000_000));
+        Assert.Equal(9.92, Math.Round(low.Duty!.Value, 2));
+        string text = low.Describe(100_000_000);
+        Assert.Contains(LogicPulse.Duration(8659, 100_000_000), text);
+        Assert.Contains(LogicPulse.Duration(859, 100_000_000), text);
+        Assert.DoesNotContain("点", text);
+        Assert.Contains("无完整周期", LogicPulse.At(pwm with { Edges = [2, 4] }, 3)!.Value.Describe(100_000_000));
+    }
+
+    [Fact]
     public void TruncatedAndIsolatedPulsesDoNotInventACycle()
     {
         Assert.Null(LogicPulse.At(_pwm, 4));

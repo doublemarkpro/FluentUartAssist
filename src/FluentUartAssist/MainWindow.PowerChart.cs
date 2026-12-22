@@ -214,14 +214,10 @@ public sealed partial class MainWindow
 
     private double MarkerLabelX(int index, bool first)
     {
-        double x = MarkerX(index);
-        bool left = !HasMarkers || (_m1 <= _m2) == first;
-        if (HasMarkers && Math.Abs(MarkerX(_m1!.Value) - MarkerX(_m2!.Value)) < 29)
-        {
-            double mid = (MarkerX(_m1.Value) + MarkerX(_m2.Value)) / 2;
-            return Math.Clamp(mid - 28, _plotStart, _plotStart + _plotWidth - 56) + (left ? 0 : 28);
-        }
-        return Math.Clamp(x - (left ? 28 : 0), _plotStart, _plotStart + _plotWidth - 28);
+        int? other = first ? _m2 : _m1;
+        return PowerMarkers.LabelLeft(MarkerX(index),
+            other is int n && n >= _powerFirst && n <= _powerLast ? MarkerX(n) : null,
+            first, _plotStart, _plotStart + _plotWidth);
     }
 
     private void DrawPowerMarkers(double h)
@@ -241,11 +237,14 @@ public sealed partial class MainWindow
         {
             if (index is not int n || n < _powerFirst || n > _powerLast) continue;
             double x = MarkerX(n);
-            layer.Children.Add(new Line { X1 = x, X2 = x, Y1 = 22, Y2 = h - 30, Stroke = color,
+            layer.Children.Add(new Line { X1 = x, X2 = x, Y1 = 29, Y2 = h - 30, Stroke = color,
                 StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 2 } });
             double flag = MarkerLabelX(n, tag == "M1");
-            Band(layer, color, flag, 2, 28, 20, .16);
-            ChartText(layer, tag, flag, 3, 28, color);
+            layer.Children.Add(new Line { X1 = flag + PowerMarkers.LabelWidth / 2, X2 = x, Y1 = 22, Y2 = 29,
+                Stroke = color, StrokeThickness = 1 });
+            Shape(layer, new Border { Background = color, CornerRadius = new CornerRadius(4), Opacity = .16,
+                Width = PowerMarkers.LabelWidth, Height = 20 }, flag, 2);
+            ChartText(layer, tag, flag, 3, PowerMarkers.LabelWidth, color);
         }
     }
 

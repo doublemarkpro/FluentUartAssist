@@ -7,6 +7,39 @@ namespace FluentUartAssist.Tests;
 
 public class PowerLogTests
 {
+    [Fact]
+    public void MarkerPlacementReusesDeletedSlotAndMovesOnlyNearestMarker()
+    {
+        var first = new PowerMarkers().Place(700);
+        Assert.Equal(new PowerMarkers(700, null), first);
+        Assert.Equal(first, first.Place(700));
+        var pair = first.Place(250);
+        Assert.Equal(new PowerMarkers(700, 250), pair);
+        Assert.Equal(new PowerMarkers(750, 250), pair.Place(750));
+        Assert.Equal(new PowerMarkers(700, 300), pair.Place(300));
+        Assert.Equal(new PowerMarkers(null, 250), pair.Remove(1));
+        Assert.Equal(new PowerMarkers(50, 250), pair.Remove(1).Place(50));
+        Assert.Equal(new PowerMarkers(700, 850), pair.Remove(2).Place(850));
+        Assert.Equal(default, pair.Remove(2).Remove(1));
+    }
+
+    [Theory]
+    [InlineData(60, 61)]
+    [InlineData(297, 300)]
+    [InlineData(150, 150)]
+    [InlineData(208, 202)]
+    [InlineData(100, 270)]
+    public void PowerLabelsStaySeparatedAndOrderedAtEdgesAndCrossings(int a, int b)
+    {
+        double first = PowerMarkers.LabelLeft(a, b, true, 60, 300);
+        double second = PowerMarkers.LabelLeft(b, a, false, 60, 300);
+        Assert.InRange(first, 60, 300 - PowerMarkers.LabelWidth);
+        Assert.InRange(second, 60, 300 - PowerMarkers.LabelWidth);
+        Assert.True(Math.Abs(first - second) >= PowerMarkers.LabelWidth + 2);
+        Assert.Equal(a <= b, first < second);
+        Assert.Equal(136, PowerMarkers.LabelLeft(150, null, false, 60, 300));
+    }
+
     private static string Slot(int id, bool volts = true, bool amps = true) => $"""
         <channel id="{id}">
           <sense_volt>{(volts ? 1 : 0)}</sense_volt><sense_curr>{(amps ? 1 : 0)}</sense_curr>
