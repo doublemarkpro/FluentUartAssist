@@ -334,7 +334,7 @@ public sealed partial class MainWindow
     {
         if ((_gerber == null && _drawing == null) || GerberSurface.ActualWidth < 60 || GerberSurface.ActualHeight < 60) return;
         _gerberView = _drawing != null
-            ? FitDrawing(_drawing.Bounds, GerberSurface.ActualWidth, GerberSurface.ActualHeight)
+            ? FitDrawing(_drawing.FrameBounds(_drawingOutline), GerberSurface.ActualWidth, GerberSurface.ActualHeight)
             : GerberView.Fit(GerberStyle.VisibleBounds(_gerber!, _gerberLayers), GerberSurface.ActualWidth, GerberSurface.ActualHeight,
                 _gerberView.Turns, _gerberView.Back);
         _gerberFitScale = _gerberView.Scale;
@@ -360,7 +360,7 @@ public sealed partial class MainWindow
         var view = _gerberView;
         int width = (int)Math.Ceiling(w*dpi), height = (int)Math.Ceiling(h*dpi);
         Func<CancellationToken, byte[]> pixels = _drawing != null
-            ? new DrawingRender(_drawing, view, width, height, dpi, GerberLight, [.._drawingVisible], _drawingSelected, _drawingPour).Pixels
+            ? new DrawingRender(_drawing, view, width, height, dpi, GerberLight, [.._drawingVisible], _drawingSelected, _drawingPour, _drawingOutline).Pixels
             : new GerberRender([.._gerberLayers], view, width, height, dpi, GerberLight).Pixels;
         _gerberDrawing?.Cancel();
         using var source = _gerberDrawing = new();

@@ -14,6 +14,43 @@ public sealed partial class MainWindow
     private DrawingItem? _drawingSelected;
     private HashSet<int> _drawingVisible = [];
     private PourMode _drawingPour;
+    private OutlineSource _drawingOutline;
+
+    private void SetupOutlines(AltiumDrawing drawing)
+    {
+        _drawingOutline = OutlineSource.Auto;
+        DrawingOutlineChoice.Items.Clear();
+        if (!drawing.IsBoard) return;
+        DrawingOutlineChoice.Items.Add(new ComboBoxItem
+        {
+            Content = "自动 · " + (drawing.AutomaticOutline?.Title ?? "未识别"),
+            Tag = OutlineSource.Auto
+        });
+        foreach (var outline in drawing.Outlines)
+            DrawingOutlineChoice.Items.Add(new ComboBoxItem
+            {
+                Content = outline.Title + (outline.Closed ? "" : " · 原线"),
+                Tag = outline.Source
+            });
+        DrawingOutlineChoice.SelectedIndex = 0;
+        DrawingOutlineChoice.IsEnabled = drawing.Outlines.Length > 0;
+    }
+
+    private void DrawingOutlineChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_drawing is not { IsBoard: true } drawing ||
+            DrawingOutlineChoice.SelectedItem is not ComboBoxItem { Tag: OutlineSource source }) return;
+        _drawingOutline = source;
+        var outline = drawing.Outline(source);
+        var label = outline switch
+        {
+            { Closed: true } => $"板框 · {outline.Title}  {outline.Bounds.Width:F2} × {outline.Bounds.Height:F2} mm",
+            { Closed: false } => $"{outline.Title} · 显示原线，未合成板框",
+            _ => "未识别闭合板框"
+        };
+        GerberFooter.Text = $"{label}   |   {drawing.Summary}   |   滚轮缩放，拖动平移，右键清除定位";
+        FitGerber();
+    }
 
     private void DrawingPourChanged(object sender, RoutedEventArgs args)
     {
@@ -29,6 +66,7 @@ public sealed partial class MainWindow
         DrawingPourButton.Content = "淡化铺铜";
         GerberFooter.Text = drawing.Summary + "   |   滚轮缩放，拖动平移，右键清除定位";
         DrawingLayerCard.Visibility = ShowFlash(drawing.IsBoard);
+        SetupOutlines(drawing);
         DrawingSearchTitle.Text = drawing.IsBoard ? "元件定位" : "图纸定位";
         DrawingSearch.PlaceholderText = drawing.IsBoard ? "位号、封装或型号" : "位号、型号或网络标签";
         DrawingSearch.Text = "";
@@ -69,7 +107,8 @@ public sealed partial class MainWindow
     {
         if (_drawing is not { IsBoard: true } drawing) return;
         _drawingVisible = drawing.Preset(side);
-        if (_drawingVisible.Count == 0 && drawing.Layers.Length > 0) _drawingVisible.Add(drawing.Layers[0].Id);
+        if (_drawingVisible.Count == 0 && drawing.Layers.Length > 0 && drawing.Outline(_drawingOutline) == null)
+            _drawingVisible.Add(drawing.Layers[0].Id);
         foreach (CheckBox box in DrawingLayers.Children) box.IsChecked = _drawingVisible.Contains((int)box.Tag);
         DrawingLayerCount.Text = $"{_drawingVisible.Count} / {drawing.Layers.Length}";
         GerberFront.IsChecked = side == BoardSide.Front;
@@ -151,12 +190,14 @@ public sealed partial class MainWindow
         try
         {
             var name = Path.GetFileNameWithoutExtension(drawing.Name);
-            double w = drawing.Bounds.Width, h = drawing.Bounds.Height;
+            var bounds = drawing.FrameBounds(_drawingOutline);
+            double w = bounds.Width, h = bounds.Height;
             if ((_gerberView.Turns & 1) != 0) (w,h) = (h,w);
             double scale = 3000 / Math.Max(w,h);
             int width = (int)Math.Ceiling(w*scale)+72, height = (int)Math.Ceiling(h*scale)+72;
-            var view = _gerberView with { Center = drawing.Bounds.Center, Origin = new(width/2d,height/2d), Scale = scale };
-            var render = new DrawingRender(drawing, view, width, height, 1, GerberLight, [.._drawingVisible], Pour: _drawingPour);
+            var view = _gerberView with { Center = bounds.Center, Origin = new(width/2d,height/2d), Scale = scale };
+            var render = new DrawingRender(drawing, view, width, height, 1, GerberLight, [.._drawingVisible],
+                Pour: _drawingPour, Outline: _drawingOutline);
             if (await PickSave(name, ".png", "硬件图纸 PNG") is not string path || _closed || _drawing != drawing) return;
             await Task.Run(() => render.Export(path));
             if (!_closed) Notify("已导出 " + path);

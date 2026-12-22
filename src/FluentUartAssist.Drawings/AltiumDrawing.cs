@@ -34,6 +34,12 @@ public sealed class AltiumDrawing : IAsyncDisposable
     public string Name { get; }
     public string Summary { get; }
     public PcbBounds Bounds { get; }
+    public BoardOutline[] Outlines { get; } = [];
+    public BoardOutline? AutomaticOutline { get; }
+    public BoardOutline? Outline(OutlineSource source) => source == OutlineSource.Auto
+        ? AutomaticOutline : Outlines.FirstOrDefault(o => o.Source == source);
+    public PcbBounds FrameBounds(OutlineSource source) => Outline(source) is { Source: not OutlineSource.BoardShape } outline
+        ? outline.Bounds : Bounds;
     public DrawingItem[] Items { get; }
     public DrawingLayer[] Layers { get; } = [];
     public string[] Warnings { get; }
@@ -77,7 +83,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
                 count += (long)Math.Max(1, panel.ColCount) * Math.Max(1, panel.RowCount);
                 if (count > 10000) throw new InvalidDataException("拼板重复数量过多。");
             }
-            return new AltiumDrawing(name, pcb);
+            return new AltiumDrawing(name, pcb, token);
         }
         catch { await pcb.DisposeAsync(); throw; }
     }
@@ -115,7 +121,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
         Warnings = messages.ToArray();
     }
 
-    private AltiumDrawing(string name, PcbDocument board)
+    private AltiumDrawing(string name, PcbDocument board, CancellationToken token)
     {
         Name = name;
         Board = board;
@@ -131,7 +137,11 @@ public sealed class AltiumDrawing : IAsyncDisposable
         if (board.EmbeddedBoards.Count > 0)
             messages.Insert(0, "拼板只显示子板的排布轮廓。请单独打开引用的 PcbDoc 查看子板布线。");
         Warnings = messages.ToArray();
-        Bounds = Frame(board.GetFramingBounds());
+        Outlines = BoardOutline.Read(board, token);
+        AutomaticOutline = BoardOutline.Choose(board, Outlines);
+        var frame = board.GetFramingBounds();
+        Bounds = (frame.Width.ToRaw() <= 0 || frame.Height.ToRaw() <= 0) && Outlines.Length > 0
+            ? Outlines[0].Bounds : Frame(frame);
         Items = parts.Select(p => new DrawingItem(p.Designator ?? p.Name,
             string.Join(" · ", new[] { p.Layer == 32 ? "底层" : "顶层", p.Pattern, p.Comment }
                 .Where(t => !string.IsNullOrWhiteSpace(t)).Distinct()),

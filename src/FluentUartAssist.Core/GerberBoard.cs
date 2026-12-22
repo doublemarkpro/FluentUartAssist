@@ -175,7 +175,14 @@ public sealed record GerberBoard(string Name, GerberLayer[] Layers, string[] War
                 if (drill) Excellon.Read(text, layer, budget);
                 else new GerberParser(layer, budget).Parse(text);
                 if (layer.Marks.Count == 0) throw new InvalidDataException("空图层，已跳过。");
-                if (layer.Kind == GerberKind.Outline) layer.Contours = GerberProfile.Build(layer, token);
+                if (layer.Kind == GerberKind.Outline)
+                {
+                    var paths = layer.Marks.Where(m => !m.Flash && !m.Clear && m.Shapes.Length == 1)
+                        .Select(m => (m.Shapes[0].Points.Select(p => p + m.Origin).ToArray(), m.Shapes[0].Width));
+                    var contours = PcbContours.Trace(paths, token);
+                    if (contours == null) layer.Warnings.Add("板框过于复杂，已保留原始图形并跳过阻焊合成。");
+                    layer.Contours = contours ?? [];
+                }
                 layers.Add(layer);
                 messages.AddRange(layer.Warnings.Distinct().Select(w => name + " · " + w));
             }
@@ -223,7 +230,7 @@ public sealed record GerberBoard(string Name, GerberLayer[] Layers, string[] War
                 "to" or "gto" => GerberKind.TopSilk, "bo" or "gbo" => GerberKind.BottomSilk,
                 "ts" or "gts" => GerberKind.TopMask, "bs" or "gbs" => GerberKind.BottomMask,
                 "tp" or "gtp" => GerberKind.TopPaste, "bp" or "gbp" => GerberKind.BottomPaste,
-                "ko" or "gko" => GerberKind.Outline, "drl" or "pth" or "npth" => GerberKind.Drill,
+                "ko" or "gko" or "gm1" => GerberKind.Outline, "drl" or "pth" or "npth" => GerberKind.Drill,
                 "vcut" or "v-cut" or "v_cut" => GerberKind.VCut,
                 "qrt" => GerberKind.TopMark, "qrb" => GerberKind.BottomMark,
                 _ when Regex.IsMatch(token, @"^l[1-9]\d?$") => GerberKind.Inner,
@@ -232,7 +239,9 @@ public sealed record GerberBoard(string Name, GerberLayer[] Layers, string[] War
             if (cam.HasValue) { code = token; return cam.Value; }
         }
         if (Regex.IsMatch(file, @"\.(g\d+|g[lp]\d+)$|in\d+[_\-.]cu|inner\d*layer")) return GerberKind.Inner;
-        if (Regex.IsMatch(file, @"edge[._-]?cuts|outline|boardshape|profile|\.g(ko|ml|m1|m|dim)$")) return GerberKind.Outline;
+        if (Regex.IsMatch(file, @"edge[._-]?cuts|outline|boardshape|profile|\.g(ko|ml|m1|m|dim)$") ||
+            Regex.IsMatch(file, @"(?:^|[ ._-])(?:mechanical[ _-]?0?1|keep[ _-]?out(?:[ _-]?layer)?|机械层\s*1|禁止布线层?)(?:\.(?:gbr|ger|grb))?$"))
+            return GerberKind.Outline;
         bot = Regex.IsMatch(file, @"bottom|bot[._-]|(^|[._-])b[._-]|\.(gb[olsp]|sol|sts)$");
         if (Regex.IsMatch(file, @"silk|legend|\.(g[bt]o|plc|pls)$")) return bot || file.EndsWith(".pls") ? GerberKind.BottomSilk : GerberKind.TopSilk;
         if (Regex.IsMatch(file, @"paste|\.(g[bt]p|crc|crs)$")) return bot || file.EndsWith(".crs") ? GerberKind.BottomPaste : GerberKind.TopPaste;

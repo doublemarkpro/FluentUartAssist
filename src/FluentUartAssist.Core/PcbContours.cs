@@ -1,8 +1,8 @@
 namespace FluentUartAssist.Core;
 
-// Reconstruct filled substrate contours for solder mask previews only. Board
-// dimensions, hit testing, measurements and the actual profile plot stay exact.
-internal static class GerberProfile
+// Trace closed contours for previews only. The original drawing and measurement
+// coordinates are never changed. Zero-width paths represent filled regions.
+public static class PcbContours
 {
     private readonly record struct Node(long X, long Y)
     {
@@ -17,16 +17,11 @@ internal static class GerberProfile
         public PcbPoint End(Node n) => n == A ? Points[0] : Points[^1];
     }
 
-    public static PcbPoint[][] Build(GerberLayer layer, CancellationToken token)
+    public static PcbPoint[][]? Trace(IEnumerable<(PcbPoint[] Points, double Width)> strokes, CancellationToken token)
     {
         // Keep the source plot usable if a dense or mislabelled layer makes
         // reconstruction too expensive, including many coincident endpoints.
-        PcbPoint[][] SkipPreview()
-        {
-            layer.Warnings.Add("板框过于复杂，已保留原始图形并跳过阻焊合成。");
-            return [];
-        }
-        if (layer.Marks.Count > 100_000) return SkipPreview();
+        int remaining = 1_000_000, edgesLeft = 100_000;
         int comparisons = 2_000_000;
         List<PcbPoint[]> loops = [];
         Dictionary<Node, HashSet<Edge>> graph = [];
@@ -39,16 +34,14 @@ internal static class GerberProfile
             b.Add(edge);
         }
 
-        foreach (var mark in layer.Marks)
+        foreach (var (points, width) in strokes)
         {
             token.ThrowIfCancellationRequested();
-            if (mark.Flash || mark.Clear || mark.Shapes.Length != 1) continue;
-            var shape = mark.Shapes[0];
-            var points = shape.Points.Select(p => p + mark.Origin).ToArray();
+            if (--edgesLeft < 0 || (remaining -= points.Length) < 0) return null;
             if (points.Length < 2) continue;
-            var edge = new Edge(points, shape.Width);
+            var edge = new Edge(points, width);
             if (points.Length == 2 && (segments.Contains((edge.B, edge.A)) || !segments.Add((edge.A, edge.B)))) continue;
-            if (edge.A != edge.B && shape.Width > 0) Link(edge);
+            if (edge.A != edge.B && width > 0) Link(edge);
             else if (points.Length >= 3) loops.Add(points);
         }
 
@@ -69,7 +62,7 @@ internal static class GerberProfile
             for (long y = tip.Y/tolerance - 1; y <= tip.Y/tolerance + 1; y++)
             foreach (var candidate in cells[(x,y)])
             {
-                if (--comparisons < 0) return SkipPreview();
+                if (--comparisons < 0) return null;
                 if (graph[candidate].Count != 1) continue;
                 var other = graph[candidate].First();
                 if (edge == other) continue;
@@ -93,7 +86,7 @@ internal static class GerberProfile
             if (!v && edge.A.Y != edge.B.Y) continue;
             long Axis(Node p) => v ? p.Y : p.X;
             var candidates = v ? vertical[edge.A.X] : horizontal[edge.A.Y];
-            if ((comparisons -= candidates.Count()) < 0) return SkipPreview();
+            if ((comparisons -= candidates.Count()) < 0) return null;
             long min = Math.Min(Axis(edge.A),Axis(edge.B)), max = Math.Max(Axis(edge.A),Axis(edge.B));
             var cuts = candidates.Where(p => Axis(p) > min && Axis(p) < max && graph[p].Count == 1).OrderBy(Axis).ToArray();
             if (cuts.Length == 0) continue;

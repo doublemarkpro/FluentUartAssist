@@ -11,7 +11,8 @@ namespace FluentUartAssist.Drawings;
 public enum PourMode { Dimmed, Full, Hidden }
 
 public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int Width, int Height,
-    double Dpi, bool Light, HashSet<int> Layers, DrawingItem? Selected = null, PourMode Pour = PourMode.Dimmed)
+    double Dpi, bool Light, HashSet<int> Layers, DrawingItem? Selected = null, PourMode Pour = PourMode.Dimmed,
+    OutlineSource Outline = OutlineSource.Auto)
 {
     // Keep red/blue copper and yellow overlay distinguishable from the substrate in either theme.
     private static readonly float[] Palette =
@@ -50,6 +51,21 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
+    private SKPath OutlinePath(BoardOutline? outline, CoordTransform transform)
+    {
+        var path = new SKPath();
+        if (outline is not { Closed: true }) return path;
+        foreach (var p in outline.Points)
+        {
+            float x = (float)((p.X - View.Center.X) * View.Scale + transform.ScreenWidth/2);
+            float y = (float)((View.Center.Y - p.Y) * View.Scale + transform.ScreenHeight/2);
+            if (path.IsEmpty) path.MoveTo(x,y);
+            else path.LineTo(x,y);
+        }
+        path.Close();
+        return path;
+    }
+
     private SKBitmap Paint(CancellationToken token)
     {
         Drawing.RenderGate.Wait(token);
@@ -77,12 +93,40 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                 using var context = new SkiaRenderContext(canvas);
                 if (Drawing.Board is { } board)
                 {
+                    var outline = Drawing.Outline(Outline);
+                    using var path = OutlinePath(outline, transform);
                     using var filter = SKColorFilter.CreateColorMatrix(Palette);
                     using var paint = new SKPaint { ColorFilter = filter };
                     canvas.SaveLayer(paint);
-                    var renderer = new PcbComponentRenderer(transform) { ViewSide = PcbViewSide.Both, LayerFilter = Layers.Contains };
+                    var renderer = new PcbComponentRenderer(transform)
+                    {
+                        ViewSide = PcbViewSide.Both,
+                        LayerFilter = id => Layers.Contains(id) || outline is { Closed: false } && outline.Layer == id
+                    };
+                    void DrawBoard()
+                    {
+                        if (outline == null || outline.Source == OutlineSource.BoardShape)
+                        {
+                            renderer.Render(board, context);
+                            return;
+                        }
+                        // The upstream renderer fills Board6 regardless of layer visibility. Suppress
+                        // that substrate only for this locked pass and use the selected perimeter.
+                        var parameters = board.BoardParameters;
+                        try
+                        {
+                            board.BoardParameters = null;
+                            if (outline.Closed)
+                            {
+                                using var substrate = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+                                canvas.DrawPath(path, substrate);
+                            }
+                            renderer.Render(board, context);
+                        }
+                        finally { board.BoardParameters = parameters; }
+                    }
                     bool separate = Pour != PourMode.Full && Drawing.Pours.Any(p => Layers.Contains(p.Layer));
-                    if (!separate || Pour != PourMode.Hidden) renderer.Render(board, context);
+                    if (!separate || Pour != PourMode.Hidden) DrawBoard();
                     if (separate)
                     {
                         token.ThrowIfCancellationRequested();
@@ -93,7 +137,7 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                         try
                         {
                             foreach (var (region, _) in Drawing.Pours) region.Layer = -1;
-                            renderer.Render(board, context);
+                            DrawBoard();
                         }
                         finally
                         {
@@ -102,6 +146,16 @@ public sealed record DrawingRender(AltiumDrawing Drawing, GerberView View, int W
                         }
                     }
                     canvas.Restore();
+                    if (outline is { Closed: true })
+                    {
+                        // A contrasting edge above the copper stays legible on both paper colours.
+                        using var pen = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke,
+                            StrokeJoin = SKStrokeJoin.Round, StrokeWidth = 2.8f, Color = new SKColor(0xff064555) };
+                        canvas.DrawPath(path, pen);
+                        pen.StrokeWidth = 1.35f;
+                        pen.Color = new SKColor(0xff50e4d6);
+                        canvas.DrawPath(path, pen);
+                    }
                 }
                 else if (Drawing.Sheet is { } sheet)
                 {
