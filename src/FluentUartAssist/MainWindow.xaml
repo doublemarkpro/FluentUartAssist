@@ -16,6 +16,7 @@
                         <SolidColorBrush x:Key="AppInk" Color="#03766A"/>
                         <SolidColorBrush x:Key="Paper" Color="#FCFFFFFF"/>
                         <SolidColorBrush x:Key="DrawerSurface" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="GerberPaper" Color="#FFFFFF"/>
                         <SolidColorBrush x:Key="Receive" Color="#007865"/>
                         <SolidColorBrush x:Key="Transmit" Color="#704BB8"/>
                     </ResourceDictionary>
@@ -26,6 +27,7 @@
                         <SolidColorBrush x:Key="AppInk" Color="#5FE2C8"/>
                         <SolidColorBrush x:Key="Paper" Color="#202125"/>
                         <SolidColorBrush x:Key="DrawerSurface" Color="#202125"/>
+                        <SolidColorBrush x:Key="GerberPaper" Color="#0C192B"/>
                         <SolidColorBrush x:Key="Receive" Color="#54E0C0"/>
                         <SolidColorBrush x:Key="Transmit" Color="#C1A3FF"/>
                     </ResourceDictionary>
@@ -36,6 +38,7 @@
                         <SolidColorBrush x:Key="AppInk" Color="{ThemeResource SystemColorWindowTextColor}"/>
                         <SolidColorBrush x:Key="Paper" Color="{ThemeResource SystemColorWindowColor}"/>
                         <SolidColorBrush x:Key="DrawerSurface" Color="{ThemeResource SystemColorWindowColor}"/>
+                        <SolidColorBrush x:Key="GerberPaper" Color="{ThemeResource SystemColorWindowColor}"/>
                         <SolidColorBrush x:Key="Receive" Color="{ThemeResource SystemColorWindowTextColor}"/>
                         <SolidColorBrush x:Key="Transmit" Color="{ThemeResource SystemColorWindowTextColor}"/>
                     </ResourceDictionary>
@@ -631,7 +634,7 @@
                     </Grid>
                 </Grid>
             </Grid>
-            <Grid x:Name="GerberLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*" Background="Transparent" SizeChanged="GerberResize">
+            <Grid x:Name="GerberLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*" Background="Transparent" SizeChanged="GerberResize" ActualThemeChanged="GerberThemeChanged">
                 <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                     <TextBlock x:Name="GerberTitle" Text="Gerber 查看器" Style="{StaticResource PageHeading}" Margin="0,0,8,0"/>
                     <Button x:Name="GerberOpen" Style="{StaticResource AccentButtonStyle}" Click="GerberPick" ToolTipService.ToolTip="多选 Gerber、钻孔文件或 ZIP">
@@ -663,7 +666,7 @@
                     </Button>
                     <ProgressRing x:Name="GerberBusy" Width="22" Height="22" IsActive="False" Visibility="Collapsed"/>
                 </StackPanel>
-                <Grid x:Name="GerberEmpty" Grid.Row="1" Background="#0C192B" CornerRadius="8">
+                <Grid x:Name="GerberEmpty" Grid.Row="1" Style="{StaticResource Panel}" Background="{ThemeResource GerberPaper}">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
                         <Viewbox Width="144" Height="100">
                             <Canvas Width="144" Height="100">
@@ -674,13 +677,13 @@
                                 <Rectangle Width="27" Height="27" Canvas.Left="58.5" Canvas.Top="36.5" Stroke="White" StrokeThickness="1.5"/>
                             </Canvas>
                         </Viewbox>
-                        <TextBlock Text="打开 Gerber 板图" FontSize="21" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
-                        <TextBlock Foreground="#C3D3E7" Text="拖入单个图层或 ZIP，也可以使用「打开文件」多选图层" HorizontalAlignment="Center"/>
+                        <TextBlock Text="打开 Gerber 板图" FontSize="21" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="拖入单个图层或 ZIP，也可以使用「打开文件」多选图层" HorizontalAlignment="Center"/>
                         <Button x:Name="GerberDemo" HorizontalAlignment="Center" Click="GerberExample" Content="打开 USB-UART 示例"/>
                     </StackPanel>
                 </Grid>
                 <Grid x:Name="GerberBody" Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10" Visibility="Collapsed">
-                    <Grid RowDefinitions="Auto,*,Auto" CornerRadius="8" Background="#0C192B" RequestedTheme="Dark">
+                    <Grid RowDefinitions="Auto,*,Auto" Style="{StaticResource Panel}" Background="{ThemeResource GerberPaper}">
                         <Grid ColumnDefinitions="Auto,*,Auto" Padding="12,8" ColumnSpacing="8">
                             <FontIcon Glyph="&#xE8A5;" FontSize="15"/>
                             <TextBlock x:Name="GerberFilename" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -707,14 +710,15 @@
                     </Grid>
                     <Grid x:Name="GerberInspector" Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="10" Width="268">
                         <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="6">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="7">
                                 <FontIcon Glyph="&#xE81E;" FontSize="17"/>
                                 <TextBlock Grid.Column="1" Text="图层" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="16"/>
-                                <Button Grid.Column="2" Style="{StaticResource LogTool}" AutomationProperties.Name="图层操作">
+                                <ToggleButton Grid.Column="2" x:Name="GerberSolo" Content="独显" Padding="9,3" Click="GerberSoloChanged"
+                                              ToolTipService.ToolTip="仅显示选中层，点击其他层切换，再次点击独显恢复原组合"/>
+                                <Button Grid.Column="3" Style="{StaticResource LogTool}" AutomationProperties.Name="图层操作">
                                     <FontIcon Glyph="&#xE712;" FontSize="15"/>
                                     <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedLeft">
                                         <MenuFlyoutItem Text="显示全部" Tag="all" Click="GerberVisibility"/>
-                                        <MenuFlyoutItem Text="仅显示选中图层" Tag="one" Click="GerberVisibility"/>
                                         <MenuFlyoutItem Text="隐藏全部" Tag="none" Click="GerberVisibility"/>
                                     </MenuFlyout></Button.Flyout>
                                 </Button>

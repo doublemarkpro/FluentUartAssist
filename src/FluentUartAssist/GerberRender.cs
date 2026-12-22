@@ -7,14 +7,24 @@ using static FluentUartAssist.Core.GerberKind;
 
 namespace FluentUartAssist;
 
-internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int Width, int Height, double Dpi)
+internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int Width, int Height, double Dpi, bool Light)
 {
-    private const uint Background = 0xff0c192b;
-    internal static uint Color(GerberKind kind) => kind switch
+    private uint Background => Light ? 0xffffffff : 0xff0c192b;
+    private static readonly uint[] Accents = [0xffdd5939, 0xff9b63ed, 0xff19ad89, 0xffde5498, 0xff4585df, 0xffbc901a];
+
+    internal static uint Color(GerberStyle style, bool light, bool onBoard) => style.Layer.Kind switch
     {
-        TopSilk => 0xfff7fbf4, BottomSilk => 0xffcce9ff, TopMask => 0xff086245, BottomMask => 0xff195b92,
-        TopCopper => 0xffffcf5a, BottomCopper => 0xff53b2ff, Inner => 0xffed8559, Drill => 0xffb498e7,
-        Outline => 0xffc5e2d2, TopPaste or BottomPaste => 0xffc3cbd9, _ => 0xffec91d1
+        TopSilk => light && !onBoard ? 0xff213651 : 0xfff7fbf4,
+        BottomSilk => light && !onBoard ? 0xff543178 : 0xffcce9ff,
+        TopMask => 0xff086245, BottomMask => 0xff195b92,
+        TopCopper => light && !onBoard ? 0xffca6800 : 0xffffcf5a,
+        BottomCopper => light && !onBoard ? 0xff1371d0 : 0xff53b2ff,
+        Inner => Accents[style.Shade % Accents.Length],
+        Drill => onBoard ? 0xff050d19 : light ? 0xff7246c9 : 0xffb498e7,
+        Outline => light ? 0xff256275 : 0xffc5e2d2,
+        TopPaste => light ? 0xff566679 : 0xffc3cbd9, BottomPaste => light ? 0xff814679 : 0xffd89ad2,
+        VCut => 0xffdf4840, TopMark => 0xff049eb0, BottomMark => 0xffce6a23,
+        _ => Accents[(style.Shade + 3) % Accents.Length]
     };
 
     private static int Order(GerberStyle style) => style.Layer.Kind switch
@@ -22,6 +32,14 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
         Inner => 0, BottomCopper => 1, TopCopper => 2, TopMask or BottomMask => 3,
         TopPaste or BottomPaste => 4, TopSilk or BottomSilk => 5, Drill => 7, Outline => 8, _ => 6
     };
+
+    internal static double BoardOpacity(GerberStyle[] styles)
+    {
+        if (!styles.Any(s => s.Layer.Kind == Outline && s.Layer.Contours.Length > 0)) return 0;
+        double Alpha(GerberKind kind) => styles.Where(s => s.Visible && s.Layer.Kind == kind)
+            .Select(s => s.Opacity).DefaultIfEmpty().Max();
+        return Math.Max(Alpha(TopMask)*Alpha(TopCopper), Alpha(BottomMask)*Alpha(BottomCopper));
+    }
 
     internal byte[] Pixels(CancellationToken token)
     {
@@ -45,7 +63,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
                     xml.WriteAttributeString("viewBox", $"0 0 {Width} {Height}");
                     xml.WriteStartElement("rect");
                     xml.WriteAttributeString("width", "100%"); xml.WriteAttributeString("height", "100%");
-                    xml.WriteAttributeString("fill", "#0c192b"); xml.WriteEndElement();
+                    xml.WriteAttributeString("fill", $"#{Background & 0xffffff:x6}"); xml.WriteEndElement();
                     Draw(null, xml, CancellationToken.None);
                     xml.WriteEndElement();
                 }
@@ -86,12 +104,30 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
     private void Draw(SKCanvas? canvas, XmlWriter? xml, CancellationToken token)
     {
         var visible = Styles.Where(v => v.Visible && v.Opacity > 0).OrderBy(Order).ToArray();
-        var outline = Styles.FirstOrDefault(s => s.Layer.Kind == Outline);
+        var outline = Styles.FirstOrDefault(s => s.Layer.Kind == Outline && s.Layer.Contours.Length > 0);
         using var profile = Profile(outline?.Layer);
-        bool composite = visible.Any(v => v.Layer.Kind is TopCopper or BottomCopper or TopMask or BottomMask);
+        double substrate = BoardOpacity(Styles);
         using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
         using var opacity = new SKPaint();
         using var path = new SKPath();
+        string transform = FormattableString.Invariant($"translate({View.Origin.X} {View.Origin.Y}) rotate({View.Turns*90}) scale({(View.Back ? -1 : 1)*View.Scale} {-View.Scale}) translate({-View.Center.X} {-View.Center.Y})");
+        // An opaque base keeps the contrast between masked traces and bare substrate
+        // independent of the canvas theme. Isolated layer plots remain transparent.
+        if (substrate > 0)
+        {
+            paint.Color = new SKColor(0xff092e34).WithAlpha((byte)Math.Round(255*substrate));
+            canvas?.DrawPath(profile,paint);
+            if (xml != null)
+            {
+                xml.WriteStartElement("path");
+                xml.WriteAttributeString("transform", transform);
+                xml.WriteAttributeString("d", profile.ToSvgPathData());
+                xml.WriteAttributeString("fill", "#092e34");
+                xml.WriteAttributeString("fill-rule", "evenodd");
+                xml.WriteAttributeString("opacity", substrate.ToString("G6",CultureInfo.InvariantCulture));
+                xml.WriteEndElement();
+            }
+        }
         int index = 0;
         foreach (var style in visible)
         {
@@ -100,8 +136,8 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
             var kind = layer.Kind;
             bool resist = kind is TopMask or BottomMask && !profile.IsEmpty &&
                 visible.Any(v => v.Layer.Kind == (kind == TopMask ? TopCopper : BottomCopper));
-            uint rgb = kind == Drill && composite ? 0xff050d19 : Color(kind);
-            double alpha = style.Opacity * (resist ? .82 : 1);
+            uint rgb = Color(style, Light, substrate > .35);
+            double alpha = style.Opacity * (resist ? .66 : 1);
             paint.Color = new SKColor(rgb);
             opacity.Color = SKColors.White.WithAlpha((byte)Math.Round(255*alpha));
             canvas?.SaveLayer(opacity);
@@ -114,7 +150,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
                 xml.WriteAttributeString("x", "0"); xml.WriteAttributeString("y", "0");
                 xml.WriteAttributeString("width", Width.ToString()); xml.WriteAttributeString("height", Height.ToString());
                 xml.WriteStartElement("g");
-                xml.WriteAttributeString("transform", FormattableString.Invariant($"translate({View.Origin.X} {View.Origin.Y}) rotate({View.Turns*90}) scale({(View.Back ? -1 : 1)*View.Scale} {-View.Scale}) translate({-View.Center.X} {-View.Center.Y})"));
+                xml.WriteAttributeString("transform", transform);
                 xml.WriteAttributeString("stroke-linecap","round");
                 xml.WriteAttributeString("stroke-linejoin","round");
             }
@@ -224,24 +260,8 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
     {
         var result = new SKPath { FillType = SKPathFillType.EvenOdd };
         if (layer == null) return result;
-        // CAD exporters may write adjacent edges in unrelated order or reversed.
-        var edges = layer.Marks.Where(m => !m.Flash && !m.Clear && m.Shapes.Length == 1)
-            .Select(m => m.Shapes[0].Points.Select(p => p + m.Origin).ToArray()).Where(p => p.Length > 1).ToArray();
-        static (long,long) Key(PcbPoint p) => ((long)Math.Round(p.X*1000),(long)Math.Round(p.Y*1000));
-        var connections = edges.SelectMany(e => new[] { (Key(e[0]),e), (Key(e[^1]),e) }).ToLookup(k => k.Item1, k => k.e);
-        HashSet<PcbPoint[]> used = [];
-        foreach (var edge in edges)
+        foreach (var run in layer.Contours)
         {
-            if (!used.Add(edge)) continue;
-            var run = edge.ToList();
-            while (Key(run[^1]) != Key(run[0]))
-            {
-                var next = connections[Key(run[^1])].FirstOrDefault(used.Add);
-                if (next == null) break;
-                if (Key(next[0]) != Key(run[^1])) Array.Reverse(next);
-                run.AddRange(next.Skip(1));
-            }
-            if (run.Count < 4 || Key(run[^1]) != Key(run[0])) continue;
             result.MoveTo((float)run[0].X,(float)run[0].Y);
             foreach (var p in run.Skip(1)) result.LineTo((float)p.X,(float)p.Y);
             result.Close();
@@ -260,7 +280,7 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
 
     private void Grid(SKCanvas c)
     {
-        using var paint = new SKPaint { Color = new SKColor(0xff293d55) };
+        using var paint = new SKPaint { Color = new SKColor(Light ? 0xffdce5ee : 0xff293d55) };
         double step = Tick*View.Scale/5;
         var p = View.Screen(default);
         for (double x = p.X%step; x < Width/Dpi; x+=step)
@@ -270,11 +290,11 @@ internal sealed record GerberRender(GerberStyle[] Styles, GerberView View, int W
 
     private void Rulers(SKCanvas c)
     {
-        using var paint = new SKPaint { Color = new SKColor(0xff132238), IsAntialias = true };
+        using var paint = new SKPaint { Color = new SKColor(Light ? 0xfff2f5f9 : 0xff132238), IsAntialias = true };
         float w=(float)(Width/Dpi), h=(float)(Height/Dpi);
         c.DrawRect(0,0,w,25,paint); c.DrawRect(0,0,36,h,paint);
         using var font = new SKFont(SKTypeface.Default,11);
-        paint.Color = new SKColor(0xffc6d6ea);
+        paint.Color = new SKColor(Light ? 0xff4a5c70 : 0xffc6d6ea);
         c.DrawText("mm",17,16,SKTextAlign.Center,font,paint);
         double interval=Tick, pitch=interval*View.Scale/5;
         bool odd = View.Turns%2 != 0;

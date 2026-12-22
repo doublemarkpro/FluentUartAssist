@@ -56,8 +56,94 @@ public sealed class GerberTests : IDisposable
     [InlineData("test-In3_Cu.gbr", GerberKind.Inner)]
     [InlineData("test-Edge_Cuts.gbr", GerberKind.Outline)]
     [InlineData("Gerber_BottomLayer.GBL", GerberKind.BottomCopper)]
+    [InlineData("ok/tl", GerberKind.TopCopper)]
+    [InlineData("L3", GerberKind.Inner)]
+    [InlineData("board.TS", GerberKind.TopMask)]
+    [InlineData("bo.gbr", GerberKind.BottomSilk)]
     public void RecognizesCommonNames(string file, GerberKind kind) =>
         Assert.Equal(kind,GerberBoard.Identify(file,""));
+
+    [Fact]
+    public void CamArchiveSeparatesFacesAndExcludesMachiningNotesFromFit()
+    {
+        string path = Path.Combine(_temp.FullName, "cam.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            foreach (string name in "tl bl l2 l3 ts bs to bo drl ko vcut qrt".Split(' '))
+            {
+                using var writer = new StreamWriter(zip.CreateEntry("fab/ok/" + name).Open());
+                writer.Write("G04 -- layer:" + name + "*" + Header);
+                writer.Write(name == "vcut" ? "X900000Y30000D03*M02*" : "X20000Y30000D03*M02*");
+            }
+            foreach (string name in new[] { "data.ddw", "extras.tgz", "binary" })
+            {
+                using var file = zip.CreateEntry(name).Open();
+                file.Write("\0%FS\0"u8);
+            }
+        }
+        var board = GerberBoard.Open([path]);
+        Assert.Empty(board.Warnings);
+        Assert.Equal(12, board.Layers.Length);
+        Assert.DoesNotContain(board.Layers, l => l.Kind == GerberKind.Other);
+        Assert.Equal("VCUT", board.Layers.Single(l => l.Kind == GerberKind.VCut).Code);
+        Assert.Equal("QRT", board.Layers.Single(l => l.Kind == GerberKind.TopMark).Code);
+        string Visible(BoardSide side) => string.Join(' ', GerberStyle.Preset(board, side)
+            .Where(l => l.Visible).Select(l => l.Layer.Code).Order(StringComparer.Ordinal));
+        Assert.Equal("DRL KO TL TO TS", Visible(BoardSide.Front));
+        Assert.Equal("BL BO BS DRL KO", Visible(BoardSide.Back));
+        Assert.Equal("BL DRL KO L2 L3 TL", Visible(BoardSide.Stack));
+        var stack = GerberStyle.Preset(board, BoardSide.Stack);
+        Assert.Equal(2, stack.Where(l => l.Layer.Kind == GerberKind.Inner).Select(l => l.Shade).Distinct().Count());
+        Assert.True(board.Bounds.Width > 80);
+        Assert.Equal(.4, GerberStyle.VisibleBounds(board, stack).Width, 5);
+    }
+
+    [Fact]
+    public void CamHeaderSurvivesRenamingAndX2HasPriority()
+    {
+        const string comment = "G04 -- layer:TL*";
+        Assert.Equal(GerberKind.BottomCopper, GerberBoard.Identify("tl", comment + "%TF.FileFunction,Copper,L4,Bot*%"));
+        var top = FileWith("first.gbr", comment + Header + "X0Y0D03*M02*");
+        var holes = FileWith("board.drl", Header + "X10000Y30000D03*M02*");
+        var board = GerberBoard.Open([top, holes]);
+        Assert.Empty(board.Warnings);
+        Assert.Equal(GerberKind.TopCopper, board.Layers[0].Kind);
+        Assert.Equal("TL", board.Layers[0].Code);
+        Assert.Equal(GerberKind.Drill, board.Layers[1].Kind);
+        Assert.Equal(new PcbPoint(1,3), board.Layers[1].Anchors[0]);
+    }
+
+    [Fact]
+    public void UnknownLayersStartIsolatedWithDistinctShades()
+    {
+        var paths = new[] { "a.gbr", "b.gbr" }.Select(n => FileWith(n, Header + "X0Y0D03*M02*")).ToArray();
+        var board = GerberBoard.Open(paths);
+        var styles = GerberStyle.Preset(board, BoardSide.Front);
+        Assert.Single(styles, l => l.Visible);
+        Assert.NotEqual(styles[0].Shade, styles[1].Shade);
+    }
+
+    [Theory]
+    [InlineData(500, 1)]
+    [InlineData(700, 0)]
+    public void PreviewClosesOnlyTinyProfileGapsWithoutChangingCoordinates(int gap, int count)
+    {
+        var path = FileWith("ko", Header + "X0Y0D02*X100000Y0D01*X100000Y100000D01*X0Y100000D01*X0Y" + gap + "D01*M02*");
+        var layer = GerberBoard.Open([path]).Layers.Single();
+        Assert.Equal(count, layer.Contours.Length);
+        Assert.Equal(gap / 10000d, layer.Marks.Last().Shapes[0].Points.Last().Y, 6);
+        Assert.Equal(4, layer.Marks.Count);
+    }
+
+    [Fact]
+    public void ProfileHandlesPanelJunctionsReversedDuplicatesAndOpenLeads()
+    {
+        var path = FileWith("ko", Header + "X0Y0D02*X100000Y0D01*X100000Y100000D01*X0Y100000D01*X0Y0D01*" +
+            "X50000Y0D02*X50000Y100000D01*X50000Y0D01*X0Y0D02*X-10000Y0D01*M02*");
+        var loops = GerberBoard.Open([path]).Layers.Single().Contours;
+        Assert.Equal(2, loops.Length);
+        Assert.All(loops, points => Assert.Equal(5, points.Max(p => p.X) - points.Min(p => p.X), 6));
+    }
 
     [Fact]
     public void UnitsZerosAndModalOperationsAreIndependentPerFile()

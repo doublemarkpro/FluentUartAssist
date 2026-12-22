@@ -7,7 +7,7 @@ namespace FluentUartAssist.Core;
 public enum GerberKind
 {
     TopSilk, TopMask, TopCopper, BottomCopper, BottomMask, BottomSilk,
-    Drill, Outline, Inner, TopPaste, BottomPaste, Other
+    Drill, Outline, Inner, TopPaste, BottomPaste, VCut, TopMark, BottomMark, Other
 }
 
 public readonly record struct PcbPoint(double X, double Y)
@@ -43,8 +43,10 @@ public sealed class GerberLayer
 {
     public string FileName { get; }
     public GerberKind Kind { get; }
+    public string Code { get; }
     public List<PcbMark> Marks { get; } = [];
     public List<PcbPoint> Anchors { get; } = [];
+    public PcbPoint[][] Contours { get; internal set; } = [];
     public PcbBounds Bounds { get; private set; } = PcbBounds.Empty;
     public List<string> Warnings { get; } = [];
     public string Title => Kind switch
@@ -54,10 +56,17 @@ public sealed class GerberLayer
         GerberKind.TopCopper => "顶层铜箔", GerberKind.BottomCopper => "底层铜箔",
         GerberKind.TopPaste => "顶层锡膏", GerberKind.BottomPaste => "底层锡膏",
         GerberKind.Inner => "内层铜箔", GerberKind.Drill => "钻孔", GerberKind.Outline => "板框",
+        GerberKind.VCut => "V 槽加工图", GerberKind.TopMark => "顶层标记", GerberKind.BottomMark => "底层标记",
         _ => "其他图层"
     };
 
-    internal GerberLayer(string name, GerberKind kind) => (FileName, Kind) = (name, kind);
+    internal GerberLayer(string name, GerberKind kind, string code = "")
+    {
+        FileName = name;
+        Kind = kind;
+        string extension = Path.GetExtension(name).TrimStart('.');
+        Code = (code.Length > 0 ? code : extension.Length > 0 ? extension : Path.GetFileName(name)).ToUpperInvariant();
+    }
 
     internal void Add(PcbMark mark, GerberBudget budget)
     {
@@ -139,7 +148,7 @@ public sealed record GerberBoard(string Name, GerberLayer[] Layers, string[] War
         {
             token.ThrowIfCancellationRequested();
             var ext = Path.GetExtension(name).ToLowerInvariant();
-            if (archived && ext is ".pdf" or ".png" or ".jpg" or ".jpeg" or ".svg" or ".zip" or ".gbrjob" or ".ipc" or ".dxf" or ".csv") return;
+            if (archived && ext is ".pdf" or ".png" or ".jpg" or ".jpeg" or ".svg" or ".zip" or ".gbrjob" or ".ipc" or ".dxf" or ".csv" or ".tgz" or ".ddw" or ".json" or ".7z" or ".gz") return;
             if (length > MaxFile || (total += length) > MaxTotal || layers.Count >= 128)
                 throw new InvalidDataException("最多载入 128 层，单文件 32 MB，解压合计 96 MB。");
             try
@@ -149,18 +158,24 @@ public sealed record GerberBoard(string Name, GerberLayer[] Layers, string[] War
                 byte[] bytes = new byte[(int)length];
                 input.ReadExactly(bytes);
                 if (input.ReadByte() != -1) throw new InvalidDataException("ZIP 条目长度不一致。");
+                if (archived && bytes.AsSpan(0, Math.Min(bytes.Length, 1024)).Contains((byte)0)) return;
                 var text = Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF', ' ', '\r', '\n', '\t');
-                bool drill = text.StartsWith("M48", StringComparison.OrdinalIgnoreCase) ||
-                    ext is ".drl" or ".xln" or ".exc" or ".nc" || text.Contains("\nM48", StringComparison.OrdinalIgnoreCase);
-                if (!drill && !text.Contains("%FS", StringComparison.OrdinalIgnoreCase) && !text.Contains("%AD", StringComparison.OrdinalIgnoreCase))
+                // JLCCAM can output its drill plot as Gerber, even when named DRL.
+                bool gerber = text.Contains("%FS", StringComparison.OrdinalIgnoreCase) || text.Contains("%AD", StringComparison.OrdinalIgnoreCase);
+                bool drill = !gerber && (text.StartsWith("M48", StringComparison.OrdinalIgnoreCase) ||
+                    ext is ".drl" or ".xln" or ".exc" or ".nc" || text.Contains("\nM48", StringComparison.OrdinalIgnoreCase));
+                if (!drill && !gerber)
                 {
                     if (archived && ext is not (".gbr" or ".ger" or ".grb") && Identify(name, "") == GerberKind.Other) return;
                     throw new InvalidDataException("缺少 Gerber 格式或光圈定义。");
                 }
-                var layer = new GerberLayer(name, drill ? GerberKind.Drill : Identify(name, text));
+                string code = "";
+                var kind = drill ? GerberKind.Drill : Identify(name, text, out code);
+                var layer = new GerberLayer(name, kind, code);
                 if (drill) Excellon.Read(text, layer, budget);
                 else new GerberParser(layer, budget).Parse(text);
                 if (layer.Marks.Count == 0) throw new InvalidDataException("空图层，已跳过。");
+                if (layer.Kind == GerberKind.Outline) layer.Contours = GerberProfile.Build(layer, token);
                 layers.Add(layer);
                 messages.AddRange(layer.Warnings.Distinct().Select(w => name + " · " + w));
             }
@@ -171,8 +186,11 @@ public sealed record GerberBoard(string Name, GerberLayer[] Layers, string[] War
         }
     }
 
-    internal static GerberKind Identify(string name, string text)
+    internal static GerberKind Identify(string name, string text) => Identify(name, text, out _);
+
+    private static GerberKind Identify(string name, string text, out string code)
     {
+        code = "";
         string file = Path.GetFileName(name).ToLowerInvariant();
         string attr = Regex.Match(text, @"(?i)TF\.FileFunction,([^*%\r\n]+)").Groups[1].Value.ToLowerInvariant();
         var a = attr.Split(',');
@@ -188,7 +206,31 @@ public sealed record GerberBoard(string Name, GerberLayer[] Layers, string[] War
             "profile" => GerberKind.Outline,
             _ => null
         };
-        if (kind.HasValue) return kind.Value;
+        if (kind.HasValue)
+        {
+            if (kind == GerberKind.Inner && a.Length > 1 && Regex.IsMatch(a[1], @"^l\d+$")) code = a[1];
+            return kind.Value;
+        }
+        // A CAM output directory can contain just tl, to, l2, etc., without extensions.
+        // A layer comment also survives renaming the plot to an arbitrary .gbr file.
+        string header = Regex.Match(text[..Math.Min(text.Length, 4096)],
+            @"(?i)G0?4\s+(?:--\s*)?layer\s*:\s*([a-z0-9_-]+)\s*\*").Groups[1].Value.ToLowerInvariant();
+        foreach (string token in new[] { header, file, Path.GetExtension(file).TrimStart('.'), Path.GetFileNameWithoutExtension(file) })
+        {
+            GerberKind? cam = token switch
+            {
+                "tl" or "gtl" => GerberKind.TopCopper, "bl" or "gbl" => GerberKind.BottomCopper,
+                "to" or "gto" => GerberKind.TopSilk, "bo" or "gbo" => GerberKind.BottomSilk,
+                "ts" or "gts" => GerberKind.TopMask, "bs" or "gbs" => GerberKind.BottomMask,
+                "tp" or "gtp" => GerberKind.TopPaste, "bp" or "gbp" => GerberKind.BottomPaste,
+                "ko" or "gko" => GerberKind.Outline, "drl" or "pth" or "npth" => GerberKind.Drill,
+                "vcut" or "v-cut" or "v_cut" => GerberKind.VCut,
+                "qrt" => GerberKind.TopMark, "qrb" => GerberKind.BottomMark,
+                _ when Regex.IsMatch(token, @"^l[1-9]\d?$") => GerberKind.Inner,
+                _ => null
+            };
+            if (cam.HasValue) { code = token; return cam.Value; }
+        }
         if (Regex.IsMatch(file, @"\.(g\d+|g[lp]\d+)$|in\d+[_\-.]cu|inner\d*layer")) return GerberKind.Inner;
         if (Regex.IsMatch(file, @"edge[._-]?cuts|outline|boardshape|profile|\.g(ko|ml|m1|m|dim)$")) return GerberKind.Outline;
         bot = Regex.IsMatch(file, @"bottom|bot[._-]|(^|[._-])b[._-]|\.(gb[olsp]|sol|sts)$");

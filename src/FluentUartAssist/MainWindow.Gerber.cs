@@ -15,11 +15,28 @@ public sealed partial class MainWindow
 {
     private GerberBoard? _gerber;
     private GerberStyle[] _gerberLayers = [];
+    private GerberStyle[]? _gerberBeforeSolo;
     private GerberView _gerberView;
     private double _gerberFitScale;
     private CancellationTokenSource? _gerberLoad, _gerberDrawing;
     private bool _gerberSelecting;
     private readonly List<FontIcon> _gerberEyes = [];
+    private readonly List<Border> _gerberSwatches = [];
+    private bool GerberLight => GerberLayout.ActualTheme == ElementTheme.Light;
+
+    private void GerberThemeChanged(FrameworkElement sender, object args)
+    {
+        if (_gerber == null || _closed) return;
+        UpdateGerberSwatches();
+        RenderGerber();
+    }
+
+    private void UpdateGerberSwatches()
+    {
+        bool composite = GerberRender.BoardOpacity(_gerberLayers) > .35;
+        for (int i = 0; i < _gerberSwatches.Count; i++)
+            _gerberSwatches[i].Background = new SolidColorBrush(ColorOf(GerberRender.Color(_gerberLayers[i], GerberLight, composite)));
+    }
 
     private void OpenGerber(object sender, RoutedEventArgs args)
     {
@@ -76,6 +93,7 @@ public sealed partial class MainWindow
             var side = !board.Layers.Any(l => l.Kind is GerberKind.TopCopper or GerberKind.TopMask or GerberKind.TopSilk)
                 && board.Layers.Any(l => l.Kind is GerberKind.BottomCopper or GerberKind.BottomMask or GerberKind.BottomSilk)
                 ? BoardSide.Back : BoardSide.Front;
+            _gerberBeforeSolo = null;
             _gerberLayers = GerberStyle.Preset(board, side);
             BuildGerberList();
             GerberPreset(side);
@@ -102,13 +120,15 @@ public sealed partial class MainWindow
     {
         GerberList.Items.Clear();
         _gerberEyes.Clear();
+        _gerberSwatches.Clear();
         var sequence = new Dictionary<GerberKind, int>();
         for (int i = 0; i < _gerberLayers.Length; i++)
         {
             var layer = _gerberLayers[i].Layer;
             int n = sequence[layer.Kind] = sequence.GetValueOrDefault(layer.Kind)+1;
-            string title = layer.Title;
-            if (_gerberLayers.Count(v => v.Layer.Kind == layer.Kind) > 1) title += $" {n}";
+            string title = layer.Kind == GerberKind.Other ? Path.GetFileName(layer.FileName) : layer.Title;
+            if (layer.Kind != GerberKind.Other && _gerberLayers.Count(v => v.Layer.Kind == layer.Kind && v.Layer.Code == layer.Code) > 1)
+                title += $" {n}";
             var row = new Grid { ColumnSpacing = 6, ColumnDefinitions =
             {
                 new() { Width = GridLength.Auto }, new() { Width = GridLength.Auto }, new(), new() { Width = GridLength.Auto }
@@ -120,12 +140,11 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(button, "显示或隐藏" + title);
             ToolTipService.SetToolTip(button, "显示或隐藏" + title);
             var swatch = new Border { Width = 14, Height = 14, CornerRadius = new(3),
-                Background = new SolidColorBrush(ColorOf(GerberRender.Color(layer.Kind))),
                 BorderBrush = new SolidColorBrush(ColorOf(0x737373, 120)), BorderThickness = new(.6) };
+            _gerberSwatches.Add(swatch);
             var label = new TextBlock { Text = title, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center };
-            string ext = Path.GetExtension(layer.FileName).TrimStart('.').ToUpperInvariant();
-            var suffix = new TextBlock { Text = ext, Style = (Style)Root.Resources["Caption"], MaxWidth = 44,
+            var suffix = new TextBlock { Text = layer.Kind == GerberKind.Other ? "" : layer.Code, Style = (Style)Root.Resources["Caption"], MaxWidth = 52,
                 TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0,0,4,0) };
             Grid.SetColumn(swatch,1); Grid.SetColumn(label,2); Grid.SetColumn(suffix,3);
             row.Children.Add(button); row.Children.Add(swatch); row.Children.Add(label); row.Children.Add(suffix);
@@ -138,6 +157,8 @@ public sealed partial class MainWindow
     private void GerberPreset(BoardSide side)
     {
         if (_gerber == null) return;
+        GerberSolo.IsChecked = false;
+        _gerberBeforeSolo = null;
         var previous = _gerberView;
         _gerberLayers = GerberStyle.Preset(_gerber, side);
         _gerberView = _gerberView with { Back = side == BoardSide.Back };
@@ -160,6 +181,12 @@ public sealed partial class MainWindow
     private void GerberToggle(object sender, RoutedEventArgs args)
     {
         int i = (int)((Button)sender).Tag;
+        if (_gerberBeforeSolo != null)
+        {
+            if (GerberList.SelectedIndex == i) RestoreGerberLayers();
+            else GerberList.SelectedIndex = i;
+            return;
+        }
         var item = _gerberLayers[i];
         _gerberLayers[i] = item with { Visible = !item.Visible };
         GerberList.SelectedIndex = i;
@@ -170,14 +197,16 @@ public sealed partial class MainWindow
     private void GerberVisibility(object sender, RoutedEventArgs args)
     {
         string mode = (string)((MenuFlyoutItem)sender).Tag;
+        if (_gerberBeforeSolo != null) RestoreGerberLayers(false);
         for (int i = 0; i < _gerberLayers.Length; i++)
-            _gerberLayers[i] = _gerberLayers[i] with { Visible = mode == "all" || mode == "one" && i == GerberList.SelectedIndex };
+            _gerberLayers[i] = _gerberLayers[i] with { Visible = mode == "all" };
         RefreshGerberLayers();
         RenderGerber();
     }
 
     private void RefreshGerberLayers()
     {
+        UpdateGerberSwatches();
         for (int i = 0; i < _gerberEyes.Count; i++)
         {
             _gerberEyes[i].Glyph = _gerberLayers[i].Visible ? "\uE7B3" : "\uED1A";
@@ -190,7 +219,36 @@ public sealed partial class MainWindow
         GerberFooter.Text = $"已加载 {_gerberLayers.Length} 个图层  ·  可见 {_gerberLayers.Count(s => s.Visible)}   |   {scope} {b.Width:F2} × {b.Height:F2} mm   |   滚轮缩放，拖动平移，右键清除测量";
     }
 
-    private void GerberSelection(object sender, SelectionChangedEventArgs args) => GerberSelectionChanged();
+    private void GerberSoloChanged(object sender, RoutedEventArgs args)
+    {
+        if (GerberSolo.IsChecked != true) { RestoreGerberLayers(); return; }
+        if (GerberList.SelectedIndex < 0) GerberList.SelectedIndex = 0;
+        _gerberBeforeSolo = _gerberLayers;
+        ShowSoloGerber();
+    }
+
+    private void RestoreGerberLayers(bool redraw = true)
+    {
+        GerberSolo.IsChecked = false;
+        if (_gerberBeforeSolo != null) _gerberLayers = _gerberBeforeSolo;
+        _gerberBeforeSolo = null;
+        if (!redraw) return;
+        RefreshGerberLayers();
+        RenderGerber();
+    }
+
+    private void ShowSoloGerber()
+    {
+        _gerberLayers = _gerberLayers.Select((item,i) => item with { Visible = i == GerberList.SelectedIndex, Opacity = 1 }).ToArray();
+        RefreshGerberLayers();
+        RenderGerber();
+    }
+
+    private void GerberSelection(object sender, SelectionChangedEventArgs args)
+    {
+        if (_gerberBeforeSolo != null && GerberList.SelectedIndex >= 0) ShowSoloGerber();
+        else GerberSelectionChanged();
+    }
 
     private void GerberSelectionChanged()
     {
@@ -212,6 +270,7 @@ public sealed partial class MainWindow
         int i = GerberList.SelectedIndex;
         _gerberLayers[i] = _gerberLayers[i] with { Opacity = args.NewValue/100 };
         GerberAlphaLabel.Text = $"{args.NewValue:0}%";
+        UpdateGerberSwatches();
         RenderGerber();
     }
 
@@ -243,7 +302,7 @@ public sealed partial class MainWindow
     private void FitGerber()
     {
         if (_gerber == null || GerberSurface.ActualWidth < 60 || GerberSurface.ActualHeight < 60) return;
-        _gerberView = GerberView.Fit(_gerber.Bounds, GerberSurface.ActualWidth, GerberSurface.ActualHeight,
+        _gerberView = GerberView.Fit(GerberStyle.VisibleBounds(_gerber, _gerberLayers), GerberSurface.ActualWidth, GerberSurface.ActualHeight,
             _gerberView.Turns, _gerberView.Back);
         _gerberFitScale = _gerberView.Scale;
         RenderGerber();
@@ -265,7 +324,7 @@ public sealed partial class MainWindow
             GerberImage.RenderTransform = new CompositeTransform { TranslateX = origin.X, TranslateY = origin.Y, ScaleX = scale, ScaleY = scale };
         }
         double dpi = Math.Min(GerberSurface.XamlRoot?.RasterizationScale ?? 1, Math.Sqrt(12_000_000/(w*h)));
-        var render = new GerberRender([.._gerberLayers], _gerberView, (int)Math.Ceiling(w*dpi), (int)Math.Ceiling(h*dpi), dpi);
+        var render = new GerberRender([.._gerberLayers], _gerberView, (int)Math.Ceiling(w*dpi), (int)Math.Ceiling(h*dpi), dpi, GerberLight);
         _gerberDrawing?.Cancel();
         using var source = _gerberDrawing = new();
         try
@@ -292,13 +351,13 @@ public sealed partial class MainWindow
         {
             string ext = (string)((MenuFlyoutItem)sender).Tag;
             string name = Path.GetFileNameWithoutExtension(_gerber.Name);
-            var b = _gerber.Bounds;
+            var b = GerberStyle.VisibleBounds(_gerber, _gerberLayers);
             double width = Math.Max(.01,b.Width), height = Math.Max(.01,b.Height);
             if (_gerberView.Turns%2 != 0) (width,height) = (height,width);
             double scale = 3000/Math.Max(width,height);
             int w = (int)Math.Ceiling(width*scale)+72, h = (int)Math.Ceiling(height*scale)+72;
             var view = _gerberView with { Center = b.Center, Origin = new(w/2d,h/2d), Scale = scale };
-            var render = new GerberRender([.._gerberLayers],view,w,h,1);
+            var render = new GerberRender([.._gerberLayers],view,w,h,1,GerberLight);
             if (await PickSave(name, ext, "可见图层 " + ext[1..].ToUpperInvariant()) is not string path || _closed) return;
             await Task.Run(() => render.Export(path,ext == ".svg"));
             if (!_closed) Notify("已导出 " + path);

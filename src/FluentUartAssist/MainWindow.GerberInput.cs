@@ -113,15 +113,23 @@ public sealed partial class MainWindow
         GerberOverlay.Children.Clear();
         bool active = GerberMeasure.IsChecked == true;
         GerberCopy.IsEnabled = active && _gerberB.HasValue;
-        var ink = new SolidColorBrush(ColorOf(0x48EDFF));
+        var ink = new SolidColorBrush(ColorOf(GerberLight ? 0x0069B9u : 0x48EDFFu));
+        var contrast = new SolidColorBrush(ColorOf(GerberLight ? 0xFFFFFFu : 0x0C2132u));
         void Dot(PcbPoint p, double size)
         {
-            var e = new Ellipse { Width = size, Height = size, Stroke = ink, StrokeThickness = 1.8 };
-            Canvas.SetLeft(e,p.X-size/2); Canvas.SetTop(e,p.Y-size/2);
-            GerberOverlay.Children.Add(e);
+            foreach (bool outline in new[] { true, false })
+            {
+                double diameter = outline ? size + 2 : size;
+                var e = new Ellipse { Width = diameter, Height = diameter, Stroke = outline ? contrast : ink, StrokeThickness = outline ? 3.8 : 1.8 };
+                Canvas.SetLeft(e,p.X-diameter/2); Canvas.SetTop(e,p.Y-diameter/2);
+                GerberOverlay.Children.Add(e);
+            }
         }
-        void Line(PcbPoint from, PcbPoint to) => GerberOverlay.Children.Add(new Line
-            { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = ink, StrokeThickness = 1.6 });
+        void Line(PcbPoint from, PcbPoint to)
+        {
+            GerberOverlay.Children.Add(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = contrast, StrokeThickness = 3.2 });
+            GerberOverlay.Children.Add(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = ink, StrokeThickness = 1.6 });
+        }
         if (active && _gerberHover is { } hover) Dot(_gerberView.Screen(hover),14);
         if (active && _gerberA is { } start) Dot(_gerberView.Screen(start),9);
         if (!active || _gerberA is not { } a || (_gerberB ?? _gerberHover) is not { } b)
@@ -150,7 +158,7 @@ public sealed partial class MainWindow
         }
         else Line(first,last);
         Dot(last,9);
-        var tag = new Border { Background = new SolidColorBrush(ColorOf(0x0C2132)), Padding = new(7,3,7,3),
+        var tag = new Border { Background = contrast, Padding = new(7,3,7,3),
             CornerRadius = new(5), Child = new TextBlock { Text = GerberDistance.Text, Foreground = ink, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold } };
         tag.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
         Canvas.SetLeft(tag,mid.X-tag.DesiredSize.Width/2); Canvas.SetTop(tag,y);

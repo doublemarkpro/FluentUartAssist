@@ -2,8 +2,16 @@ namespace FluentUartAssist.Core;
 
 public enum BoardSide { Front, Back, Stack }
 
-public sealed record GerberStyle(GerberLayer Layer, bool Visible, double Opacity = 1)
+public sealed record GerberStyle(GerberLayer Layer, bool Visible, double Opacity = 1, int Shade = 0)
 {
+    public static PcbBounds VisibleBounds(GerberBoard board, IEnumerable<GerberStyle> layers)
+    {
+        PcbBounds? bounds = null;
+        foreach (var style in layers.Where(l => l.Visible && l.Opacity > 0))
+            bounds = bounds?.Union(style.Layer.Bounds) ?? style.Layer.Bounds;
+        return bounds ?? board.Bounds;
+    }
+
     public static GerberStyle[] Preset(GerberBoard board, BoardSide side)
     {
         bool Show(GerberKind kind) => kind switch
@@ -17,8 +25,18 @@ public sealed record GerberStyle(GerberLayer Layer, bool Visible, double Opacity
             _ => false
         };
         bool known = board.Layers.Any(l => Show(l.Kind));
-        return board.Layers.Select(l => new GerberStyle(l, !known || Show(l.Kind),
-            side == BoardSide.Stack && l.Kind is GerberKind.Inner or GerberKind.TopCopper ? .65 : 1)).ToArray();
+        int inner = 0, other = 0;
+        return board.Layers.Select((layer, index) =>
+        {
+            // Isolate the first unclassified plot instead of obscuring it with every other file.
+            bool visible = known ? Show(layer.Kind) : index == 0;
+            double opacity = side != BoardSide.Stack ? 1 : layer.Kind switch
+            {
+                GerberKind.Inner => .42, GerberKind.TopCopper => .62, GerberKind.BottomCopper => .85, _ => 1
+            };
+            int shade = layer.Kind switch { GerberKind.Inner => inner++, GerberKind.Other => other++, _ => 0 };
+            return new GerberStyle(layer, visible, opacity, shade);
+        }).ToArray();
     }
 }
 
