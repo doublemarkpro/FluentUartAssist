@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.18.0 更新说明](docs/发布说明-2.18.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.19.0 更新说明](docs/发布说明-2.19.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -98,7 +98,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 
 帧头是 `AA 55`，设备地址为 1，功能码为 3，数据区长 4 字节。`41 CC 00 00` 按 Float32、ABCD 字节序解析为 **25.5 °C**。末尾 `7C 64` 是 CRC-16/MODBUS 校验值。
 
-遇到带时间戳、RX/TX 标识和调试文字的串口日志，直接粘贴整段，点[智能提取](docs/使用指南.md#智能提取报文)。程序用当前协议识别跨行报文和连续多帧，标出原文行号及异常原因。「解析 HEX」仍可分段输入纯十六进制数据。
+把 `.txt` 或 `.log` 文件直接拖入「协议解析」，也可以粘贴整段日志后点[智能提取](docs/使用指南.md#智能提取报文)。程序用当前协议识别跨行报文和连续多帧。点选结果可跳到原始日志，高亮对应字节。「解析 HEX」仍可分段输入纯十六进制数据。
 
 <details>
 <summary>查看协议解析截图（连续输入 15 帧不同温度的示例数据）</summary>
@@ -139,6 +139,8 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 右侧「游标详情」可交叉核对同一时刻的读数。逻辑采集时间是 **5.2 ms**，电源记录时间是 **2.284 s**，对应功率约 **0.253 W**。实际联调时，请用各份记录中能认出的同一个事件设置参考点。
 
 ## 逻辑分析仪
+
+在 UART 波形上拖动时间标尺，点「解码 → 智能提取报文」，可[按帧头提取选区内的报文](docs/使用指南.md#从波形提取协议报文)。用「报文详情 → 提取此条」也能从现有 UART 列表直接解析。点选报文或字段即可定位到它在波形上占用的时间段。
 
 用页首的双通道波形测量一次 UART 请求的应答时间。
 
@@ -225,7 +227,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.18.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.19.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

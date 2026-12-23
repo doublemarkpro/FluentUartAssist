@@ -146,6 +146,75 @@ public sealed class WireLogExtractorTests
     }
 
     [Fact]
+    public void SourcePositionsDisambiguateRepeatedPacketsAndExcludeLogPrefixes()
+    {
+        var text = $"😀 RX: {Sample} ; {Sample}\r\n[12:03:45] RX: {Sample[..8]}\rDEBUG adc=1234\nRX: {Sample[9..]}";
+        var (summary, frames) = Read(text);
+        Assert.Equal(3, summary.Valid);
+        Assert.Equal(text.IndexOf(Sample, StringComparison.Ordinal), Assert.Single(frames[0].SourceRanges).Start);
+        Assert.Equal(text.LastIndexOf(Sample, StringComparison.Ordinal), Assert.Single(frames[1].SourceRanges).Start);
+        Assert.Equal((2, 4), (frames[2].FirstLine, frames[2].LastLine));
+        Assert.Equal([Sample[..8], Sample[9..]], frames[2].SourceRanges.Select(r => text[r.Start..r.End]));
+    }
+
+    [Fact]
+    public void EscapedAndIncompleteRangesMapToOriginalWireText()
+    {
+        const string text = @"TX: 0xDE, 0x7D, 0x5E 00   RX: \xDE\x7D";
+        var (_, frames) = Read(text, new() { Header = [0xDE], FixedLength = 3, Escaped = true, Check = "", Fields = [] });
+        Assert.Equal(new byte[] { 0xDE, 0x7E, 0 }, frames[0].Bytes);
+        Assert.Equal("帧不完整", frames[1].Status);
+        Assert.Equal(["0xDE, 0x7D, 0x5E 00", @"\xDE\x7D"],
+            frames.Select(f => Assert.Single(f.SourceRanges)).Select(r => text[r.Start..r.End]));
+    }
+
+    [Theory]
+    [InlineData("test.TXT", "utf8")]
+    [InlineData("test.Log", "gbk")]
+    [InlineData("test.txt", "utf16")]
+    public void LogFileBeyondPasteLimitRetainsFullTextAndBytePositions(string file, string encoding)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, file);
+            string text = $"{Sample}\r\n设备已启动 {new string('x', WireLogExtractor.MaxCharacters)}\n接收：{Sample}";
+            File.WriteAllText(path, text, encoding switch
+            {
+                "utf16" => System.Text.Encoding.Unicode,
+                "gbk" => Charset.Gbk.EncodingFor(true),
+                _ => new System.Text.UTF8Encoding(false)
+            });
+            List<WireFrame> frames = [];
+            var result = WireLogExtractor.ExtractFile(new(), path, default, frames.Add);
+            Assert.Equal(text, result.Text);
+            Assert.Equal(2, result.Summary.Valid);
+            Assert.Equal(text.Length, Assert.Single(frames[1].SourceRanges).End);
+            Assert.Equal(3, frames[1].FirstLine);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void FileRejectsWrongExtensionBinaryAndOversizeWithoutParsingPartialData()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(dir.FullName, "data.log");
+            File.WriteAllText(file, Sample + "\0");
+            void Load(string path) => WireLogExtractor.ExtractFile(new(), path, default, _ => Assert.Fail("unexpected frame"));
+            Assert.Throws<ArgumentException>(() => Load(file + ".bin"));
+            Assert.Throws<InvalidDataException>(() => Load(file));
+            using (var enlarged = File.OpenWrite(file)) enlarged.SetLength(WireLogExtractor.MaxFileBytes + 1);
+            Assert.Throws<InvalidDataException>(() => Load(file));
+            Assert.Throws<OperationCanceledException>(() =>
+                WireLogExtractor.ExtractFile(new(), file, default, _ => { }, new(true)));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void EnforcesPasteLimitAndCancellation()
     {
         Assert.Throws<ArgumentException>(() => Read(new string('F', WireLogExtractor.MaxCharacters + 1)));

@@ -255,6 +255,7 @@ public sealed partial class MainWindow
         if (_wireRun != null || !_wireDrain.IsCompleted) { NotifyNetwork("请先停止协议解析中的串口监听。"); return; }
         if (_extracting != null) { NotifyNetwork("请等待智能提取完成。"); return; }
         OpenWire(this, new());
+        ReturnWireInput(this, new());
         WireInput.Text = Packet.FormatHex(data);
         if (_networkWindow != null) DispatcherQueue.TryEnqueue(() => { if (!_closed && !_exiting) RestoreWindow(this); });
     }

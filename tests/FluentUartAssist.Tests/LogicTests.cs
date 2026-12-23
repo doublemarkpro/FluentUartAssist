@@ -86,6 +86,46 @@ public class LogicTests
 
     private static LogicBus Uart(int pin) => new(LogicKind.Uart, pin, Baud: 1000);
 
+    [Fact]
+    public void PacketHeaderSelectionReassemblesAcrossUartLineBreakAndPreservesTiming()
+    {
+        byte[] data = [0xAA, 0x55, 1, 3, 4, 0x41, 0x0D, 0x0A, 0];
+        byte[] packet = [.. data, .. Checksums.Calculate(data, Checksum.Modbus)];
+        var cap = new LogicCapture(10000, 5000, [Serial(0, 200, [.. "OK\n"u8, .. packet, .. packet])], []);
+        var plan = new LogicPlan([Uart(0)]);
+        var regular = LogicDecoder.Decode(cap, plan);
+        Assert.Contains(regular, f => f.Start == 500 && f.Symbols.Length == 8);
+        var report = LogicPackets.Extract(cap, null, plan, new(), new(500, 700));
+        var row = Assert.Single(report.Frames);
+        Assert.Equal(packet, row.Bytes);
+        Assert.Equal("正常", row.Status);
+        Assert.Equal((500L, 1600L), (row.Start, row.End));
+        var temp = report.LocateFields(row, WireDisplay.Default).Last();
+        Assert.Equal((1000L, 1400L), (temp.Start, temp.End));
+        Assert.Null(plan.Protocol);
+        Assert.Empty(LogicPackets.Extract(cap, null, plan, new(), new(0, 500)).Frames);
+        Assert.Equal(1600, Assert.Single(LogicPackets.Extract(cap, null, plan, new(), new(1620, 1770)).Frames).Start);
+    }
+
+    [Fact]
+    public void PacketTimelineSeparatesChannelsAndLabelsCorruptAndPartialFrames()
+    {
+        var good = FrameSpec.Sample();
+        byte[] bad = [.. good];
+        bad[^1] ^= 1;
+        var cap = new LogicCapture(10000, 6000, [
+            Serial(1, 200, [.. bad, .. good, .. good[..6]]),
+            Serial(2, 100, [.. good, 0xAA]), Serial(3, 1300, good[1..])], []);
+        var plan = new LogicPlan([Uart(1), Uart(2), Uart(3)]);
+        var result = LogicPackets.Extract(cap, null, plan, new(), new(0, cap.Count));
+        Assert.Equal([100L, 200L, 1300L, 2400L], result.Frames.Select(f => f.Start));
+        Assert.Equal(["正常", "校验失败", "正常", "帧不完整"], result.Frames.Select(f => f.Status));
+        Assert.Equal(good[..6], result.Frames[^1].Bytes);
+        Assert.Equal(2, Assert.Single(LogicPackets.Extract(cap, null, plan, new(), new(0, 300), 2).Frames).Channel);
+        Assert.Throws<ArgumentException>(() => LogicPackets.Extract(cap, null, new([]), new(), new(0, 10)));
+        Assert.Throws<OperationCanceledException>(() => LogicPackets.Extract(cap, null, plan, new(), new(0, 100), token: new(true)));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

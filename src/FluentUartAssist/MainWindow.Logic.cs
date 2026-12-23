@@ -189,6 +189,14 @@ public sealed partial class MainWindow
     private void SetLogicReport(LogicReport report, LogicFrame? keep = null)
     {
         _logic = report;
+        _packetReport = null;
+        _priorBusRow = null;
+        PresentLogic(report, keep);
+    }
+
+    private void PresentLogic(LogicReport report, LogicFrame? keep = null)
+    {
+        LogicPacketBack.Visibility = ShowFlash(_packetReport != null);
         LayoutLinked();
         RefreshDecoderRows();
         _byPin.Clear();
@@ -220,7 +228,7 @@ public sealed partial class MainWindow
 
     private async void ListLogic(bool locate = false, LogicFrame? keep = null)
     {
-        if (_logic is not { } report || _capture is not { } cap || _listing) return;
+        if (DisplayedLogic is not { } report || _capture is not { } cap || _listing) return;
         _logicSearch.Stop();
         _logicFilterJob?.Cancel();
         if (report.Pending)
@@ -241,7 +249,7 @@ public sealed partial class MainWindow
         bool errors = LogicErrors.IsChecked == true;
         string query = LogicQuery.Text.Trim();
         var format = LogicFormat;
-        long start = _rangeStart, end = _rangeEnd;
+        long start = _packetReport == null ? _rangeStart : 0, end = _packetReport == null ? _rangeEnd : cap.Count;
         if (query != "")
         {
             using var job = _logicFilterJob = new();
@@ -264,11 +272,13 @@ public sealed partial class MainWindow
         LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
         if (keep != null && selected >= 0) LogicList.ScrollIntoView(LogicList.SelectedItem);
         _listing = false;
-        LogicNoRows.Text = _listed.Length > 0 ? "" : report.EmptyReason ?? "范围或筛选条件内没有完整报文";
+        LogicNoRows.Text = _listed.Length > 0 ? "" : _packetReport is { Frames.Length: 0 }
+            ? "未匹配到报文，请核对选区、UART 参数和协议帧头" : report.EmptyReason ?? "范围或筛选条件内没有完整报文";
         ToolTipService.SetToolTip(LogicNoRows, LogicNoRows.Text);
         LogicNoRows.Visibility = _listed.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         LogicExport.IsEnabled = LogicPrev.IsEnabled = LogicNext.IsEnabled = _listed.Length > 0;
         string scope = _rangeStart == 0 && _rangeEnd == cap.Count ? "全程" : $"{cap.Ms(_rangeStart):0.######} – {cap.Ms(_rangeEnd):0.######} ms";
+        if (_packetReport != null) scope = PacketScope(cap);
         int bad = _listed.Count(f => f.Status != "正常");
         QualitySummary.Visibility = ShowFlash(_listed.Length > 0);
         QualityLabel.Text = _listed.Length == 0 ? "" :
@@ -336,8 +346,10 @@ public sealed partial class MainWindow
         LogicCodec.Visibility = Visibility.Collapsed;
         LogicView.Visibility = Visibility.Visible;
         LogicDetailsScroll.ChangeView(null, 0, null, true);
-        if (_capture is not { } cap || _logic == null || SelectedLogic is not { } f) { LogicDetail.Text = ""; return; }
-        if (f.Uart is { } uart && _logic.Field == null)
+        LogicPacketSingle.Visibility = ShowFlash(_packetReport == null && SelectedLogic is { Bus: "UART", Protocol: null });
+        SizePacketTitle();
+        if (_capture is not { } cap || DisplayedLogic is not { } report || SelectedLogic is not { } f) { LogicDetail.Text = ""; return; }
+        if (f.Uart is { } uart && report.Field == null)
         {
             LogicView.Visibility = Visibility.Collapsed;
             LogicCodec.Visibility = Visibility.Visible;
@@ -349,9 +361,10 @@ public sealed partial class MainWindow
         string category = f.Category == "" || shownInHeader ? "" : f.Category + "  ·  ";
         detail.AppendLine($"{ChannelLabel(cap.Channel(f.Channel))}  ·  {f.Bus}  ·  {category}{f.Status}");
         detail.AppendLine($"{cap.Ms(f.Start):0.######} – {cap.Ms(f.End):0.######} ms");
+        if (_packetReport != null) detail.AppendLine($"持续 {cap.Ms(f.End - f.Start):0.######} ms  ·  {f.Symbols.Length} 字节");
         if (f.ResponseMs is double delay) detail.AppendLine($"首应答间隔  {delay:0.######} ms");
         if (f.Meaning != "") detail.AppendLine(f.Meaning);
-        var fields = _logic.LocateFields(f, LogicFormat).ToArray();
+        var fields = report.LocateFields(f, LogicFormat).ToArray();
         _logicFields = fields.Where(x => x.Located).ToArray();
         if (_logicFields.Length > 0)
         {
@@ -420,7 +433,7 @@ public sealed partial class MainWindow
 
     private async void ExportLogic(object sender, RoutedEventArgs args)
     {
-        if (_logic is not { } report || _listed.Length == 0) return;
+        if (DisplayedLogic is not { } report || _listed.Length == 0) return;
         var rows = _listed;
         var format = LogicFormat;
         await LogicWork("导出 CSV", async token =>

@@ -150,6 +150,8 @@ public sealed partial class MainWindow
         ClosePausedPreview();
         _capture = null;
         _logic = null;
+        _packetReport = null;
+        _priorBusRow = null;
         _logicPath = LogicFile.Text = "";
         LogicBody.Visibility = Visibility.Collapsed;
         LogicEmpty.Visibility = Visibility.Visible;

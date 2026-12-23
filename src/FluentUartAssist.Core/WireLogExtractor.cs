@@ -1,7 +1,13 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace FluentUartAssist.Core;
+
+public readonly record struct WireTextRange(int Start, int Length)
+{
+    public int End => Start + Length;
+}
 
 public sealed record WireExtraction(int Valid, int CheckFailed, int InvalidLength, int Incomplete, int IgnoredCharacters);
 
@@ -9,16 +15,51 @@ public sealed record WireExtraction(int Valid, int CheckFailed, int InvalidLengt
 public static partial class WireLogExtractor
 {
     public const int MaxCharacters = 196608;
+    public const int MaxFileBytes = 8 * 1024 * 1024;
+
+    public static (string Text, WireExtraction Summary) ExtractFile(FrameSpec spec, string path, DateTime time,
+        Action<WireFrame> emit, CancellationToken token = default)
+    {
+        if (Path.GetExtension(path).ToLowerInvariant() is not (".txt" or ".log"))
+            throw new ArgumentException("请选择一个 .txt 或 .log 日志文件。");
+        token.ThrowIfCancellationRequested();
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (file.Length is 0 or > MaxFileBytes) throw new InvalidDataException("日志不能为空，单个文件最大 8 MiB。");
+        var bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+        string text;
+        try
+        {
+            using var reader = new StreamReader(new MemoryStream(bytes), Charset.Utf8.EncodingFor(true), true);
+            text = reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException)
+        {
+            try { text = Charset.Gbk.EncodingFor(true).GetString(bytes); }
+            catch (DecoderFallbackException) { throw new InvalidDataException("日志编码无法识别，请另存为 UTF-8。"); }
+        }
+        if (text.Contains('\0') || string.IsNullOrWhiteSpace(text))
+            throw new InvalidDataException("请使用非空的文本日志，支持 UTF-8、GBK 和带 BOM 的 UTF-16。");
+        return (text, Scan(spec, text, time, emit, token));
+    }
 
     public static WireExtraction Extract(FrameSpec spec, string text, DateTime time,
         Action<WireFrame> emit, CancellationToken token = default)
     {
         if (text.Length > MaxCharacters) throw new ArgumentException($"单次最多提取 {MaxCharacters} 个字符。");
+        return Scan(spec, text, time, emit, token);
+    }
+
+    private static WireExtraction Scan(FrameSpec spec, string text, DateTime time, Action<WireFrame> emit, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
-        var capture = new Capture(spec, time, emit, token);
+        var capture = new Capture(spec, text, time, emit, token);
         int line = 0;
         foreach (var content in text.AsSpan().EnumerateLines())
-            capture.ReadLine(content, ++line);
+        {
+            text.AsSpan().Overlaps(content, out int offset);
+            capture.ReadLine(content, ++line, offset);
+        }
         return capture.Finish();
     }
 
@@ -33,9 +74,9 @@ public static partial class WireLogExtractor
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Tokens();
 
-    private readonly record struct Origin(int Line, int Characters);
+    private readonly record struct Origin(int Line, int Start, int Characters);
 
-    private sealed class Capture(FrameSpec spec, DateTime time, Action<WireFrame> emit, CancellationToken token)
+    private sealed class Capture(FrameSpec spec, string source, DateTime time, Action<WireFrame> emit, CancellationToken token)
     {
         private readonly WireParser _parser = new(spec);
         private readonly List<byte> _data = [];
@@ -43,7 +84,7 @@ public static partial class WireLogExtractor
         private Direction? _direction;
         private int _valid, _checkFailed, _invalidLength, _incomplete, _ignored;
 
-        public void ReadLine(ReadOnlySpan<char> line, int number)
+        public void ReadLine(ReadOnlySpan<char> line, int number, int offset)
         {
             token.ThrowIfCancellationRequested();
             foreach (var c in line) if (!char.IsWhiteSpace(c)) _ignored++;
@@ -52,7 +93,7 @@ public static partial class WireLogExtractor
             foreach (var part in Tokens().EnumerateMatches(line))
             {
                 var word = line.Slice(part.Index, part.Length);
-                if (AppendHex(word, number)) continue;
+                if (AppendHex(word, number, offset + part.Index)) continue;
                 EndRun(start, continuation);
                 var direction = ReadDirection(word);
                 if (direction != null)
@@ -90,7 +131,7 @@ public static partial class WireLogExtractor
             return null;
         }
 
-        private bool AppendHex(ReadOnlySpan<char> word, int line)
+        private bool AppendHex(ReadOnlySpan<char> word, int line, int offset)
         {
             int prefix = word.Length >= 2 && word[0] is '0' or '\\' && word[1] is 'x' or 'X' ? 2 : 0;
             var digits = word[prefix..];
@@ -98,7 +139,7 @@ public static partial class WireLogExtractor
             for (int i = 0; i < digits.Length; i += 2)
             {
                 _data.Add((byte)((Digit(digits[i]) << 4) | Digit(digits[i + 1])));
-                _origins.Add(new(line, i == 0 ? prefix + 2 : 2));
+                _origins.Add(new(line, i == 0 ? offset : offset + prefix + i, i == 0 ? prefix + 2 : 2));
             }
             return true;
 
@@ -130,59 +171,34 @@ public static partial class WireLogExtractor
         private void Flush(int count)
         {
             if (count == 0) return;
-            WireFrame? rejected = null;
-            int from = 0, until = 0;
-            // A corrupt length can overlap the next real frame. Charge each source
-            // byte once, and show only the fragment before the recovered header.
-            void FinishRejected(int next)
-            {
-                if (rejected == null) return;
-                int end = Math.Min(next, until);
-                if (end < until || rejected.Status == "帧不完整")
-                {
-                    var bytes = CollectionsMarshal.AsSpan(_data)[from..end];
-                    rejected = rejected with { Bytes = PartialBytes(bytes), Status = "帧不完整" };
-                }
-                Report(rejected, from, end);
-                rejected = null;
-            }
-
-            _parser.FeedLocated(CollectionsMarshal.AsSpan(_data)[..count], time, (frame, offset, length) =>
-            {
-                token.ThrowIfCancellationRequested();
-                FinishRejected(offset);
-                if (frame.Valid) Report(frame, offset, offset + length);
-                else
-                {
-                    rejected = frame;
-                    from = offset;
-                    until = frame.Status == "帧不完整" ? count : offset + length;
-                }
-            }, endOfCapture: true);
-            FinishRejected(count);
-            _parser.ResetPending();
+            _parser.FeedCapture(CollectionsMarshal.AsSpan(_data)[..count].ToArray(), time, Report, token);
             _data.RemoveRange(0, count);
             _origins.RemoveRange(0, count);
         }
 
-        private byte[] PartialBytes(ReadOnlySpan<byte> raw)
+        private void Report(WireFrame frame, int start, int length)
         {
-            if (!spec.Escaped) return raw.ToArray();
-            var bytes = new List<byte>(raw.Length);
-            for (int i = 0; i < raw.Length; i++)
-                bytes.Add(i >= spec.Header.Length && raw[i] == 0x7D && i + 1 < raw.Length
-                    ? (byte)(raw[++i] ^ 0x20) : raw[i]);
-            return bytes.ToArray();
-        }
-
-        private void Report(WireFrame frame, int start, int end)
-        {
-            for (int i = start; i < end; i++) _ignored -= _origins[i].Characters;
+            int end = start + length;
+            var spans = new List<WireTextRange>();
+            int first = _origins[start].Start, after = first;
+            for (int i = start; i < end; i++)
+            {
+                var origin = _origins[i];
+                _ignored -= origin.Characters;
+                // Preserve gaps containing timestamps and interleaved diagnostic text.
+                if (source.AsSpan(after, origin.Start - after).ContainsAnyExcept(" \t,，;；:：-"))
+                {
+                    spans.Add(new(first, after - first));
+                    first = origin.Start;
+                }
+                after = origin.Start + origin.Characters;
+            }
+            spans.Add(new(first, after - first));
             if (frame.Valid) _valid++;
             else if (frame.Status == "校验失败") _checkFailed++;
             else if (frame.Status == "长度无效") _invalidLength++;
             else _incomplete++;
-            emit(frame with { FirstLine = _origins[start].Line, LastLine = _origins[end - 1].Line });
+            emit(frame with { SourceRanges = spans.ToArray(), FirstLine = _origins[start].Line, LastLine = _origins[end - 1].Line });
         }
 
         public WireExtraction Finish()

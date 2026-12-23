@@ -106,6 +106,7 @@ public sealed partial class MainWindow
         string span = LiveDuration(CurrentView.Width / (double)series.Rate);
         string Time(long value) => _capture!.Ms(value).ToString("0.#########");
         string decoded = _logic.Pending ? "" : $"    ·    解码范围 {Time(_rangeStart)} – {Time(_rangeEnd)} ms";
+        if (_packetReport != null) decoded = "    ·    " + PacketScope(_capture!);
         LogicSummary.Text = $"长时记录    ·    视窗 {span}    ·    {_seriesState}{decoded}";
         LogicSummary.Visibility = Visibility.Visible;
         string buses = _logic.Pending ? "" : "\n" + string.Join("\n", _logic.Plan.Buses.Select(b => b.Label));

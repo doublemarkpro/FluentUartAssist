@@ -1600,7 +1600,13 @@
                     <Grid x:Name="LogicResults" Grid.Row="2" ColumnDefinitions="3*,Auto,2*">
                         <Grid x:Name="WaveTable" Style="{StaticResource Panel}" RowDefinitions="Auto,*" Background="{ThemeResource Paper}">
                             <Grid Padding="6,4" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="3">
-                                <ComboBox x:Name="LogicFilter" Width="100" FontSize="12" AutomationProperties.Name="筛选通道"/>
+                                <StackPanel Orientation="Horizontal" Spacing="3">
+                                    <Button x:Name="LogicPacketBack" Style="{StaticResource LogTool}" Click="ReturnToBuses" Visibility="Collapsed"
+                                            ToolTipService.ToolTip="返回原始总线解码" AutomationProperties.Name="返回原始总线解码">
+                                        <FontIcon Glyph="&#xE72B;" FontSize="14"/>
+                                    </Button>
+                                    <ComboBox x:Name="LogicFilter" Width="100" FontSize="12" AutomationProperties.Name="筛选通道"/>
+                                </StackPanel>
                                 <TextBox Grid.Column="1" x:Name="LogicQuery" MaxLength="160" PlaceholderText="文本 / HEX / 字段" FontSize="12" AutomationProperties.Name="搜索报文" KeyDown="LogicQueryKey"
                                          ToolTipService.ToolTip="空格组合条件，例如 ch:CH1 type:AT 或 type:协议 温度=25。Enter 下一条，Shift+Enter 上一条"/>
                                 <Button Grid.Column="2" x:Name="LogicPrev" Style="{StaticResource LogTool}" Click="StepLogic" AutomationProperties.Name="上一条" ToolTipService.ToolTip="上一条 (Shift+Enter)"><FontIcon Glyph="&#xE70E;" FontSize="12"/></Button>
@@ -1636,9 +1642,13 @@
                             <TextBlock Grid.Row="1" x:Name="LogicNoRows" HorizontalAlignment="Center" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="8"/>
                         </Grid>
                         <Thumb x:Name="TableGrip" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" ToolTipService.ToolTip="拖动调整报文与详情宽度" AutomationProperties.Name="调整报文与详情宽度"/>
-                        <Grid Grid.Column="2" x:Name="WaveDetail" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*" Background="{ThemeResource Paper}">
+                        <Grid Grid.Column="2" x:Name="WaveDetail" SizeChanged="PacketDetailSizeChanged" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto,*" Background="{ThemeResource Paper}">
                             <Grid ColumnDefinitions="*,Auto" Padding="9,4">
-                                <TextBlock x:Name="LogicDetailTitle" Text="报文详情" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock x:Name="LogicDetailTitle" Text="报文详情" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13"/>
+                                    <Button x:Name="LogicPacketSingle" Visibility="Collapsed" Content="提取此条" FontSize="12" Padding="7,3"
+                                            Click="ExtractLogicRow" ToolTipService.ToolTip="从此条 UART 数据查找帧头，跨行读取完整报文"/>
+                                </StackPanel>
                                 <ComboBox Grid.Column="1" x:Name="LogicView" Width="108" FontSize="12" AutomationProperties.Name="字段显示格式"/>
                                 <Button Grid.Column="1" x:Name="LogicCodec" Visibility="Collapsed" Padding="8,4" Click="ChooseLogicEncoding" AutomationProperties.Name="当前 UART 通道文本编码">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -1788,6 +1798,14 @@
                                 <Button Grid.Column="1" Content="放大选区" Click="ZoomLogicSelection" HorizontalAlignment="Stretch"/>
                                 <Button Grid.Column="2" x:Name="LogicAll" Content="全程" Click="DecodeAll" IsEnabled="False" ToolTipService.ToolTip="取消选区限制，查看完整采集"/>
                             </Grid>
+                            <Button x:Name="LogicPacketExtract" HorizontalAlignment="Stretch" Click="ExtractLogicSelection"
+                                    ToolTipService.ToolTip="按当前协议在时间选区内查找 UART 帧头，没有选区时使用当前视窗">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE71C;" FontSize="14"/>
+                                    <TextBlock Text="智能提取报文"/>
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="LogicPacketHint" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </ScrollViewer>
                     <ScrollViewer Grid.Row="1" x:Name="MeasurePane" Padding="12,10,16,14" Visibility="Collapsed" HorizontalScrollMode="Disabled">
@@ -1838,21 +1856,45 @@
                         <Button Grid.Column="4" Content="清空" Click="ClearWire"/>
                     </Grid>
                     <Grid x:Name="WireManual" Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
-                        <TextBox x:Name="WireInput" FontFamily="Consolas" PlaceholderText="输入纯 HEX，或粘贴带调试文字的日志" MaxLength="196608"
+                        <TextBox x:Name="WireInput" FontFamily="Consolas" PlaceholderText="输入 HEX、粘贴日志或拖入 TXT / LOG" MaxLength="196608"
                                  AcceptsReturn="True" MaxHeight="96" TextWrapping="Wrap" IsSpellCheckEnabled="False"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="HEX 或混合日志"/>
-                        <Button Grid.Column="1" Content="解析 HEX" Click="TestWire" ToolTipService.ToolTip="仅解析十六进制和空白符，支持分段输入和连续多帧"/>
+                        <Button x:Name="WireHexButton" Grid.Column="1" Content="解析 HEX" Click="TestWire" ToolTipService.ToolTip="仅解析十六进制和空白符，支持分段输入和连续多帧"/>
                         <Button Grid.Column="2" x:Name="WireExtract" Click="ExtractWire" ToolTipService.ToolTip="按当前协议从整段日志提取报文，保留纯 HEX 分段缓存">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon Glyph="&#xE71C;" FontSize="14"/>
                                 <TextBlock Text="智能提取"/>
                             </StackPanel>
                         </Button>
+                        <ListView x:Name="WireSourceList" Grid.ColumnSpan="2" Visibility="Collapsed" Height="114" SelectionMode="None"
+                                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="5"
+                                  ContainerContentChanging="ShowSourceLine" AutomationProperties.Name="原始日志与报文高亮">
+                            <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="MinHeight" Value="19"/>
+                                    <Setter Property="Padding" Value="5,0,8,0"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="48,*" ColumnSpacing="9">
+                                        <TextBlock FontFamily="Consolas" TextAlignment="Right" FontSize="12" Opacity=".60"/>
+                                        <TextBlock Grid.Column="1" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <Button Grid.Column="2" x:Name="WireBack" Visibility="Collapsed" Content="返回输入" Click="ReturnWireInput"
+                                ToolTipService.ToolTip="回到原输入框，点击提取结果可再次查看原文"/>
                         <Button Grid.Column="3" Content="导入协议…" Click="ImportProtocol" ToolTipService.ToolTip="从本地文件导入帧规则、分支和字段"/>
                         <Button Grid.Column="4" Width="34" Padding="0" AutomationProperties.Name="更多协议操作" ToolTipService.ToolTip="导出、恢复和示例">
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                    <MenuFlyoutItem Text="打开日志并提取…" Click="PickWireLog"/>
+                                    <MenuFlyoutSeparator/>
                                     <MenuFlyoutItem Text="导出协议…" Click="ExportProtocol"/>
                                     <MenuFlyoutItem Text="恢复导入前的协议…" Click="RestoreProtocol"/>
                                     <MenuFlyoutSeparator/>
@@ -1862,7 +1904,7 @@
                         </Button>
                         <TextBlock x:Name="WireExtractInfo" Grid.Row="1" Grid.ColumnSpan="5" Visibility="Collapsed" Margin="0,7,0,0"
                                    FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                                   ToolTipService.ToolTip="忽略数统计未计入报文字节的非空白字符，包含日志文字、分隔符和帧外数据。列表显示最近 100 帧。"/>
+                                   ToolTipService.ToolTip="忽略数统计未计入报文字节的非空白字符，包含日志文字、分隔符和帧外数据。点击提取结果定位原文。"/>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="2*,3*" ColumnSpacing="10">
@@ -1871,7 +1913,7 @@
                             <TextBlock x:Name="WireTotals" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <CheckBox Grid.Column="1" x:Name="WireHold" Content="冻结" MinWidth="0"/>
                         </Grid>
-                        <ListView x:Name="WireRows" Grid.Row="1" AutomationProperties.Name="最近 100 帧" SelectionChanged="SelectWireRow"
+                        <ListView x:Name="WireRows" Grid.Row="1" AutomationProperties.Name="报文列表" SelectionChanged="SelectWireRow" IsItemClickEnabled="True" ItemClick="WireRowClicked"
                                   ItemTemplate="{StaticResource WrappedRow}">
                             <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
                         </ListView>

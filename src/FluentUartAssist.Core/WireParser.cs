@@ -83,6 +83,7 @@ public sealed record FrameSpec
 public sealed record WireFrame(DateTime Time, byte[] Bytes, string Status, DecodedValue[] Values)
 {
     // One-based source range for a pasted log. Live and plain HEX frames have no source line.
+    public WireTextRange[] SourceRanges { get; init; } = [];
     public int FirstLine { get; init; }
     public int LastLine { get; init; }
     public FrameLayout? Layout { get; init; }
@@ -108,6 +109,55 @@ public sealed class WireParser
 
     public void Feed(ReadOnlySpan<byte> input, DateTime time, Action<WireFrame> emit)
         => FeedLocated(input, time, (frame, _, _) => emit(frame));
+
+    // Extract a finite stream, retaining each byte at most once. The offsets
+    // are in raw wire bytes, before escape removal, for both text and waveform lookup.
+    internal void FeedCapture(byte[] data, DateTime time, Action<WireFrame, int, int> emit, CancellationToken token)
+    {
+        ResetPending();
+        int count = data.Length;
+        WireFrame? rejected = null;
+        int from = 0, until = 0;
+        // A corrupt length can overlap the next real frame. Charge each source
+        // byte once, and show only the fragment before the recovered header.
+        void FinishRejected(int next)
+        {
+            if (rejected == null) return;
+            int end = Math.Min(next, until);
+            if (end < until || rejected.Status == "帧不完整")
+            {
+                var bytes = data.AsSpan(from, end - from);
+                rejected = rejected with { Bytes = PartialBytes(bytes), Status = "帧不完整" };
+            }
+            emit(rejected, from, end - from);
+            rejected = null;
+        }
+
+        FeedLocated(data, time, (frame, offset, length) =>
+        {
+            token.ThrowIfCancellationRequested();
+            FinishRejected(offset);
+            if (frame.Valid) emit(frame, offset, length);
+            else
+            {
+                rejected = frame;
+                from = offset;
+                until = frame.Status == "帧不完整" ? count : offset + length;
+            }
+        }, endOfCapture: true);
+        FinishRejected(count);
+        ResetPending();
+    }
+
+    private byte[] PartialBytes(ReadOnlySpan<byte> raw)
+    {
+        if (!_spec.Escaped) return raw.ToArray();
+        var bytes = new List<byte>(raw.Length);
+        for (int i = 0; i < raw.Length; i++)
+            bytes.Add(i >= _spec.Header.Length && raw[i] == 0x7D && i + 1 < raw.Length
+                ? (byte)(raw[++i] ^ 0x20) : raw[i]);
+        return bytes.ToArray();
+    }
 
     // Offsets refer to the original wire bytes (pending prefix plus input), before unescaping.
     internal void FeedLocated(ReadOnlySpan<byte> input, DateTime time, Action<WireFrame, int, int> emit,

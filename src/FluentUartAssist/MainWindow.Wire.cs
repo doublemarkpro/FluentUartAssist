@@ -71,6 +71,7 @@ public sealed partial class MainWindow
     {
         _extracting?.Cancel();
         _extracted = null;
+        ResetWireSource();
         lock (_wireLock) _streamHistory = new();
         _offline = new(_wireSpec);
         WireHold.IsChecked = false;
@@ -89,6 +90,7 @@ public sealed partial class MainWindow
         {
             _offline!.Feed(CheckAlgorithm.Input(WireInput.Text, true), DateTime.Now, AcceptFrame);
             _extracted = null;
+            ResetWireSource();
             WireHold.IsChecked = false;
             RefreshWire();
         }
@@ -203,6 +205,7 @@ public sealed partial class MainWindow
         if (_wireRendering || WireRows.SelectedIndex < 0) return;
         WireHold.IsChecked = true;
         ShowWireValues();
+        LocateWireSource(WireRows.SelectedIndex);
     }
 
     private void ShowWireValues()

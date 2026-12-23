@@ -87,7 +87,7 @@ public sealed partial class MainWindow
         if (_series != null && _logic is { Pending: false, Plan.Buses.Length: > 0 } &&
             CurrentView != new LogicViewport(_rangeStart, _rangeEnd)) LogicDecode.IsChecked = true;
         ToggleLogicPane(sender, args);
-        if (LogicDecode.IsChecked == true && _logic is { Plan.Buses.Length: > 0 } && (_logic.Pending || _series != null))
+        if (_packetReport == null && LogicDecode.IsChecked == true && _logic is { Plan.Buses.Length: > 0 } && (_logic.Pending || _series != null))
             RunCurrentDecoder(sender, args);
     }
 
@@ -95,6 +95,11 @@ public sealed partial class MainWindow
     {
         if (_logic == null) return;
         bool configured = _logic.Plan.Buses.Length > 0;
+        bool uart = _logic.Plan.Buses.Any(b => b.Kind == LogicKind.Uart);
+        LogicPacketExtract.IsEnabled = uart;
+        LogicPacketHint.Text = !uart ? "添加 UART 解码器后可按协议提取。" :
+            (_profileIndex == 2 ? "使用本地协议包" : "使用本会话的「协议解析」规则") +
+            "。框选帧头即可，未选区间时提取当前视窗。";
         DecoderHint.Visibility = ShowFlash(!configured);
         DecodeNow.Visibility = ShowFlash(configured);
         LogicSelect.IsEnabled = configured && _logicJob == null;

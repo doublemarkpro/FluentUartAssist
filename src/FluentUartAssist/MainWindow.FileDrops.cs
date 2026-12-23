@@ -13,6 +13,8 @@ public sealed partial class MainWindow
         void Register(Grid page, Func<bool> ready, params FileDropZone[] zones) =>
             _fileDrops.Add(page, new(page, hint, () => !_closed && !_exiting && ready(), message => Notify(message), zones));
 
+        Register(WireLayout, () => CanExtractWire,
+            new FileDropZone(WireLayout, () => "智能提取 TXT / LOG 日志中的报文", LoadWireLog));
         Register(PowerLayout, () => !_projectBusy && _powerJob == null,
             new FileDropZone(PowerLayout, () => "打开 DLOG 电源记录", async path =>
             {

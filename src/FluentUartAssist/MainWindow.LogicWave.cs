@@ -102,6 +102,7 @@ public sealed partial class MainWindow
     private void DecodeSelection(object sender, RoutedEventArgs args)
     {
         if (!ReadBounds()) return;
+        ReturnToBuses(sender, args);
         CloseLogicOverlay();
         if (_series != null)
         {
@@ -117,6 +118,7 @@ public sealed partial class MainWindow
 
     private void DecodeAll(object sender, RoutedEventArgs args)
     {
+        ReturnToBuses(sender, args);
         CloseLogicOverlay();
         if (_series != null)
         {
@@ -523,6 +525,7 @@ public sealed partial class MainWindow
         double l = Axis + _left * WaveWidth / cap.Count, r = Axis + _right * WaveWidth / cap.Count;
         Band(map, blue, l, 1, r - l, 23, .14);
         Band(map, blue, l, 1, 2, 23, .95); Band(map, blue, r - 1, 1, 2, 23, .95);
+        if (_packetReport != null) DrawPacketTimeline(cap, violet);
         double first = LogicX(_a), last = LogicX(_b);
         if (HasLogicSelection)
         {
@@ -583,7 +586,7 @@ public sealed partial class MainWindow
             DrawSignal(lane, flip ? ch with { Initial = !ch.Initial } : ch, tone.Color, row++);
             if (_edgeTarget is { } edge && edge.Pin == pin && edge.Time >= _left && edge.Time <= _right)
                 Band(lane, tone, LogicX(edge.Time) - 1, 1, 2, height - 2, .9);
-            if (_logic is { Pending: false }) DrawByteLabels(lane, pin, _channelInk[pin], labelStart, labelEnd);
+            if (DisplayedLogic is { Pending: false }) DrawByteLabels(lane, pin, _channelInk[pin], labelStart, labelEnd);
         }
         if (_channelMove is { Active: true } drag) ArrangeChannelMove(drag);
         if (_waveRows.Count > row) _waveRows.RemoveRange(row, _waveRows.Count - row);
@@ -601,7 +604,7 @@ public sealed partial class MainWindow
 
     private (double Top, double Bottom) SignalInsets(double height)
     {
-        if (_logic is { Pending: true })
+        if (DisplayedLogic is { Pending: true })
         {
             double inset = Math.Floor(height * .2);
             return (inset, inset);
