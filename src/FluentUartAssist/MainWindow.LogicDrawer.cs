@@ -115,14 +115,16 @@ public sealed partial class MainWindow
         }
         foreach (var bus in _logic.Plan.Buses)
         {
-            var label = new TextBlock { Text = bus.Label, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            bool trial = _capture != null && bus.IsTrial(_capture.Rate);
+            var label = new TextBlock { Text = bus.Label + (trial ? "\n低采样试解 · 可能误码" : ""),
+                FontSize = 12, TextWrapping = TextWrapping.Wrap };
             var link = new Button
             {
                 Content = label, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(9, 7, 9, 7),
                 Tag = DecoderRows.Children.Count
             };
-            ToolTipService.SetToolTip(link, "编辑此解码器");
+            ToolTipService.SetToolTip(link, trial ? LogicSerialRate.Guidance(_capture!.Rate, bus.Baud, bus.A) : "编辑此解码器");
             link.Click += ConfigureLogic;
             var remove = new Button
             {

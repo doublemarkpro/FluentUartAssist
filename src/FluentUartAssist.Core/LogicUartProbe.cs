@@ -72,12 +72,12 @@ public static class LogicUartProbe
 
     private static IEnumerable<(int Baud, double Fit)> Rates(long rate, long[] spans)
     {
-        var speeds = new HashSet<int>(StandardRates.Where(b => b <= rate / 4));
+        var speeds = new HashSet<int>(StandardRates.Where(b => LogicSerialRate.CanDecode(rate, b)));
         // A non-standard bit time can be estimated by fitting short spans to integer bit multiples.
         foreach (int quantile in new[] { 0, 5, 15, 25 })
         {
             double bit = spans[spans.Length * quantile / 100];
-            if (bit < 4) continue;
+            if (bit < LogicSerialRate.Recommended) continue;
             for (int pass = 0; pass < 3; pass++)
             {
                 double sum = 0, weight = 0;
@@ -91,7 +91,7 @@ public static class LogicUartProbe
                 if (weight > 0) bit = sum / weight;
             }
             double inferred = rate / bit;
-            if (inferred >= 1 && inferred <= Math.Min(int.MaxValue, rate / 4) &&
+            if (inferred >= 1 && inferred <= Math.Min(int.MaxValue, rate / LogicSerialRate.Recommended) &&
                 !speeds.Any(b => Math.Abs(b / inferred - 1) < .016)) speeds.Add((int)Math.Round(inferred));
         }
         var rates = new List<(int Baud, double Fit)>();

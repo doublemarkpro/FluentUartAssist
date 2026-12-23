@@ -93,7 +93,11 @@ public class BenchTests
         var pending = saved.Decode(capture, null, default);
         Assert.True(pending.Pending);
         Assert.Null(pending.Failure);
-        Assert.Contains("采样率", pending.Decode().Failure);
+        var trial = pending.Decode();
+        Assert.Null(trial.Failure);
+        Assert.Contains("低采样试解", trial.TrialNotice);
+        var tooFast = saved with { Decoders = [new(LogicKind.Uart, 0, Baud: 500001)] };
+        Assert.Contains("采样率", tooFast.Decode(capture, null, default).Decode().Failure);
         var cleared = (Setup with { Decoders = [] }).Decode(capture, null, default);
         Assert.True(cleared.Pending);
         Assert.Empty(cleared.Plan.Buses);

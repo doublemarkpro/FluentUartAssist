@@ -37,7 +37,7 @@ public sealed record DecoderSettings(LogicBus[] Buses, int Tx, int Rx, int Timeo
             {
                 LogicKind.Spi => (b.B >= 0 || b.C >= 0) && b.Mode is >= 0 and <= 3,
                 LogicKind.I2c => b.B >= 0,
-                _ => b.Baud >= 1 && b.Baud <= capture.Rate / 4 && b.Bits is 7 or 8 &&
+                _ => LogicSerialRate.CanDecode(capture.Rate, b.Baud) && b.Bits is 7 or 8 &&
                      b.Parity is >= 0 and <= 2 && b.Stops is 1 or 2
             })).ToArray();
     }

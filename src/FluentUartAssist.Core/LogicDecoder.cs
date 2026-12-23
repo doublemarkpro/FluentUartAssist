@@ -5,12 +5,34 @@ namespace FluentUartAssist.Core;
 
 public enum LogicKind { Uart, Spi, I2c, Modbus }
 
+public static class LogicSerialRate
+{
+    public const int Minimum = 2, Recommended = 4;
+    public static bool CanDecode(long rate, int baud) => baud > 0 && rate >= (long)baud * Minimum;
+    public static bool IsTrial(long rate, int baud) => CanDecode(rate, baud) && rate < (long)baud * Recommended;
+
+    public static string? Guidance(long rate, int baud, int pin)
+    {
+        if (pin < 0) return "请先选择串口通道。";
+        if (baud <= 0) return $"CH{pin} · 请输入正整数波特率。";
+        long target = (long)baud * Recommended;
+        if (rate >= target) return null;
+        static string Hz(long hz) => hz % 1_000_000 == 0 ? $"{hz / 1_000_000} MHz" :
+            hz % 1000 == 0 ? $"{hz / 1000} kHz" : $"{hz} Hz";
+        long next = LogicSampling.Rates.FirstOrDefault(hz => hz >= target);
+        string action = CanDecode(rate, baud) ? "低采样试解，数据可能有误。" : $"不足 {Minimum} 点/位，无法解码。";
+        return $"CH{pin} · 录波 {Hz(rate)} · {baud} 波特 · {(double)rate / baud:F2} 点/位\n" +
+            $"{action}建议用 {Hz(next == 0 ? target : next)} 或更高采样率重新采集。";
+    }
+}
+
 public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int Select = -1,
     int Baud = 115200, int Mode = 0, bool Invert = false, bool Reverse = false,
     int Bits = 8, int Parity = 0, int Stops = 1, bool RejectGlitches = true,
     LogicRadix Format = LogicRadix.Auto, bool UseProtocol = true, LogicEncoding TextEncoding = LogicEncoding.Auto)
 {
     public int[] Pins => new[] { A, B, C, Select }.Where(x => x >= 0).ToArray();
+    public bool IsTrial(long rate) => Kind is LogicKind.Uart or LogicKind.Modbus && LogicSerialRate.IsTrial(rate, Baud);
 
     public static LogicBus Draft(LogicKind kind, LogicCapture capture, IReadOnlyList<LogicBus> existing,
         Func<LogicChannel, string>? channelName = null)
@@ -20,11 +42,11 @@ public sealed record LogicBus(LogicKind Kind, int A, int B = -1, int C = -1, int
         var lines = capture.Channels.OrderBy(ch => used.Contains(ch.Id)).ToArray();
         if (kind is LogicKind.Uart or LogicKind.Modbus)
         {
-            var template = existing.LastOrDefault(d => d.Kind == kind) ?? new LogicBus(kind, lines[0].Id);
-            int baud = template.Baud > 0 && template.Baud <= capture.Rate / 4
-                ? template.Baud : (int)Math.Clamp(capture.Rate / 4, 1, 115200);
+            var template = existing.LastOrDefault(d => d.Kind == kind);
+            int baud = template != null && LogicSerialRate.CanDecode(capture.Rate, template.Baud)
+                ? template.Baud : (int)Math.Clamp(capture.Rate / LogicSerialRate.Recommended, 1, 115200);
             var signal = existing.Count == 0 ? lines.MaxBy(ch => ch.Edges.Length)! : lines[0];
-            return template with { A = signal.Id, Baud = baud };
+            return template == null ? new(kind, signal.Id, Baud: baud) : template with { A = signal.Id, Baud = baud };
         }
         if (lines.Length < 2) throw new ArgumentException("SPI 和 I²C 至少需要两路信号，请检查采集通道。");
 
@@ -248,12 +270,14 @@ public static class LogicDecoder
 
     internal static List<LogicSymbol> Serial(LogicCapture capture, LogicBus bus, CancellationToken token, int limit = int.MaxValue)
     {
-        if (bus.Baud < 1 || bus.Baud > capture.Rate / 4 || bus.Bits is not (7 or 8) ||
-            bus.Parity is < 0 or > 2 || bus.Stops is not (1 or 2))
-            throw new ArgumentException($"CH{bus.A} 串口设置无效，采样率应至少为波特率的 4 倍，支持 7/8 数据位、N/E/O 和 1/2 停止位。");
+        if (!LogicSerialRate.CanDecode(capture.Rate, bus.Baud))
+            throw new ArgumentException(LogicSerialRate.Guidance(capture.Rate, bus.Baud, bus.A));
+        if (bus.Bits is not (7 or 8) || bus.Parity is < 0 or > 2 || bus.Stops is not (1 or 2))
+            throw new ArgumentException($"CH{bus.A} 串口设置无效，支持 7/8 数据位、N/E/O 和 1/2 停止位。");
         var channel = capture.Channel(bus.A);
         var data = new List<LogicSymbol>();
         double bit = (double)capture.Rate / bus.Baud;
+        bool trial = bus.IsTrial(capture.Rate);
         int stop = bus.Bits + 1 + (bus.Parity != 0 ? 1 : 0);
         long next = 0;
         for (int i = 0; i < channel.Edges.Length; i++)
@@ -263,7 +287,12 @@ public static class LogicDecoder
             if (t < next || (channel.Initial ^ bus.Invert ^ ((i & 1) != 0)) == false) continue;
             // Reject short idle spikes before a false start, without changing the captured waveform.
             if (bus.RejectGlitches && i > 0 && t - channel.Edges[i - 1] < bit * .35) continue;
-            long At(double offset) => t + (long)Math.Round(offset * bit);
+            // The first sample after a falling edge is up to one sample late.
+            // At low density, center that uncertainty at t - 0.5 before rounding.
+            // Use integer arithmetic to keep exact half-sample ties consistent.
+            long At(double offset) => t + (trial
+                ? (long)(2 * offset) * capture.Rate / (2L * bus.Baud)
+                : (long)Math.Round(offset * bit));
             bool Read(int offset) => channel.High(At(offset + .5)) ^ bus.Invert;
             if (At(stop + bus.Stops - .5) >= capture.Count) break;
             if (Read(0)) continue;

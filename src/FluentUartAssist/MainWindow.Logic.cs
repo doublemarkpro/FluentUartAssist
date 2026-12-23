@@ -210,7 +210,7 @@ public sealed partial class MainWindow
         var spec = report.Plan.Protocol;
         string profile = spec == null ? report.Field?.Format ?? "" : spec.Name == "" ? "自定义协议" : spec.Name;
         LogicSummary.Visibility = ShowFlash(!report.Pending);
-        LogicSummary.Text = (report.Plan.Mixed ? "混合解析    ·    " : "") + source + (profile == "" ? "" : "    ·    " + profile);
+        LogicSummary.Text = report.TrialNotice + (report.Plan.Mixed ? "混合解析    ·    " : "") + source + (profile == "" ? "" : "    ·    " + profile);
         ToolTipService.SetToolTip(LogicSummary, string.Join("\n", report.Plan.Buses.Select(b => b.Label + " · " + b.Format).Append(profile)).Trim());
         if (_series != null) ShowSeriesState(_seriesState);
         if (keep != null)

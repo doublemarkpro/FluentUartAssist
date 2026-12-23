@@ -122,16 +122,39 @@ public sealed partial class MainWindow
             var fields = FormLine(type, order);
             var values = FormLine(offset, scale);
             var note = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .8 };
-            var validation = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
+            var validation = new InfoBar { IsClosable = false };
             var stack = new StackPanel { Spacing = 8, Children = { selector, kindRow, pinHint, manual, extra, spi, serial, options, suggestions.View, use,
                 new Border { Height = 1, Background = LogicBrush(0), Opacity = .25 },
                 new TextBlock { Text = "共用解析规则", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                profile, keep, mixed, fields, values, split, response, note, validation } };
+                profile, keep, mixed, fields, values, split, response, note } };
             var scroll = new ScrollViewer { MaxHeight = Math.Max(220, Math.Min(540, Root.ActualHeight - 235)), Content = stack, Padding = new Thickness(0, 0, 14, 0) };
             static void Show(UIElement e, bool yes) => e.Visibility = yes ? Visibility.Visible : Visibility.Collapsed;
-            var dialog = Dialog("解码设置", scroll, "应用并解析", LogicLayout);
+            // Keep feedback next to Apply even when the editor is scrolled.
+            var body = new Grid { MaxHeight = scroll.MaxHeight, RowDefinitions = { new(), new() { Height = GridLength.Auto } } };
+            Grid.SetRow(validation, 1);
+            body.Children.Add(scroll);
+            body.Children.Add(validation);
+            var dialog = Dialog("解码设置", body, "应用并解析", LogicLayout);
             int current = -1;
             bool filling = false;
+            void Feedback(string? message, bool trial = false)
+            {
+                validation.Severity = trial ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
+                validation.Message = message ?? "";
+                validation.IsOpen = message != null;
+            }
+            void CheckRate()
+            {
+                if (filling) return;
+                if (current < 0 || (LogicKind)mode.SelectedIndex is not (LogicKind.Uart or LogicKind.Modbus))
+                {
+                    Feedback(null);
+                    return;
+                }
+                int.TryParse(baud.Text, out int rate);
+                Feedback(LogicSerialRate.Guidance(cap.Rate, rate, Pin(a)),
+                    Pin(a) >= 0 && LogicSerialRate.IsTrial(cap.Rate, rate));
+            }
             void Update()
             {
                 if (current < 0) return;
@@ -163,6 +186,7 @@ public sealed partial class MainWindow
                     : "勾选使用协议的解码器只列出协议候选帧。Modbus RTU 独立解码。"
                     : "切换解码器保留编辑，应用时一起生效。";
                 if (hasSerial) note.Text += " 可指定两路串口测量首应答间隔。";
+                CheckRate();
             }
             void SaveDraft()
             {
@@ -195,6 +219,7 @@ public sealed partial class MainWindow
                 if (current < 0)
                 {
                     filling = false;
+                    Feedback(null);
                     note.Text = "没有解码器。点击「应用」仅保留原始波形。";
                     Show(note, true);
                     return;
@@ -236,11 +261,10 @@ public sealed partial class MainWindow
             };
             void AddDecoder(LogicKind kind)
             {
-                if (drafts.Count >= 64) { validation.Text = "最多可配置 64 个解码器。"; return; }
+                if (drafts.Count >= 64) { Feedback("最多可配置 64 个解码器。"); return; }
                 SaveDraft();
                 drafts.Add(LogicBus.Draft(kind, VisibleDetail ?? cap, drafts, ChannelName));
                 Select(drafts.Count - 1);
-                validation.Text = "";
                 scroll.ChangeView(null, 0, null, true);
             }
             var choices = ButtonMenu.Create();
@@ -266,7 +290,8 @@ public sealed partial class MainWindow
             };
             reset.Click += (_, _) => { drafts = cap.Buses.ToList(); Select(0); };
             mode.SelectionChanged += (_, _) => { if (!filling) { suggestions.Reset(); RefreshTitle(); Update(); } };
-            a.SelectionChanged += (_, _) => { suggestions.Reset(); RefreshTitle(); };
+            a.SelectionChanged += (_, _) => { suggestions.Reset(); RefreshTitle(); CheckRate(); };
+            baud.TextChanged += (_, _) => CheckRate();
             profile.SelectionChanged += (_, _) => Update();
             mixed.Click += (_, _) => Update();
             if (drafts.Count > 0)
@@ -297,19 +322,29 @@ public sealed partial class MainWindow
                         if (d.A < 0 || d.Kind == LogicKind.I2c && d.B < 0 ||
                             d.Kind == LogicKind.Spi && d.B < 0 && d.C < 0 ||
                             d.Pins.Distinct().Count() != d.Pins.Length ||
-                            d.Kind is LogicKind.Uart or LogicKind.Modbus && (d.Baud < 1 || d.Baud > cap.Rate / 4))
+                            d.Kind is LogicKind.Uart or LogicKind.Modbus && !LogicSerialRate.CanDecode(cap.Rate, d.Baud))
                         {
                             Select(i);
                             string tip = d.Kind switch
                             {
                                 LogicKind.Spi => "请选择 CLK 和至少一路 MOSI / MISO，各信号通道不能重复。",
                                 LogicKind.I2c => "请选择不同通道的 SCL 和 SDA。",
-                                _ => "请检查串口通道和波特率，采样率至少为波特率的 4 倍。"
+                                _ => LogicSerialRate.Guidance(cap.Rate, d.Baud, d.A) ?? "请检查串口通道。"
                             };
+                            if (d.Kind is LogicKind.Uart or LogicKind.Modbus && d.A >= 0)
+                            {
+                                baud.Focus(FocusState.Programmatic);
+                                baud.SelectAll();
+                            }
+                            else a.Focus(FocusState.Programmatic);
                             throw new ArgumentException($"解码器 {i + 1} · {tip}");
                         }
                         if (buses.Take(i).Any(prev => prev.Kind == d.Kind && prev.Pins.SequenceEqual(d.Pins)))
+                        {
+                            Select(i);
+                            a.Focus(FocusState.Programmatic);
                             throw new ArgumentException($"解码器 {i + 1} 的总线重复，请更换通道。");
+                        }
                     }
                     int request = response.Visibility == Visibility.Visible ? Pin(tx) : -1;
                     int reply = response.Visibility == Visibility.Visible ? Pin(rx) : -1;
@@ -330,8 +365,7 @@ public sealed partial class MainWindow
                 catch (Exception ex)
                 {
                     e.Cancel = true;
-                    validation.Text = ex.Message;
-                    scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
+                    Feedback(ex.Message);
                 }
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || next == null || _closed || _capture != cap || AnalysisBusy) return;

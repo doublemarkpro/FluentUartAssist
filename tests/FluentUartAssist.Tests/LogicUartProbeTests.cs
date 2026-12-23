@@ -34,6 +34,7 @@ public sealed class LogicUartProbeTests
     }
 
     [Theory]
+    [InlineData(460800, 8, 0, false, 1, 1000000)]
     [InlineData(115200, 8, 0, false, 1, 1000000)]
     [InlineData(9600, 7, 1, false, 1, 1000000)]
     [InlineData(57600, 8, 2, true, 1, 2400000)]
@@ -50,6 +51,54 @@ public sealed class LogicUartProbeTests
         Assert.Equal((baud, bits, parity, invert, stops), (best.Bus.Baud, best.Bus.Bits, best.Bus.Parity, best.Bus.Invert, best.Bus.Stops));
         Assert.Equal(0, best.Errors);
         Assert.True(results.Length <= 3);
+    }
+
+    [Theory]
+    [InlineData(460800, 8, 0, false, 1)]
+    [InlineData(500000, 8, 2, true, 2)]
+    [InlineData(333333, 7, 1, false, 1)]
+    [InlineData(250001, 8, 0, true, 1)]
+    public void TrialModeSamplesAtBitCentersEvenAcrossAdjacentBytes(int baud, int bits, int parity, bool invert, int stops)
+    {
+        var payload = Enumerable.Range(0, 256).Select(i => (byte)(i & ((1 << bits) - 1))).ToArray();
+        var cap = Make(baud, bits, parity, invert, stops, 1_000_000, payload);
+        var bus = new LogicBus(LogicKind.Uart, 5, Baud: baud, Invert: invert, Bits: bits, Parity: parity, Stops: stops);
+        var report = new LogicReport(cap, new([bus]), []).Decode();
+        Assert.Null(report.Failure);
+        Assert.Contains("CH5 低采样试解", report.TrialNotice);
+        var data = report.Frames.SelectMany(f => f.Symbols).ToArray();
+        Assert.Equal(payload, data.Select(b => b.Value));
+        Assert.All(data, symbol => Assert.Null(symbol.Error));
+        Assert.All(data.Zip(data.Skip(1)), p => Assert.True(p.First.End <= p.Second.Start));
+        Assert.Equal(bus, Assert.Single(DecoderSettings.From(report, null).Compatible(cap)));
+        Assert.Equal(bus, Assert.Single(LogicReport.Prepare(cap, report).Plan.Buses));
+        Assert.Empty(DecoderSettings.From(report, null).Compatible(cap with { Rate = 2 * baud - 1 }));
+    }
+
+    [Fact]
+    public void OneTrialChannelPreservesExistingDecodersAndWarnsOnlyOnAffectedChannel()
+    {
+        var data = Make(460800, 8, 0, false, 1, 1_000_000);
+        var slow = Make(115200, 8, 0, false, 1, 1_000_000);
+        var cap = slow with { Channels = [slow.Channels[0] with { Id = 0 }, slow.Channels[0] with { Id = 1 },
+            data.Channels[0] with { Id = 3 }] };
+        LogicBus[] buses = [new(LogicKind.Uart, 0), new(LogicKind.Uart, 1), new(LogicKind.Uart, 3, Baud: 460800)];
+        var report = new LogicReport(cap, new(buses), []).Decode();
+        Assert.Null(report.Failure);
+        Assert.Equal([0, 1, 3], report.Frames.Select(f => f.Channel).Distinct().Order());
+        Assert.StartsWith("CH3 低采样试解", report.TrialNotice);
+        using var csv = new StringWriter();
+        report.WriteCsv(csv, report.Frames, WireDisplay.Hex, default);
+        var lines = csv.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(report.Frames.Length + 1, lines.Length);
+        Assert.All(report.Frames.Zip(lines.Skip(1)), pair =>
+            Assert.Equal(pair.First.Channel == 3, pair.Second.Contains("低采样试解")));
+        Assert.Equal("", report.WithoutDecoder(2).TrialNotice);
+        Assert.Contains("2 MHz", LogicSerialRate.Guidance(cap.Rate, 460800, 3));
+        Assert.Null(LogicSerialRate.Guidance(cap.Rate, 250000, 3));
+        Assert.Contains("无法解码", LogicSerialRate.Guidance(cap.Rate, 500001, 3));
+        Assert.False(LogicSerialRate.CanDecode(cap.Rate, int.MaxValue));
+        Assert.False(LogicSerialRate.CanDecode(cap.Rate, 0));
     }
 
     [Fact]

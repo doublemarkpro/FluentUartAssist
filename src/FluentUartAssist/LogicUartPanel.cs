@@ -77,7 +77,7 @@ internal sealed class LogicUartPanel : IDisposable
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Padding = new Thickness(10, 5, 10, 5),
                     Content = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap,
-                        Text = $"{(_options.Children.Count == 0 ? "推荐" : "备选")}  {choice.Format}    ·    {choice.Symbols - choice.Errors}/{choice.Symbols} 字节通过检查" }
+                        Text = $"{(choice.Bus.IsTrial(_capture.Rate) ? "试解" : _options.Children.Count == 0 ? "推荐" : "备选")}  {choice.Format}    ·    {choice.Symbols - choice.Errors}/{choice.Symbols} 字节通过检查" }
                 };
                 ToolTipService.SetToolTip(row, "基于前 2,048 次跳变，每组最多试解 160 字节。停止位与校验位通过不代表数据内容正确。");
                 row.Click += (_, _) =>

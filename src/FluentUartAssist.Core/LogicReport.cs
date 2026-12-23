@@ -9,6 +9,13 @@ public sealed record LogicField(DecodedValue Value, long Start, long End)
 
 public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame[] frames, PayloadField? field = null)
 {
+    public string TrialNotice { get; } = TrialChannels(plan, capture.Rate);
+    private static string TrialChannels(LogicPlan plan, long rate)
+    {
+        var channels = plan.Buses.Where(bus => bus.IsTrial(rate)).Select(bus => bus.A).Distinct().ToArray();
+        return channels.Length == 0 ? "" : $"CH{string.Join("/CH", channels)} 低采样试解    ·    ";
+    }
+
     public bool Pending { get; init; }
     public string? Failure { get; init; }
     public string? EmptyReason => Failure != null ? "解码失败 · " + Failure :
@@ -23,7 +30,7 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
     public static LogicReport Prepare(LogicCapture data, LogicReport? previous = null)
     {
         if (previous != null && previous.Plan.Buses.All(b =>
-            (b.Kind is not (LogicKind.Uart or LogicKind.Modbus) || b.Baud <= data.Rate / 4) &&
+            (b.Kind is not (LogicKind.Uart or LogicKind.Modbus) || LogicSerialRate.CanDecode(data.Rate, b.Baud)) &&
             b.Pins.All(id => data.Channels.Any(c => c.Id == id))))
             return new(data, previous.Plan, [], previous.Field) { Pending = true };
         return new(data, new(data.Buses), []) { Pending = true };
@@ -188,13 +195,16 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
             return "\"" + text.Replace("\"", "\"\"") + "\"";
         }
         static string Number(double? ms) => ms?.ToString("0.######", CultureInfo.InvariantCulture) ?? "";
+        var trialPins = plan.Buses.Where(bus => bus.IsTrial(capture.Rate)).Select(bus => bus.A).ToHashSet();
         output.WriteLine("起始(ms),结束(ms),通道,协议,状态,首应答(ms),原始HEX,文本,含义,字段,类型,显示内容,文本编码");
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
             string fields = string.Join(" | ", Fields(row, display).Select(v => $"{v.Name}={v.Text}{v.Unit} ({v.Status})"));
+            string status = row.Bus is "UART" or "RTU" && trialPins.Contains(row.Channel)
+                ? row.Status + " · 低采样试解" : row.Status;
             output.WriteLine(string.Join(",", Number(capture.Ms(row.Start)), Number(capture.Ms(row.End)),
-                Cell(capture.Channel(row.Channel).Label), row.Bus, row.Status, Number(row.ResponseMs),
+                Cell(capture.Channel(row.Channel).Label), row.Bus, status, Number(row.ResponseMs),
                 Cell(Packet.FormatHex(row.Bytes)), Cell(row.Text), Cell(row.Meaning), Cell(fields),
                 Cell(row.Category), Cell(LogicText.Render(row, row.Symbols.Length)), Cell(row.Uart?.Label ?? "")));
         }
