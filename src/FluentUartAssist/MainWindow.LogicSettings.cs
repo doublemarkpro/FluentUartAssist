@@ -86,7 +86,7 @@ public sealed partial class MainWindow
             }, _series, CurrentView);
             reverse.Click += (_, _) => suggestions.Reset();
             reject.Click += (_, _) => suggestions.Reset();
-            var lineBreak = new CheckBox { Content = "按 LF 分行", IsChecked = plan.SplitLines, MinWidth = 0,
+            var lineBreak = new CheckBox { Content = "文本按 LF 分行", IsChecked = plan.SplitLines, MinWidth = 0,
                 VerticalAlignment = VerticalAlignment.Bottom };
             var gap = InputBox("分帧空闲 (字符)", plan.GapChars);
             var spi = OptionsBox("SPI 模式 · 8 位", ["0 · CPOL 0 / CPHA 0", "1 · CPOL 0 / CPHA 1", "2 · CPOL 1 / CPHA 0", "3 · CPOL 1 / CPHA 1"], 0);
@@ -340,6 +340,7 @@ public sealed partial class MainWindow
                 _profileIndex = 0;
                 _logicAuto = false;
                 SetLogicReport(new(cap, next, []) { Pending = true });
+                RememberDecoders(_logic);
                 return;
             }
             await LogicWork("解码", async token =>
@@ -364,6 +365,7 @@ public sealed partial class MainWindow
                 _logicAuto = next.Buses.SequenceEqual(cap.Buses);
                 foreach (var bus in next.Buses) foreach (var pin in bus.Pins) _visiblePins.Add(pin);
                 SetLogicReport(decoded);
+                RememberDecoders(decoded);
                 if (decoded.Failure != null) Notify(decoded.EmptyReason!, InfoBarSeverity.Warning);
             });
         }

@@ -119,9 +119,17 @@ public sealed partial class MainWindow
         var view = selection ?? CurrentView;
         var result = await Task.Run(() =>
         {
-            if (series == null) return report.Decode(token);
+            FrameSpec? framing = null;
+            if (report.Plan.Protocol == null && report.Plan.Buses.Any(b => b.Kind == LogicKind.Uart))
+            {
+                // A missing or invalid optional profile must not block raw decoding.
+                try { framing = SessionProtocol(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or
+                    InvalidDataException or ArgumentException or System.Text.Json.JsonException) { }
+            }
+            if (series == null) return report.Decode(token, framing);
             var input = series.DecoderInput(view, report.Plan, token);
-            return new LogicReport(input, report.Plan, [], report.Field).Decode(token);
+            return new LogicReport(input, report.Plan, [], report.Field).Decode(token, framing);
         }, token);
         token.ThrowIfCancellationRequested();
         if (series != null) (_rangeStart, _rangeEnd) = view;

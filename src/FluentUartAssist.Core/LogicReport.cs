@@ -12,26 +12,28 @@ public sealed class LogicReport(LogicCapture capture, LogicPlan plan, LogicFrame
     public bool Pending { get; init; }
     public string? Failure { get; init; }
     public string? EmptyReason => Failure != null ? "解码失败 · " + Failure :
+        frames.Length != 0 ? null :
         capture.Channels.All(c => c.Edges.Length == 0) ? "所有通道均无跳变，请检查接线和采集区间。" :
         plan.Buses.Length == 0 ? "请先添加解码器。" :
         Pending ? "尚未解析，请核对通道和参数后点击「立即解析」。" :
-        frames.Length != 0 ? null :
         plan.Buses.All(b => capture.Channel(b.A).Edges.Length == 0) ? "所选信号或时钟无跳变，请更换通道。" :
         "没有解出完整报文，请检查信号、速率和协议设置。";
 
     // A new acquisition inherits compatible settings, never decoded data or a speculative bus.
     public static LogicReport Prepare(LogicCapture data, LogicReport? previous = null)
     {
-        if (previous != null && previous.Plan.Buses.SelectMany(b => b.Pins).All(id => data.Channels.Any(c => c.Id == id)))
+        if (previous != null && previous.Plan.Buses.All(b =>
+            (b.Kind is not (LogicKind.Uart or LogicKind.Modbus) || b.Baud <= data.Rate / 4) &&
+            b.Pins.All(id => data.Channels.Any(c => c.Id == id))))
             return new(data, previous.Plan, [], previous.Field) { Pending = true };
         return new(data, new(data.Buses), []) { Pending = true };
     }
 
-    public LogicReport Decode(CancellationToken token = default)
+    public LogicReport Decode(CancellationToken token = default, FrameSpec? uartFraming = null)
     {
         token.ThrowIfCancellationRequested();
         if (plan.Buses.Length == 0) return this;
-        try { return new(capture, plan, LogicDecoder.Decode(capture, plan, token), field); }
+        try { return new(capture, plan, LogicDecoder.Decode(capture, plan, token, uartFraming), field); }
         catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
         {
             return new(capture, plan, [], field) { Failure = ex.Message };

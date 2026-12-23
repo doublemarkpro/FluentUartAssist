@@ -155,6 +155,7 @@ public sealed partial class MainWindow
             if (remaining.Plan.Protocol == null && remaining.Field == null) _profileIndex = 0;
             _logicAuto = false;
             SetLogicReport(remaining);
+            RememberDecoders(remaining);
             if (remaining.Failure != null) Notify(remaining.EmptyReason!, InfoBarSeverity.Warning);
         });
     }

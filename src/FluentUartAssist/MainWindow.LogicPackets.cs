@@ -41,11 +41,18 @@ public sealed partial class MainWindow
     {
         if (_capture is not { } capture || _logic is not { } original) return;
         var series = _series;
-        var local = _profileIndex == 2 ? original.Plan.Protocol : null;
+        var decoded = new LogicViewport(_rangeStart, _rangeEnd);
+        var view = CurrentView;
         await LogicWork("提取 UART 报文", async token =>
         {
-            var packets = await Task.Run(() => LogicPackets.Extract(capture, series, original.Plan,
-                local ?? SessionProtocol(), scope, channel, token), token);
+            var (packets, combined) = await Task.Run(() =>
+            {
+                var spec = original.Plan.Protocol ?? SessionProtocol();
+                var found = LogicPackets.Extract(capture, series, original.Plan, spec, scope, channel, token);
+                if (found.Frames.Length == 0) return (found, original);
+                var context = LogicPackets.Context(capture, series, original, spec, decoded, view, scope, token);
+                return (found, LogicPackets.Highlight(capture, context, found, token));
+            }, token);
             token.ThrowIfCancellationRequested();
             if (_closed || _capture != capture || _logic != original) return;
             if (packets.Frames.Length == 0)
@@ -55,11 +62,11 @@ public sealed partial class MainWindow
                 return;
             }
             if (_packetReport == null) _priorBusRow = SelectedLogic;
-            _packetReport = packets;
+            _packetReport = combined;
             _packetScope = scope;
             CancelLogicClick();
             CloseLogicOverlay();
-            PresentLogic(packets);
+            PresentLogic(combined, focus: packets.Frames[0]);
             if (packets.Frames.Length == 1) LocateLogicFrame();
             else
             {
@@ -78,6 +85,7 @@ public sealed partial class MainWindow
         var error = LogicBrush(4);
         foreach (var frame in _listed)
         {
+            if (frame.Protocol == null) continue;
             double x = Axis + frame.Start * WaveWidth / cap.Count;
             double end = Axis + frame.End * WaveWidth / cap.Count;
             if (end <= last) continue;

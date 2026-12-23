@@ -667,8 +667,8 @@ public sealed partial class MainWindow
             {
                 a = Math.Max(a, previous); b = Math.Min(b, limit);
                 if (b - a < 17 || a < labelEnd && b > labelStart) return;
-                var brush = error ? LogicBrush(4) : color;
-                Band(lane, brush, a, lane.Height - 21, b - a - 1, 18, .11);
+                var brush = error ? LogicBrush(4) : f.Protocol != null ? LogicBrush(3) : color;
+                Band(lane, brush, a, lane.Height - 21, b - a - 1, 18, f.Protocol != null ? .21 : .11);
                 Mark(lane, label, a, lane.Height - 21, b - a, brush, true);
                 previous = b;
             }

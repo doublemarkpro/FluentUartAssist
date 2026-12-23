@@ -92,13 +92,18 @@ public sealed record LogicPlan(LogicBus[] Buses, FrameSpec? Protocol = null,
 
 public static class LogicDecoder
 {
-    public static LogicFrame[] Decode(LogicCapture capture, LogicPlan plan, CancellationToken token = default)
+    public static LogicFrame[] Decode(LogicCapture capture, LogicPlan plan, CancellationToken token = default,
+        FrameSpec? uartFraming = null)
     {
         if (plan.Buses.Length == 0) throw new ArgumentException("请选择解码通道。");
         if (plan.GapChars is not (>= 0.1 and <= 10000) || plan.TimeoutMs <= 0)
             throw new ArgumentException("请检查分帧间隔和应答超时。");
         var frames = new List<LogicFrame>();
         var parser = plan.Protocol == null ? null : new WireParser(plan.Protocol);
+        // Ordinary bus decoding needs only the packet boundaries, not a field
+        // evaluation or an implicit change to the user's protocol selection.
+        var boundaries = uartFraming == null || plan.Protocol != null ? null :
+            new WireParser(uartFraming with { Fields = [], Layouts = [] });
         int budget = 2_000_000, symbolBudget = 2_000_000, valueBudget = 500_000;
         void Append(LogicFrame frame)
         {
@@ -184,6 +189,23 @@ public static class LogicDecoder
                     var uart = Serial(capture, bus, token);
                     if (bus.Kind == LogicKind.Uart && useProtocol)
                         Stream("UART", bus.A, uart, "", null);
+                    else if (bus.Kind == LogicKind.Uart && boundaries != null)
+                    {
+                        int cursor = 0;
+                        void RawUntil(int end)
+                        {
+                            if (end > cursor)
+                                GroupSerial(capture, bus, plan, uart.GetRange(cursor, end - cursor), Stream, token);
+                        }
+                        boundaries.FeedCapture(uart.Select(s => s.Value).ToArray(), DateTime.UnixEpoch, (wire, offset, length) =>
+                        {
+                            if (!wire.Valid) return;
+                            RawUntil(offset);
+                            Stream("UART", bus.A, uart.GetRange(offset, length), "", null);
+                            cursor = offset + length;
+                        }, token);
+                        RawUntil(uart.Count);
+                    }
                     else
                         GroupSerial(capture, bus, plan, uart, Stream, token);
                     break;
@@ -191,6 +213,11 @@ public static class LogicDecoder
                 case LogicKind.I2c: I2c(capture, bus, Stream, token); break;
             }
         }
+        return Timeline(capture, plan, frames);
+    }
+
+    internal static LogicFrame[] Timeline(LogicCapture capture, LogicPlan plan, List<LogicFrame> frames)
+    {
         frames.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.Channel.CompareTo(b.Channel));
         if (plan.Tx >= 0 && plan.Rx >= 0 && plan.Tx != plan.Rx)
         {
@@ -261,13 +288,21 @@ public static class LogicDecoder
         bool rtu = bus.Kind == LogicKind.Modbus;
         double gap = (1 + bus.Bits + (bus.Parity != 0 ? 1 : 0) + bus.Stops) * (double)capture.Rate / bus.Baud * plan.GapChars;
         int start = 0;
+        bool binary = false;
         for (int i = 0; i < data.Count; i++)
         {
             if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
-            if (i + 1 < data.Count && data[i + 1].Start - data[i].End < gap &&
-                (rtu || !plan.SplitLines || data[i].Value != 10) && i - start < 4095) continue;
+            if (i + 1 < data.Count && data[i + 1].Start - data[i].End < gap && i - start < 4095)
+            {
+                if (rtu || !plan.SplitLines || binary || data[i].Value != 10) continue;
+                // LF is a delimiter only for text. A binary burst can contain
+                // any number of embedded CR/LF pairs, even without a profile.
+                binary = !UartText.Decode(data.GetRange(start, i + 1 - start).ToArray(), bus.TextEncoding).Readable;
+                if (binary) continue;
+            }
             var part = data.GetRange(start, i + 1 - start);
             start = i + 1;
+            binary = false;
             if (!rtu) { emit("UART", bus.A, part, "", null); continue; }
             var raw = part.Select(b => b.Value).ToArray();
             string? error = raw.Length is < 4 or > 256 ? "RTU 长度错误" :

@@ -88,6 +88,21 @@
                     <Setter Property="FontSize" Value="12"/>
                     <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </Style>
+                <Style x:Key="FieldItem" TargetType="ListViewItem">
+                    <Setter Property="Padding" Value="8,2,14,2"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                </Style>
+                <DataTemplate x:Key="FieldResult" x:DataType="core:DecodedValue">
+                    <Grid ColumnDefinitions="1.1*,*,Auto" ColumnSpacing="8" Padding="0,2">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind Name}" TextWrapping="Wrap" FontSize="13"/>
+                            <TextBlock TextWrapping="Wrap" Style="{StaticResource Caption}"><Run Text="{x:Bind Format}"/>   ·   <Run FontFamily="Consolas" Text="{x:Bind Raw}"/></TextBlock>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"><Run Text="{x:Bind Text}"/> <Run Text="{x:Bind Unit}"/></TextBlock>
+                        <TextBlock Grid.Column="2" Text="{x:Bind Warning}" Style="{StaticResource Caption}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" MaxWidth="80"/>
+                    </Grid>
+                </DataTemplate>
                 <Style x:Key="EmptyCaption" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
                     <Setter Property="TextAlignment" Value="Center"/>
                     <Setter Property="TextWrapping" Value="Wrap"/>
@@ -1632,6 +1647,8 @@
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
                                         <Grid ColumnDefinitions="80,76,*" ToolTipService.ToolTip="{Binding Hint}">
+                                            <Border Grid.ColumnSpan="3" Margin="-5,-3,0,-3" CornerRadius="4" Background="{ThemeResource BootTint}"
+                                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" BorderThickness="3,0,0,0" Visibility="{Binding Highlight}"/>
                                             <TextBlock FontFamily="Consolas" FontSize="12" Text="{Binding Time}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Color}" Text="{Binding Source}" TextTrimming="CharacterEllipsis" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="2" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" Text="{Binding Preview}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -1659,9 +1676,21 @@
                             </Grid>
                             <ComboBox Grid.Row="1" Margin="9,0,9,5" x:Name="LogicFieldChoice" HorizontalAlignment="Stretch" FontSize="12"
                                       Visibility="Collapsed" SelectionChanged="SelectLogicField" AutomationProperties.Name="定位字段" ToolTipService.ToolTip="按字段定位对应的原始波形"/>
-                            <ScrollViewer x:Name="LogicDetailsScroll" Grid.Row="2" Padding="10,0,14,6">
-                                <TextBlock x:Name="LogicDetail" IsTextSelectionEnabled="True" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" TextWrapping="Wrap"/>
-                            </ScrollViewer>
+                            <ListView x:Name="LogicValues" Grid.Row="2" AutomationProperties.Name="报文字段与原始数据"
+                                      ItemContainerStyle="{StaticResource FieldItem}" ItemTemplate="{StaticResource FieldResult}"
+                                      IsItemClickEnabled="True" ItemClick="LocateFieldRow">
+                                <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+                                <ListView.Header>
+                                    <StackPanel Padding="10,0,14,4" Spacing="2">
+                                        <TextBlock x:Name="LogicMeaning" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                        <TextBlock x:Name="LogicDetail" Style="{StaticResource Caption}" IsTextSelectionEnabled="True" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="LogicTextData" IsTextSelectionEnabled="True" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </ListView.Header>
+                                <ListView.Footer>
+                                    <TextBlock x:Name="LogicRaw" Padding="10,4,14,8" IsTextSelectionEnabled="True" FontFamily="Consolas,Microsoft YaHei UI" FontSize="13" TextWrapping="Wrap"/>
+                                </ListView.Footer>
+                            </ListView>
                         </Grid>
                     </Grid>
                 </Grid>
@@ -1941,25 +1970,9 @@
                             <ComboBox x:Name="WireView" Grid.Column="1" Width="110" AutomationProperties.Name="数值显示方式"
                                       ToolTipService.ToolTip="按字段字节序查看原始数值。浮点仅适用于 4 或 8 字节。切换不影响曲线和 CSV。"/>
                         </Grid>
-                        <ListView Grid.Row="1" x:Name="WireValues" AutomationProperties.Name="解析字段与结果">
+                        <ListView Grid.Row="1" x:Name="WireValues" AutomationProperties.Name="解析字段与结果"
+                                  ItemContainerStyle="{StaticResource FieldItem}" ItemTemplate="{StaticResource FieldResult}">
                             <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="ListViewItem">
-                                    <Setter Property="Padding" Value="6,1,12,1"/>
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                </Style>
-                            </ListView.ItemContainerStyle>
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="core:DecodedValue">
-                                    <Grid ColumnDefinitions="*,1.25*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6" Padding="0,2">
-                                        <TextBlock Text="{x:Bind Name}" TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"><Run Text="{x:Bind Text}"/> <Run Text="{x:Bind Unit}"/></TextBlock>
-                                        <TextBlock Grid.Column="2" Text="{x:Bind Status}" Style="{StaticResource Caption}" TextWrapping="Wrap" MaxWidth="86"/>
-                                        <TextBlock Grid.Row="1" Grid.ColumnSpan="3" TextWrapping="Wrap" Style="{StaticResource Caption}"><Run Text="{x:Bind Format}"/>   ·   <Run FontFamily="Consolas" Text="{x:Bind Raw}"/></TextBlock>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
                         </ListView>
                     </Grid>
                 </Grid>

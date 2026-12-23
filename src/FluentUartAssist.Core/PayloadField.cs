@@ -11,7 +11,10 @@ public enum ValueTypeCode
     UInt16, Int16, UInt32, Int32, Float32, Float64, UInt64, Int64, UInt8, Int8, Bool, BitField, ASCII, UTF8, HEX, BCD
 }
 
-public sealed record DecodedValue(string Name, string Format, string Raw, string Text, string Unit, string Status, double? Number);
+public sealed record DecodedValue(string Name, string Format, string Raw, string Text, string Unit, string Status, double? Number)
+{
+    [JsonIgnore] public string Warning => Status == "正常" ? "" : Status;
+}
 
 public sealed record PayloadField
 {

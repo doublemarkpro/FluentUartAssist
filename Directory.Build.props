@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>2.19.0</Version>
+    <Version>2.20.0</Version>
     <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(MSBuildThisFileDirectory)src/ThirdParty/Altium</RestoreAdditionalProjectSources>
     <Product>FluentBench</Product>
     <Company>doublemarkpro</Company>

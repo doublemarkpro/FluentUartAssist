@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.19.0 更新说明](docs/发布说明-2.19.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.20.0 更新说明](docs/发布说明-2.20.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -140,7 +140,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 
 ## 逻辑分析仪
 
-在 UART 波形上拖动时间标尺，点「解码 → 智能提取报文」，可[按帧头提取选区内的报文](docs/使用指南.md#从波形提取协议报文)。用「报文详情 → 提取此条」也能从现有 UART 列表直接解析。点选报文或字段即可定位到它在波形上占用的时间段。
+在 UART 波形上拖动时间标尺，点「解码 → 智能提取报文」，可[按帧头提取选区内的报文](docs/使用指南.md#从波形提取协议报文)。也可以选中 UART 列表中的一行，点「报文详情 → 提取此条」。匹配的报文在原通信过程中高亮，点击字段即可定位到对应波形。逻辑分析仪按会话记住采集参数和解码器。
 
 用页首的双通道波形测量一次 UART 请求的应答时间。
 
@@ -227,7 +227,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.19.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.20.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

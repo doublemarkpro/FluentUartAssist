@@ -38,6 +38,7 @@ public sealed partial class MainWindow
         public string Time => time;
         public string Source => name.Length == 0 ? frame.Source : $"CH{frame.Channel} {name}";
         public Brush Color => color;
+        public Visibility Highlight => ShowFlash(frame.Protocol?.Valid == true && frame.Error == null);
         public string Hint => $"{Source} · {frame.Bus} · {frame.Status} · {frame.Symbols.Length} B · {frame.Meaning}";
         public string Preview
         {
@@ -162,8 +163,9 @@ public sealed partial class MainWindow
         CancelLogicClick();
         RestorePresentation(view);
         _logicPath = path;
-        _logicAuto = report.Plan.Buses.SequenceEqual(cap.Buses);
         if (!ReferenceEquals(_logic?.Plan, report.Plan)) _profileIndex = 0;
+        report = RestoreDecoders(cap, report);
+        _logicAuto = report.Plan.Buses.SequenceEqual(cap.Buses);
         _edgeTarget = null;
         _a = _left = _rangeStart = 0;
         _b = _right = _rangeEnd = cap.Count;
@@ -194,7 +196,7 @@ public sealed partial class MainWindow
         PresentLogic(report, keep);
     }
 
-    private void PresentLogic(LogicReport report, LogicFrame? keep = null)
+    private void PresentLogic(LogicReport report, LogicFrame? keep = null, LogicFrame? focus = null)
     {
         LogicPacketBack.Visibility = ShowFlash(_packetReport != null);
         LayoutLinked();
@@ -223,7 +225,7 @@ public sealed partial class MainWindow
         if (LogicQuery.Text != "") LogicQuery.Text = "";
         _logicSearch.Stop();
         _listing = false;
-        ListLogic();
+        ListLogic(keep: focus);
     }
 
     private async void ListLogic(bool locate = false, LogicFrame? keep = null)
@@ -270,7 +272,16 @@ public sealed partial class MainWindow
             _channelStyles.GetValueOrDefault(f.Channel)?.Name ?? "")).ToArray();
         int selected = keep == null ? 0 : Array.FindIndex(_listed, f => ReferenceEquals(f.Symbols, keep.Symbols));
         LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
-        if (keep != null && selected >= 0) LogicList.ScrollIntoView(LogicList.SelectedItem);
+        if (keep != null && selected >= 0)
+        {
+            if (_packetReport != null)
+            {
+                LogicList.UpdateLayout();
+                int above = Math.Clamp((int)(LogicList.ActualHeight / 32) / 4, 0, 3);
+                LogicList.ScrollIntoView(LogicList.Items[Math.Max(0, selected - above)], ScrollIntoViewAlignment.Leading);
+            }
+            else LogicList.ScrollIntoView(LogicList.SelectedItem);
+        }
         _listing = false;
         LogicNoRows.Text = _listed.Length > 0 ? "" : _packetReport is { Frames.Length: 0 }
             ? "未匹配到报文，请核对选区、UART 参数和协议帧头" : report.EmptyReason ?? "范围或筛选条件内没有完整报文";
@@ -285,6 +296,7 @@ public sealed partial class MainWindow
             $"当前列表  ·  正常 {100d * (_listed.Length - bad) / _listed.Length:0.##}%  ·  {bad:N0} 异常";
         string result = report.Failure != null ? "解码失败" :
             $"{_listed.Length:N0} 帧  ·  {bad:N0} 异常";
+        if (_packetReport != null) result += $"  ·  {_listed.Count(f => f.Protocol?.Valid == true && f.Error == null):N0} 条协议报文";
         LogicFooter.Text = $"{result}     {scope}     " +
             $"{cap.Rate / 1e6:0.######} MSa/s   ·   {cap.Channels.Length} 通道   ·   {cap.Ms(cap.Count):0.###} ms   ·   离线";
         if (locate && _listed.Length > 0 && (query != "" || pin >= 0 || errors)) JumpLogic(0);
@@ -328,9 +340,15 @@ public sealed partial class MainWindow
                 if (_closed || _logic != report || mode == uart.Mode) return;
                 await LogicWork("切换文本编码", async token =>
                 {
+                    var highlighted = _packetReport;
                     var revised = await Task.Run(() => report.WithEncoding(frame.Channel, mode, token), token);
+                    var overlay = highlighted == null ? null :
+                        await Task.Run(() => highlighted.WithEncoding(frame.Channel, mode, token), token);
                     token.ThrowIfCancellationRequested();
-                    SetLogicReport(revised, frame);
+                    _logic = revised;
+                    _packetReport = overlay;
+                    PresentLogic(overlay ?? revised, frame);
+                    RememberDecoders(revised);
                 });
             };
             menu.Items.Add(item);
@@ -345,10 +363,13 @@ public sealed partial class MainWindow
         LogicFieldChoice.Visibility = Visibility.Collapsed;
         LogicCodec.Visibility = Visibility.Collapsed;
         LogicView.Visibility = Visibility.Visible;
-        LogicDetailsScroll.ChangeView(null, 0, null, true);
+        LogicValues.ItemsSource = null;
+        LogicMeaning.Text = LogicDetail.Text = LogicRaw.Text = LogicTextData.Text = "";
+        LogicMeaning.Visibility = LogicRaw.Visibility = LogicTextData.Visibility = Visibility.Collapsed;
+        FindScroll(LogicValues)?.ChangeView(null, 0, null, true);
         LogicPacketSingle.Visibility = ShowFlash(_packetReport == null && SelectedLogic is { Bus: "UART", Protocol: null });
         SizePacketTitle();
-        if (_capture is not { } cap || DisplayedLogic is not { } report || SelectedLogic is not { } f) { LogicDetail.Text = ""; return; }
+        if (_capture is not { } cap || DisplayedLogic is not { } report || SelectedLogic is not { } f) return;
         if (f.Uart is { } uart && report.Field == null)
         {
             LogicView.Visibility = Visibility.Collapsed;
@@ -359,12 +380,17 @@ public sealed partial class MainWindow
         var detail = new StringBuilder();
         bool shownInHeader = LogicCodec.Visibility == Visibility.Visible && f.Category == f.Uart?.Label;
         string category = f.Category == "" || shownInHeader ? "" : f.Category + "  ·  ";
-        detail.AppendLine($"{ChannelLabel(cap.Channel(f.Channel))}  ·  {f.Bus}  ·  {category}{f.Status}");
+        LogicMeaning.Text = f.Meaning;
+        LogicMeaning.Visibility = ShowFlash(f.Meaning != "");
+        detail.Append($"{ChannelLabel(cap.Channel(f.Channel))}  ·  {f.Bus}  ·  {category}{f.Symbols.Length} B");
+        if (f.Status != "正常") detail.Append($"  ·  {f.Status}");
+        detail.AppendLine($"  ·  {cap.Ms(f.End - f.Start):0.######} ms");
         detail.AppendLine($"{cap.Ms(f.Start):0.######} – {cap.Ms(f.End):0.######} ms");
-        if (_packetReport != null) detail.AppendLine($"持续 {cap.Ms(f.End - f.Start):0.######} ms  ·  {f.Symbols.Length} 字节");
         if (f.ResponseMs is double delay) detail.AppendLine($"首应答间隔  {delay:0.######} ms");
-        if (f.Meaning != "") detail.AppendLine(f.Meaning);
+        LogicDetail.Text = detail.ToString().TrimEnd();
+        detail.Clear();
         var fields = report.LocateFields(f, LogicFormat).ToArray();
+        LogicValues.ItemsSource = fields.Select(x => x.Value).ToArray();
         _logicFields = fields.Where(x => x.Located).ToArray();
         if (_logicFields.Length > 0)
         {
@@ -373,8 +399,6 @@ public sealed partial class MainWindow
             LogicFieldChoice.SelectedIndex = 0;
             LogicFieldChoice.Visibility = Visibility.Visible;
         }
-        foreach (var v in fields.Select(x => x.Value))
-            detail.AppendLine($"{v.Name}   {v.Text} {v.Unit}   {v.Raw}" + (v.Status == "正常" ? "" : " · " + v.Status));
         var format = LogicText.Resolve(f);
         if (f.Uart is { Readable: true } text)
         {
@@ -390,7 +414,20 @@ public sealed partial class MainWindow
         detail.AppendLine($"HEX · {f.Symbols.Length} B" + (ending == "" ? "" : $" · {ending}"));
         detail.Append(Packet.FormatHex(f.Symbols.Take(4096).Select(b => b.Value).ToArray()));
         if (f.Symbols.Length > 4096) detail.AppendLine("…（完整数据可导出 CSV）");
-        LogicDetail.Text = detail.ToString();
+        // A ListView footer sits at the bottom of an empty list. Keep ordinary
+        // bus data next to the timestamp, and place HEX below any decoded fields.
+        var raw = fields.Length == 0 ? LogicTextData : LogicRaw;
+        raw.Text = detail.ToString();
+        raw.Visibility = Visibility.Visible;
+    }
+
+    private void LocateFieldRow(object sender, ItemClickEventArgs args)
+    {
+        int index = Array.FindIndex(_logicFields, x => ReferenceEquals(x.Value, args.ClickedItem));
+        if (index < 0) return;
+        if (LogicFieldChoice.SelectedIndex == index + 1 && SelectedLogic is { } frame)
+            FocusLogic(frame, _logicFields[index].Start, _logicFields[index].End);
+        else LogicFieldChoice.SelectedIndex = index + 1;
     }
 
     private void SelectLogicField(object sender, SelectionChangedEventArgs args)
@@ -399,6 +436,9 @@ public sealed partial class MainWindow
         int i = LogicFieldChoice.SelectedIndex - 1;
         if (i < 0 && _highlightField == null) return;
         _highlightField = i >= 0 && i < _logicFields.Length ? _logicFields[i] : null;
+        LogicValues.SelectedItem = _highlightField?.Value;
+        if (_highlightField != null) LogicValues.ScrollIntoView(_highlightField.Value);
+        else FindScroll(LogicValues)?.ChangeView(null, 0, null, true);
         FocusLogic(f, _highlightField?.Start ?? f.Start, _highlightField?.End ?? f.End);
     }
 

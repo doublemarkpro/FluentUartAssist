@@ -66,6 +66,8 @@ public sealed partial class MainWindow : Window
         _style = saved.Terminal;
         DateStyle.SelectedIndex = _style.FullDate ? 0 : 1;
         _captureFolder = saved.CaptureFolder;
+        _savedSampling = saved.Sampling;
+        _savedDecoders = saved.Decoders;
         InitializeStorage(saved.LogicFolder);
         CaptureMode.ItemsSource = CaptureLabels;
         CaptureMode.SelectedIndex = (int)saved.CaptureMode;
@@ -241,6 +243,7 @@ public sealed partial class MainWindow : Window
         {
             SessionName = _sessionName,
             LogicFolder = SampleFolder.Text,
+            Sampling = SamplingPreferences(), Decoders = _savedDecoders,
             CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,
             IconOnly = _iconOnly, PageOrder = string.Join(",", _pageOrder),
             ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),

@@ -238,6 +238,12 @@ public sealed class LongRecordingTests : IDisposable
         Assert.Empty(LogicDecoder.Decode(series.DecoderInput(new(start, start + 91), plan), plan));
         var next = series.DecoderInput(new(start + 150, start + 350), plan);
         Assert.Equal([67], Assert.Single(LogicDecoder.Decode(next, plan)).Bytes);
+        var entire = new LogicViewport(start - 200, start + 300);
+        var context = LogicPackets.Context(series.Timeline(), series, report, new(), view, view, entire, default);
+        Assert.Equal([65, 66, 67], context.Frames.SelectMany(f => f.Bytes));
+        var earlier = new LogicViewport(start - 200, start - 90);
+        var separate = LogicPackets.Context(series.Timeline(), series, report, new(), view, view, earlier, default);
+        Assert.Equal([65, 66], separate.Frames.SelectMany(f => f.Bytes));
         Assert.Equal(start, frame.Start);
         Assert.Throws<OperationCanceledException>(() => series.DecoderInput(view, plan, new(true)));
     }

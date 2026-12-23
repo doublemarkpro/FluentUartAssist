@@ -2,6 +2,9 @@ namespace FluentUartAssist.Core;
 
 public enum AcquisitionMode { Buffer, Stream }
 
+public sealed record TimingSettings(AcquisitionMode Mode, SampleTiming Buffer, long? StreamRate,
+    int StreamSeconds, bool FixedReference);
+
 public sealed class AcquisitionTiming
 {
     public AcquisitionMode Mode { get; private set; }
@@ -11,6 +14,24 @@ public sealed class AcquisitionTiming
     public int StreamSeconds => FixedReference ? RecordingPlan.Reference : _streamSeconds;
     private int _streamSeconds = 60;
     private long? _streamRate;
+
+    public TimingSettings Settings() => new(Mode, Buffer, _streamRate, _streamSeconds, FixedReference);
+
+    public static AcquisitionTiming Restore(TimingSettings? saved, SampleProfile profile)
+    {
+        if (saved == null || !Enum.IsDefined(saved.Mode) ||
+            !LogicSampling.Rates.Contains(saved.Buffer.Rate) || saved.Buffer.Depth is < 1024 or > SampleTiming.MaxDepth ||
+            saved.StreamRate is long rate && !LogicSampling.Rates.Contains(rate) ||
+            !RecordingPlan.Choices().Any(c => c.Seconds == saved.StreamSeconds)) return new();
+
+        var timing = new AcquisitionTiming
+        {
+            Buffer = saved.Buffer, _streamRate = saved.StreamRate, _streamSeconds = saved.StreamSeconds,
+            FixedReference = saved.FixedReference
+        };
+        timing.SelectMode(saved.Mode, profile);
+        return timing;
+    }
 
     public long Rate => Streaming ? _streamRate!.Value : Buffer.Rate;
 

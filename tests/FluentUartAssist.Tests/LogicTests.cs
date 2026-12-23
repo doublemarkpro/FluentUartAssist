@@ -93,8 +93,9 @@ public class LogicTests
         byte[] packet = [.. data, .. Checksums.Calculate(data, Checksum.Modbus)];
         var cap = new LogicCapture(10000, 5000, [Serial(0, 200, [.. "OK\n"u8, .. packet, .. packet])], []);
         var plan = new LogicPlan([Uart(0)]);
-        var regular = LogicDecoder.Decode(cap, plan);
-        Assert.Contains(regular, f => f.Start == 500 && f.Symbols.Length == 8);
+        var regular = LogicDecoder.Decode(cap, plan, uartFraming: new());
+        Assert.Equal([3, 11, 11], regular.Select(f => f.Symbols.Length));
+        Assert.All(regular, f => Assert.Null(f.Protocol));
         var report = LogicPackets.Extract(cap, null, plan, new(), new(500, 700));
         var row = Assert.Single(report.Frames);
         Assert.Equal(packet, row.Bytes);
@@ -105,6 +106,98 @@ public class LogicTests
         Assert.Null(plan.Protocol);
         Assert.Empty(LogicPackets.Extract(cap, null, plan, new(), new(0, 500)).Frames);
         Assert.Equal(1600, Assert.Single(LogicPackets.Extract(cap, null, plan, new(), new(1620, 1770)).Frames).Start);
+    }
+
+    [Fact]
+    public void EmbeddedLineBreakIsDataButRealTextLinesStillSplit()
+    {
+        var bytes = new byte[100];
+        bytes[0] = 0xC4;
+        bytes[88] = 13;
+        bytes[89] = 10;
+        var cap = new LogicCapture(10000, 12000, [Serial(1, 10, [.. "AT\r\nOK\n"u8, .. bytes])], []);
+        var plan = new LogicPlan([Uart(1)]);
+        var rows = LogicDecoder.Decode(cap, plan);
+        Assert.Equal([4, 3, 100], rows.Select(r => r.Symbols.Length));
+        Assert.Equal(bytes, rows[^1].Bytes);
+        Assert.Equal("HEX", rows[^1].Uart!.Label);
+        var rule = new FrameSpec { Header = [0xC4], FixedLength = 100, Check = "", Fields = [] };
+        var packets = LogicPackets.Extract(cap, null, plan, rule, new(710, 810));
+        var mixed = LogicPackets.Highlight(cap, new(cap, plan, rows), packets);
+        Assert.Equal(3, mixed.Frames.Length);
+        Assert.Equal(bytes, Assert.Single(mixed.Filter(0, cap.Count, -1, false, "type:协议")).Bytes);
+        Assert.Equal("AT\\r\\n", mixed.Frames[0].Text);
+    }
+
+    [Fact]
+    public void FramingProtectsPrintablePacketsAndSeparatesAdjacentText()
+    {
+        var plan = new LogicPlan([Uart(0)]);
+        var spec = new FrameSpec { Header = "HD"u8.ToArray(), FixedLength = 6, Check = "", Fields = [] };
+        var cap = new LogicCapture(10000, 5000, [Serial(0, 1, "ATHD\r\n12HD\r\n34OK\r\n"u8.ToArray())], []);
+        var raw = LogicDecoder.Decode(cap, plan, uartFraming: spec);
+        Assert.Equal([2, 6, 6, 4], raw.Select(f => f.Symbols.Length));
+        Assert.Equal("OK\\r\\n", raw[^1].Text);
+    }
+
+    [Fact]
+    public void HighlightRetainsSurroundingSymbolsOtherBusesAndOriginalReport()
+    {
+        var sample = FrameSpec.Sample();
+        byte[] sent = [0, .. sample, .. sample, 0x7f, 0x33];
+        var cap = new LogicCapture(10000, 6000, [Serial(0, 200, sent), Serial(1, 2700, "OK\r\n"u8.ToArray())], []);
+        var plan = new LogicPlan([Uart(0), Uart(1)], Tx: 0, Rx: 1);
+        var bus = new LogicReport(cap, plan, []).Decode();
+        var spi = new LogicFrame("MOSI", 0, [new(330, 3300, 8)], "SPI");
+        var original = new LogicReport(cap, plan, [bus.Frames[0], spi, bus.Frames[1]]);
+        var packets = LogicPackets.Extract(cap, null, plan, new(), new(300, 1500), 0);
+        var mixed = LogicPackets.Highlight(cap, original, packets);
+        Assert.Equal([200L, 300L, 330L, 1400L, 2500L, 2700L], mixed.Frames.Select(f => f.Start));
+        Assert.Equal(sent, mixed.Frames.Where(f => f.Channel == 0 && f.Bus == "UART").SelectMany(f => f.Bytes));
+        Assert.Equal(2, mixed.Frames.Count(f => f.Protocol?.Valid == true));
+        Assert.Equal(2, mixed.Filter(0, cap.Count, -1, false, "温度=25.5").Count());
+        Assert.Equal("OK\\r\\n", mixed.Frames[^1].Text);
+        Assert.Equal(0d, mixed.Frames[^1].ResponseMs);
+        Assert.Equal(sent, original.Frames[0].Bytes);
+        Assert.Null(original.Plan.Protocol);
+        Assert.Throws<OperationCanceledException>(() => LogicPackets.Highlight(cap, original, packets, new(true)));
+    }
+
+    [Fact]
+    public void SmartSelectionAlsoRecoversTextFromPendingAndProtocolOnlyDecoders()
+    {
+        var spec = new FrameSpec();
+        var plan = new LogicPlan([Uart(0)], spec);
+        var cap = new LogicCapture(10000, 5000, [Serial(0, 100, [.. "AT\n"u8, .. FrameSpec.Sample(), .. "OK\n"u8])], []);
+        var pending = new LogicReport(cap, plan, []) { Pending = true };
+        var decoded = pending.Decode();
+        var full = new LogicViewport(0, cap.Count);
+        var scope = new LogicViewport(400, 600);
+        var packets = LogicPackets.Extract(cap, null, plan, spec, scope);
+        foreach (var original in new[] { pending, decoded })
+        {
+            var context = LogicPackets.Context(cap, null, original, spec, full, full, scope, default);
+            var result = LogicPackets.Highlight(cap, context, packets);
+            Assert.Equal(["AT", "协议", "ASCII"], result.Frames.Select(f => f.Category));
+        }
+        Assert.Single(decoded.Frames);
+        Assert.True(pending.Pending);
+    }
+
+    [Fact]
+    public void HighlightCutsThroughSeveralRowsWithoutSwallowingTheNextStartBit()
+    {
+        var plan = new LogicPlan([Uart(0)]);
+        var cap = new LogicCapture(10000, 6000, [Serial(0, 200, [.. "pre"u8, .. FrameSpec.Sample(), .. "post"u8])], []);
+        var symbols = LogicDecoder.Decode(cap, plan).SelectMany(x => x.Symbols).ToArray();
+        symbols[2] = symbols[2] with { End = symbols[3].Start + 2 };
+        symbols[14] = symbols[14] with { Start = symbols[13].End - 2 };
+        var context = new LogicReport(cap, plan, [new("UART", 0, symbols[..6], ""),
+            new("UART", 0, symbols[6..9], ""), new("UART", 0, symbols[9..], "")]);
+        var packets = LogicPackets.Extract(cap, null, plan, new(), new(500, 700));
+        var result = LogicPackets.Highlight(cap, context, packets);
+        Assert.Equal([3, 11, 4], result.Frames.Select(f => f.Symbols.Length));
+        Assert.Equal(symbols, result.Frames.SelectMany(f => f.Symbols));
     }
 
     [Fact]

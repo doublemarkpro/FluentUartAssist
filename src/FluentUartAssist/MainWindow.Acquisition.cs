@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     private SamplingView? _preview;
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private static readonly int[] Depths = [16384, 65536, 262144, 1048576, 4194304, 8388608, 16777216, SampleTiming.MaxDepth];
-    private readonly AcquisitionTiming _timing = new();
+    private AcquisitionTiming _timing = new();
     private (int Value, string Label)[] _durationChoices = [];
     private int[] _sampleDepths = Depths;
     private bool _loadingSamples;
@@ -25,12 +25,13 @@ public sealed partial class MainWindow
     private void PrepareSampling()
     {
         if (_samplePins.Count > 0) return;
+        RestoreSampling();
         for (int i = 0; i < SampleProfile.Options.Length; i++)
         {
             var profile = SampleProfile.Options[i];
             var option = new RadioButton
             {
-                MinWidth = 0, FontSize = 13, Padding = new Thickness(6, 0, 0, 0), IsChecked = i == 0,
+                MinWidth = 0, FontSize = 13, Padding = new Thickness(6, 0, 0, 0), IsChecked = profile == _sampleProfile,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Content = $"{profile.Channels} 路 · {profile.Maximum / 1_000_000} MHz"
             };
@@ -41,11 +42,14 @@ public sealed partial class MainWindow
         }
         CustomLength.ValueChanged += (_, _) => UpdateSampleMode();
         CustomUnit.SelectionChanged += (_, _) => UpdateSampleMode();
+        var savedPins = _savedSampling?.ValidProfile() != null ? _savedSampling.Pins : null;
         for (int i = 0; i < 16; i++)
         {
+            var saved = savedPins?.FirstOrDefault(p => p.Id == i);
             var use = new ToggleButton
             {
-                MinWidth = 0, Height = 28, Padding = new Thickness(0), Content = $"CH{i}", FontSize = 11, IsChecked = i < 8,
+                MinWidth = 0, Height = 28, Padding = new Thickness(0), Content = $"CH{i}", FontSize = 11,
+                IsChecked = savedPins == null ? i < 8 : saved != null,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center
             };
             Grid.SetRow(use, i / 8);
@@ -58,7 +62,7 @@ public sealed partial class MainWindow
             var when = new ComboBox
             {
                 ItemsSource = new[] { "不限", "上升沿", "下降沿", "高电平", "低电平" },
-                SelectedIndex = 0, FontSize = 12, Padding = new Thickness(5, 4, 2, 4),
+                SelectedIndex = (int)(saved?.Condition ?? LogicCondition.Ignore), FontSize = 12, Padding = new Thickness(5, 4, 2, 4),
                 HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0
             };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(when, $"CH{i} 触发条件");

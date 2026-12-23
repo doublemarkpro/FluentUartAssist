@@ -36,6 +36,8 @@ public sealed record Preferences
     public bool HexView { get; init; }
     public string CaptureFolder { get; init; } = "";
     public string LogicFolder { get; init; } = "";
+    public SamplingSettings? Sampling { get; init; }
+    public DecoderSettings? Decoders { get; init; }
     public CaptureFormat CaptureMode { get; init; }
     public TerminalStyle Terminal { get; init; } = new();
     public bool Timestamp { get; init; } = true;
