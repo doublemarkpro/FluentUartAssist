@@ -24,6 +24,9 @@ public sealed partial class MainWindow
     private void PowerResized(object sender, SizeChangedEventArgs args)
     {
         double width = args.NewSize.Width;
+        NSide.Width = width < 750 ? 238 : width < 880 ? 265 : 300;
+        NChannel.Width = width < 650 ? 140 : 172;
+        PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout) && width >= 640);
         PowerSide.Width = width < 670 ? 210 : width < 850 ? 245 : 285;
         PowerBar.ColumnSpacing = width < 670 ? 0 : 4;
         PowerBar.Padding = new Thickness(width < 670 ? 2 : 8, 5, width < 670 ? 2 : 8, 5);
@@ -36,7 +39,7 @@ public sealed partial class MainWindow
 
     private void QueuePowerDraw(bool curves = true)
     {
-        if (_power == null || _closed || PowerLayout.Visibility != Visibility.Visible) return;
+        if (_power == null || _closed || PowerLayout.Visibility != Visibility.Visible || NLive.Visibility == Visibility.Visible) return;
         _powerDirty |= curves;
         if (_drawPower) return;
         _drawPower = true;

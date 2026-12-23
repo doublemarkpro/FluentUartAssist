@@ -1,0 +1,276 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Xml.Linq;
+
+namespace FluentUartAssist.Core;
+
+public enum ElogQuantity { Both, Current, Voltage }
+public enum ElogRange { Auto, Maximum, Micro10, Milli1, Milli100 }
+
+public sealed record ElogSettings(N6705Module Module, ElogQuantity Quantity, ElogRange Range,
+    double Period, int Seconds, string Directory)
+{
+    public bool Voltage => Quantity != ElogQuantity.Current;
+    public bool Current => Quantity != ElogQuantity.Voltage;
+
+    internal void Validate()
+    {
+        if (!Enum.IsDefined(Quantity) || !Enum.IsDefined(Range) || Period is not (>= 0.001024 and <= 0.1024)
+            || Seconds is < 0 or > 86400 || string.IsNullOrWhiteSpace(Directory))
+            throw new ArgumentException("请检查采样间隔、时长和保存路径。");
+        if (Quantity == ElogQuantity.Both && !Module.Simultaneous)
+            throw new ArgumentException("该模块请单独记录电流或电压。");
+        if (Current && Range switch
+            {
+                ElogRange.Auto => !Module.AutoRange, ElogRange.Micro10 => !Module.TenMicroamps,
+                ElogRange.Maximum => false, _ => !Module.Smu
+            }) throw new ArgumentException("该模块不支持所选电流量程。");
+    }
+}
+
+public readonly record struct ElogSample(float Voltage, float Current, float MinimumVoltage, float PeakCurrent)
+{
+    public float Power => Voltage * Current;
+}
+
+public sealed record ElogWindow(ElogSettings Settings, double Period, double? Amperes, int Count,
+    int Invalid, ElogSample[] Points)
+{
+    public double Time(int index) => (Count - Points.Length + index) * Period;
+    public bool Limited => Settings.Seconds == 0 && Count >= N6705Record.Capacity(Settings);
+}
+
+// Keep only the longest live view in memory. Write every interval including both
+// min/max pairs in the same order as PowerLog.Read, so history and CSV use one path.
+public sealed class N6705Record(ElogSettings settings)
+{
+    private readonly Lock _gate = new();
+    private readonly ElogSample[] _ring = new ElogSample[12000];
+    private int _count, _invalid;
+    private double _period;
+    private double? _amperes;
+    public ElogSettings Settings => settings;
+    public string? Path { get; private set; }
+
+    internal static int Capacity(ElogSettings s) => 256 * 1024 * 1024 / (s.Quantity == ElogQuantity.Both ? 24 : 12);
+
+    public ElogWindow Window(double seconds)
+    {
+        lock (_gate)
+        {
+            int n = _count == 0 ? 0 : Math.Min(Math.Min(_count, _ring.Length), (int)Math.Ceiling(seconds / _period));
+            var data = new ElogSample[n];
+            int start = (_count - n) % _ring.Length;
+            int first = Math.Min(n, _ring.Length - start);
+            Array.Copy(_ring, start, data, 0, first);
+            Array.Copy(_ring, 0, data, first, n - first);
+            return new(settings, _period, _amperes, _count, _invalid, data);
+        }
+    }
+
+    internal void Record(double period, double? amperes, Func<byte[]> fetch, CancellationToken token)
+    {
+        lock (_gate) { _period = period; _amperes = amperes; }
+        int row = settings.Quantity == ElogQuantity.Both ? 24 : 12;
+        int limit = Capacity(settings);
+        if (settings.Seconds > 0) limit = Math.Min(limit, (int)Math.Ceiling(settings.Seconds / period));
+        FileStream? file = null;
+        var started = DateTime.Now;
+        var last = Stopwatch.StartNew();
+        try
+        {
+            while (_count < limit && !token.IsCancellationRequested)
+            {
+                if (token.WaitHandle.WaitOne(80)) break;
+                var block = fetch();
+                if (last.Elapsed.TotalSeconds >= 18)
+                    throw new IOException("数据读取中断过久，已停止记录以免丢点。");
+                if (block.Length == 0)
+                {
+                    if (last.Elapsed.TotalSeconds > 3)
+                        throw new IOException("ELOG 未返回数据。请检查仪器是否切换到示波器或内部记录模式。");
+                    continue;
+                }
+                if (block.Length % row != 0 || block.Length > row * 1000)
+                    throw new InvalidDataException("ELOG 返回的列数或长度与测量配置不一致。");
+                last.Restart();
+                int n = Math.Min(limit - _count, block.Length / row);
+                if (file == null)
+                {
+                    string name = $"Power-{started:yyyyMMdd-HHmmss-fff}-CH{settings.Module.Channel}-{Guid.NewGuid():N}.dlog";
+                    string path = System.IO.Path.Combine(settings.Directory, name);
+                    file = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 65536);
+                    WriteHeader(file, started);
+                    Path = path;
+                }
+                // FETC:ELOG? returns Iavg,Imin,Imax,Vavg,Vmin,Vmax. DLOG puts voltage first.
+                if (row == 24)
+                    for (int offset = 0; offset < row * n; offset += row)
+                        for (int j = offset; j < offset + 12; j++)
+                            (block[j], block[j + 12]) = (block[j + 12], block[j]);
+                file.Write(block, 0, n * row);
+                file.Flush();
+                lock (_gate)
+                {
+                    for (int i = 0; i < n * row; i += row)
+                    {
+                        int a = i + row - 12;
+                        float v = settings.Voltage ? Read(block, i) : float.NaN;
+                        float c = settings.Current ? Read(block, a) : float.NaN;
+                        float min = settings.Voltage ? Read(block, i + 4) : float.NaN;
+                        float peak = settings.Current ? Read(block, a + 8) : float.NaN;
+                        if (settings.Voltage && !(float.IsFinite(v) && float.IsFinite(min) && float.IsFinite(Read(block, i + 8))) ||
+                            settings.Current && !(float.IsFinite(c) && float.IsFinite(peak) && float.IsFinite(Read(block, a + 4))))
+                            _invalid++;
+                        _ring[_count++ % _ring.Length] = new(v, c, min, peak);
+                    }
+                }
+            }
+        }
+        finally { file?.Dispose(); }
+    }
+
+    private static float Read(byte[] data, int position)
+    {
+        float f = BinaryPrimitives.ReadSingleBigEndian(data.AsSpan(position));
+        return float.IsFinite(f) && Math.Abs(f) <= 1e6 ? f : float.NaN;
+    }
+
+    private void WriteHeader(Stream stream, DateTime started)
+    {
+        var xml = new XElement("dlog", new XAttribute("source", "FluentBench ELOG"),
+            new XElement("frame", new XElement("tint", _period), new XElement("time", settings.Seconds),
+                new XElement("sense_minmax", 1),
+                new XElement("date", started.ToString("ddd MMM d HH:mm:ss yyyy", CultureInfo.InvariantCulture))),
+            new XElement("channel", new XAttribute("id", settings.Module.Channel),
+                new XElement("ident", new XElement("model", settings.Module.Model)),
+                new XElement("sense_volt", settings.Voltage ? 1 : 0), new XElement("sense_curr", settings.Current ? 1 : 0),
+                settings.Current ? new XElement("current_range", _amperes?.ToString("R", CultureInfo.InvariantCulture) ?? "AUTO") : null));
+        stream.Write(Encoding.UTF8.GetBytes(xml.ToString(SaveOptions.DisableFormatting) + "\n"));
+        stream.Write(new byte[8]);
+    }
+}
+
+public sealed partial class N6705
+{
+    private bool _logging;
+
+    public void Capture(N6705Record record, CancellationToken token)
+    {
+        var s = record.Settings;
+        s.Validate();
+        if (!LoggerAvailable) throw new InvalidOperationException("本机选件 055 未提供 ELOG。");
+        Directory.CreateDirectory(s.Directory);
+        lock (_gate)
+        {
+            if (_logging || record.Path != null) throw new InvalidOperationException("请新建记录并确认上一次采集已停止。");
+            _logging = true;
+        }
+        string? format = null, order = null;
+        bool running = false;
+        try
+        {
+            var (period, amperes) = Access(s.Module, ch =>
+            {
+                token.ThrowIfCancellationRequested();
+                Check("启动前检查");
+                format = Ask("FORM?").StartsWith("ASC", StringComparison.OrdinalIgnoreCase) ? "ASC" : "REAL";
+                order = Ask("FORM:BORD?").StartsWith("SWAP", StringComparison.OrdinalIgnoreCase) ? "SWAP" : "NORM";
+                _io.Write("FORM REAL");
+                _io.Write("FORM:BORD NORM");
+                Check("设置二进制传输");
+                var result = Configure(s, ch);
+                token.ThrowIfCancellationRequested();
+                _io.Write($"TRIG:ELOG:SOUR IMM,{ch}");
+                Check("配置立即触发");
+                _io.Write($"INIT:ELOG {ch}");
+                Check("启动 ELOG");
+                running = true;
+                return result;
+            });
+            record.Record(period, amperes, () => Access(s.Module, ch =>
+            {
+                var block = _io.Block($"FETC:ELOG? 1000,{ch}");
+                Check("读取 ELOG");
+                return block;
+            }), token);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _logging = false;
+                if (!_disposed && format != null)
+                    Access(s.Module, ch =>
+                    {
+                        if (running) _io.Write($"ABOR:ELOG {ch}");
+                        if (order == "SWAP") _io.Write("FORM:BORD SWAP");
+                        if (format == "ASC") _io.Write("FORM ASC");
+                        Check("结束 ELOG");
+                        return true;
+                    });
+            }
+        }
+    }
+
+    private (double Period, double? Amperes) Configure(ElogSettings s, string ch)
+    {
+        void Set(string key, string value) => _io.Write($"SENS:ELOG:{key} {value},{ch}");
+        void Function(string key, bool value)
+        {
+            Set($"FUNC:{key}", value ? "ON" : "OFF");
+            if (value) Set($"FUNC:{key}:MINM", "ON");
+        }
+        // Disable the unwanted input first on single-converter modules.
+        if (!s.Voltage) Function("VOLT", false);
+        if (!s.Current) Function("CURR", false);
+        if (s.Voltage) Function("VOLT", true);
+        if (s.Current) Function("CURR", true);
+        Check("设置记录量");
+        foreach (string key in new[] { "CURR", "VOLT" })
+        {
+            bool enabled = key == "VOLT" ? s.Voltage : s.Current;
+            if (Flag($"SENS:ELOG:FUNC:{key}? {ch}") != enabled ||
+                enabled && !Flag($"SENS:ELOG:FUNC:{key}:MINM? {ch}"))
+                throw new InvalidOperationException("仪器未接受记录配置，请尝试仅电流或仅电压。");
+        }
+        double? amperes = null;
+        if (s.Voltage)
+        {
+            if (s.Module.AutoRange) Set("VOLT:RANG:AUTO", "ON");
+            else Set("VOLT:RANG", "MAX");
+        }
+        if (s.Current)
+        {
+            bool auto = s.Range == ElogRange.Auto;
+            if (s.Module.AutoRange)
+            {
+                Set("CURR:RANG:AUTO", auto ? "ON" : "OFF");
+                Check("设置自动量程");
+                if (Flag($"SENS:ELOG:CURR:RANG:AUTO? {ch}") != auto)
+                    throw new InvalidOperationException("电流 Auto 量程回读不符，已取消采集。");
+            }
+            if (!auto)
+            {
+                double requested = s.Range switch
+                {
+                    ElogRange.Micro10 => 1e-5, ElogRange.Milli1 => .001, ElogRange.Milli100 => .1, _ => 0
+                };
+                Set("CURR:RANG", requested == 0 ? "MAX" : Scalar(requested));
+                Check("设置电流量程");
+                amperes = Number($"SENS:ELOG:CURR:RANG? {ch}");
+                // The query returns the upper measurable value, including any small overrange margin.
+                if (amperes <= 0 || requested != 0 && (amperes < requested * .99 || amperes >= requested * 2))
+                    throw new InvalidOperationException($"电流量程回读为 {amperes:G6} A，与所选档位不符。");
+            }
+        }
+        Check("检查记录量程");
+        Set("PER", Scalar(s.Period));
+        Check("设置采样间隔");
+        double actual = Number($"SENS:ELOG:PER? {ch}");
+        if (actual is < 0.001 or > 1) throw new InvalidDataException("仪器采样间隔回读异常。");
+        return (actual, amperes);
+    }
+}

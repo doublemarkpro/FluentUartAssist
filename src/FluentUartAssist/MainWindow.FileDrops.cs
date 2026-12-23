@@ -15,7 +15,7 @@ public sealed partial class MainWindow
 
         Register(WireLayout, () => CanExtractWire,
             new FileDropZone(WireLayout, () => "智能提取 TXT / LOG 日志中的报文", LoadWireLog));
-        Register(PowerLayout, () => !_projectBusy && _powerJob == null,
+        Register(PowerLayout, () => !_projectBusy && _powerJob == null && !_nBusy && _nStop == null,
             new FileDropZone(PowerLayout, () => "打开 DLOG 电源记录", async path =>
             {
                 if (path == null || !path.EndsWith(".dlog", StringComparison.OrdinalIgnoreCase))

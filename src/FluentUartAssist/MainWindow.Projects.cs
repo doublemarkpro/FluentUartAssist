@@ -109,6 +109,7 @@ public sealed partial class MainWindow
 
     private async Task LoadProjectAsync(string path)
     {
+        if (_nStop != null || _nBusy) { Notify("请先结束电源仪器操作。"); return; }
         if (_closed || AnalysisBusy || _benchRecording || _changingReplay) return;
         using var job = _projectJob = new();
         var token = job.Token;

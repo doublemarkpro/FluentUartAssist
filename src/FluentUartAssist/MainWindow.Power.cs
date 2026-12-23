@@ -43,6 +43,7 @@ public sealed partial class MainWindow
         if (!_powerReady)
         {
             _powerReady = true;
+            InitN6705();
             try
             {
                 if (File.Exists(PowerColorsPath))
@@ -75,7 +76,7 @@ public sealed partial class MainWindow
 
     private void PowerShortcut(object sender, KeyRoutedEventArgs args)
     {
-        if (_power == null || PowerLayout.Visibility != Visibility.Visible || _powerJob != null ||
+        if (_power == null || NLive.Visibility == Visibility.Visible || PowerLayout.Visibility != Visibility.Visible || _powerJob != null ||
             args.Handled || IsDown(VirtualKey.Control) || IsDown(VirtualKey.Menu) ||
             FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or RichEditBox or ComboBox ||
             VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
@@ -107,7 +108,7 @@ public sealed partial class MainWindow
 
     private async Task RunPowerAsync(string text, Func<CancellationToken, Task> action)
     {
-        if (_closed || _projectBusy || _powerJob != null) return;
+        if (_closed || _projectBusy || _powerJob != null || _nStop != null || _nBusy) return;
         using var job = _powerJob = new();
         PowerActivity.Text = text;
         Notice.IsOpen = false;
@@ -141,6 +142,7 @@ public sealed partial class MainWindow
 
     private void InstallPower(string path, PowerLog log)
     {
+        if (NLive.Visibility == Visibility.Visible) NView(false, true);
         _power = log;
         _powerPath = path;
         _powerFile = System.IO.Path.GetFileName(path);
@@ -265,6 +267,7 @@ public sealed partial class MainWindow
 
     private void RefreshPowerTheme()
     {
+        if (NLive.Visibility == Visibility.Visible) NDraw();
         BuildPowerLegend();
         QueuePowerDraw();
     }

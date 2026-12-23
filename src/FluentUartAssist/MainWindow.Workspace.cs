@@ -180,6 +180,7 @@ public sealed partial class MainWindow
         if (!logic) ClearLogicSource();
         if (!power)
         {
+            if (NLive.Visibility == Visibility.Visible) NView(false, true);
             _power = null;
             _measuring = null;
             _m1 = _m2 = null;

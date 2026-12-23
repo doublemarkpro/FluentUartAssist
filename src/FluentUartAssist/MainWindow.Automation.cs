@@ -21,6 +21,7 @@ public sealed partial class MainWindow
 
     private void ClosingWindow(AppWindow window, AppWindowClosingEventArgs e)
     {
+        if (_nBusy) { e.Cancel = true; Notify("请等待电源仪器操作结束。"); return; }
         if (_dataWork != null) { e.Cancel = true; Notify("请等待数据文件任务完成，或点击取消。"); return; }
         if (_benchRecording || _changingReplay || _projectBusy)
         {
@@ -38,7 +39,7 @@ public sealed partial class MainWindow
             return;
         }
         if (_bluetooth?.Exporting == true) { e.Cancel = true; Notify("请等待蓝牙日志导出完成。"); return; }
-        if (_bluetooth == null && _sampleStop == null && _netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
+        if (_nStop == null && _bluetooth == null && _sampleStop == null && _netCancel == null && _wireRun == null && _wireDrain.IsCompleted && _slave == null && _slaveDrain.IsCompleted && _busCancel == null && _csv == null && _csvDrain.IsCompleted && !_busy && _session == null && _job == null && !_captureStopping && _downloading.IsCompleted) return;
         e.Cancel = true;
         BeginExit();
     }
@@ -77,6 +78,8 @@ public sealed partial class MainWindow
     {
         if (!_exiting || _busy || _draining || _closed) return;
         _draining = true;
+        _nStop?.Cancel();
+        await _nDrain;
         if (_bluetooth != null) await _bluetooth.StopAsync();
         _sampleStop?.Cancel();
         await _samplingDrain;

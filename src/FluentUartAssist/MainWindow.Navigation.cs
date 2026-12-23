@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         if (bus && SlaveSelected) SlaveLink.Content = LayoutWidth < 730 ? "联调…" : "主站联调…";
         bool network = InMain(NetLayout);
         NetworkGrip.Visibility = FloatNetwork.Visibility = NetCounts.Visibility = network ? Visibility.Visible : Visibility.Collapsed;
-        PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout));
+        PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout) && PowerLayout.ActualWidth >= 640);
         SizeLogicToolbar();
         FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && FlashLayout.ActualWidth > 680);
         bool logic = InMain(LogicLayout);

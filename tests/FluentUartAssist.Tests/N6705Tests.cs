@@ -1,0 +1,280 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using FluentUartAssist.Core;
+using Xunit;
+
+namespace FluentUartAssist.Tests;
+
+public class N6705Tests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+    }
+
+    private sealed class Instrument : N6705Transport
+    {
+        public List<string> Commands { get; } = [];
+        public Dictionary<string, string> Responses { get; } = new()
+        {
+            ["*IDN"] = "Keysight Technologies,N6705C,TEST,1.0", ["*OPT"] = "0",
+            ["*RDT"] = "CHAN1,N6781A;CHAN3,N6731B;CHAN4,N6784A", ["SYST:CHAN:OPT"] = "\"SMR\"",
+            ["SYST:ERR"] = "+0,\"No error\"", ["OUTP"] = "0", ["FUNC"] = "VOLT",
+            ["CURR:LIM"] = "0.4", ["CURR"] = "1", ["VOLT"] = "3.3", ["VOLT:MODE"] = "FIX",
+            ["CURR:MODE"] = "FIX", ["OUTP:COUP:CHAN"] = "0", ["FORM"] = "ASC", ["FORM:BORD"] = "SWAP"
+        };
+        public bool Eom, Closed, RejectAuto, Disconnect;
+        public byte[] Bytes = [];
+        private byte[] _response = [];
+        public override void Dispose() => Closed = true;
+
+        protected override void Send(byte[] data)
+        {
+            Assert.False(Closed);
+            Assert.Equal((byte)10, data[^1]);
+            var cmd = Encoding.ASCII.GetString(data).TrimEnd();
+            Commands.Add(cmd);
+            string key = cmd.Split(' ')[0].TrimEnd('?');
+            if (key == "FETC:ELOG")
+            {
+                if (Disconnect) throw new IOException("Disconnected");
+                _response = [..Encoding.ASCII.GetBytes($"#{Bytes.Length.ToString().Length}{Bytes.Length}"), ..Bytes];
+                if (!Eom) _response = [.._response, 13, 10];
+            }
+            else if (cmd.Contains('?'))
+            {
+                var text = cmd.Contains("? MIN,") ? "0" : cmd.Contains("? MAX,") ? "5" :
+                    key == "SENS:ELOG:CURR:RANG:AUTO" && RejectAuto ? "0" :
+                    key == "SENS:ELOG:PER" ? "1.024E-1" : Responses[key];
+                _response = Encoding.ASCII.GetBytes(text + "\n");
+            }
+            else Responses[key] = cmd.Split(' ')[1].Split(',')[0];
+        }
+
+        protected override int Receive(byte[] data, out bool endOfMessage)
+        {
+            int count = Math.Min(_response.Length, Eom ? 37 : 1);
+            Array.Copy(_response, data, count);
+            _response = _response[count..];
+            endOfMessage = Eom && _response.Length == 0;
+            return count;
+        }
+    }
+
+    private static byte[] Block(params float[] row)
+    {
+        var bytes = new byte[4 * row.Length * 12];
+        for (int i = 0; i < bytes.Length / 4; i++)
+            BinaryPrimitives.WriteSingleBigEndian(bytes.AsSpan(i * 4), row[i % row.Length]);
+        return bytes;
+    }
+
+    private N6705Record Recording(N6705Module module, ElogQuantity quantity = ElogQuantity.Both,
+        ElogRange range = ElogRange.Auto) => new(new(module, quantity, range, .00512, 1, _folder));
+
+    [Fact]
+    public void ScansOnlyConnectedChannelsAndDoesNotChangeOutput()
+    {
+        var io = new Instrument();
+        io.Responses["*RDT"] = "\"CHAN1:N6781A;CHAN2:;CHAN3:N6731B;CHAN4:N6784A\"";
+        using var device = new N6705(io);
+        Assert.Equal([1, 3, 4], device.Channels.Select(m => m.Channel));
+        Assert.True(device.Channels[2].AutoRange);
+        Assert.False(device.Channels[1].Simultaneous);
+        Assert.Equal(.4, device.Output(device.Channels[0]).Limit);
+        Assert.Equal(1, device.Output(device.Channels[1]).Limit);
+        Assert.All(io.Commands, c => Assert.Contains('?', c));
+    }
+
+    [Theory]
+    [InlineData("N6784A", "", false, true)]
+    [InlineData("N6784A", "Opt SMR", true, true)]
+    [InlineData("N6785A", "", true, false)]
+    [InlineData("N6786A", "", true, false)]
+    [InlineData("N6782A", "", true, true)]
+    [InlineData("N6761A", "2UA", false, false)]
+    public void RangesDependOnModuleAndOption(string model, string options, bool auto, bool ten)
+    {
+        var module = new N6705Module(1, model, options);
+        Assert.Equal(auto, module.AutoRange);
+        Assert.Equal(ten, module.TenMicroamps);
+    }
+
+    [Fact]
+    public void RefusesOtherInstrumentsBeforeOtherCommands()
+    {
+        var io = new Instrument();
+        io.Responses["*IDN"] = "Other,Model,SN,Fw";
+        Assert.Throws<InvalidDataException>(() => new N6705(io));
+        Assert.Equal(["*IDN?"], io.Commands);
+        Assert.True(io.Closed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CapturesBigEndianMinMaxAndReopensDlogInVoltageFirstOrder(bool eom)
+    {
+        var io = new Instrument { Eom = eom, Bytes = Block(.000002f, .000001f, .000006f, 3.3f, 3.2f, 3.4f) };
+        using var device = new N6705(io);
+        var record = Recording(device.Channels[0]);
+        device.Capture(record, default);
+        Assert.Contains("SENS:ELOG:CURR:RANG:AUTO ON,(@1)", io.Commands);
+        Assert.Contains("SENS:ELOG:CURR:RANG:AUTO? (@1)", io.Commands);
+        Assert.Contains("TRIG:ELOG:SOUR IMM,(@1)", io.Commands);
+        Assert.Contains("ABOR:ELOG (@1)", io.Commands);
+        Assert.DoesNotContain(io.Commands, c => c.StartsWith("OUTP") || c == "*RST" || c.StartsWith("CURR "));
+        Assert.Equal("SWAP", io.Responses["FORM:BORD"]);
+        Assert.Equal("ASC", io.Responses["FORM"]);
+        var window = record.Window(.5);
+        Assert.Equal(5, window.Points.Length);
+        Assert.Equal(10, window.Count);
+        Assert.Equal(.1024, window.Period);
+        Assert.Equal(.512, window.Time(0), 6);
+        Assert.Equal(.0000066, window.Points[0].Power, 10);
+        var saved = PowerLog.Open(record.Path!);
+        Assert.Equal(10, saved.Count);
+        Assert.Equal(3, saved.Traces.Length);
+        Assert.Equal(3.3f, saved.Traces[0][0]);
+        Assert.Equal(3.2f, saved.Traces[0].Lower![0]);
+        Assert.Equal(.000006f, saved.Traces[1].Upper![0]);
+        Assert.Equal(window.Points[0].Power, saved.Traces[2][0]);
+    }
+
+    [Fact]
+    public void FixedRangeIsExplicitAndOverloadDoesNotBecomeZero()
+    {
+        var io = new Instrument { Bytes = Block(9.91E37f, .000001f, 9.91E37f) };
+        using var device = new N6705(io);
+        var record = Recording(device.Channels[0], ElogQuantity.Current, ElogRange.Micro10);
+        device.Capture(record, default);
+        Assert.Contains("SENS:ELOG:CURR:RANG:AUTO OFF,(@1)", io.Commands);
+        Assert.Contains("SENS:ELOG:CURR:RANG 1E-05,(@1)", io.Commands);
+        Assert.Equal(10, record.Window(12).Invalid);
+        Assert.Equal(.00001, record.Window(12).Amperes);
+        var trace = Assert.Single(PowerLog.Open(record.Path!).Traces);
+        Assert.True(double.IsNaN(trace[0]));
+    }
+
+    [Fact]
+    public void FailedRangeReadbackStopsBeforeTriggerAndRestoresFormat()
+    {
+        var io = new Instrument { RejectAuto = true };
+        using var device = new N6705(io);
+        Assert.Throws<InvalidOperationException>(() => device.Capture(Recording(device.Channels[0]), default));
+        Assert.DoesNotContain("INIT:ELOG (@1)", io.Commands);
+        Assert.Equal("ASC", io.Responses["FORM"]);
+        Assert.Equal("SWAP", io.Responses["FORM:BORD"]);
+    }
+
+    [Fact]
+    public void DisconnectDoesNotRetryOrWriteToBrokenSession()
+    {
+        var io = new Instrument { Disconnect = true };
+        using var device = new N6705(io);
+        var record = Recording(device.Channels[0]);
+        Assert.Throws<IOException>(() => device.Capture(record, default));
+        Assert.True(io.Closed);
+        Assert.Equal("FETC:ELOG? 1000,(@1)", io.Commands.Last());
+        Assert.Throws<ObjectDisposedException>(() => device.Output(device.Channels[0]));
+    }
+
+    [Fact]
+    public void VoltageOnlyOnNonconsecutiveChannelHasNoCurrentOrPower()
+    {
+        var io = new Instrument { Bytes = Block(3, 2, 4) };
+        using var device = new N6705(io);
+        var record = Recording(device.Channels[1], ElogQuantity.Voltage, ElogRange.Maximum);
+        device.Capture(record, default);
+        Assert.Contains("SENS:ELOG:FUNC:CURR OFF,(@3)", io.Commands);
+        Assert.Contains("FETC:ELOG? 1000,(@3)", io.Commands);
+        Assert.DoesNotContain(io.Commands, c => c.Contains("CURR:RANG"));
+        Assert.True(float.IsNaN(record.Window(1).Points[0].Power));
+        var volts = Assert.Single(PowerLog.Open(record.Path!).Traces);
+        Assert.Equal(3, volts.Slot);
+        Assert.Equal("V", volts.Unit);
+        Assert.Equal(2f, volts.Lower![0]);
+    }
+
+    [Fact]
+    public void CancelAfterFirstBatchKeepsMeasurementsAndClosesFile()
+    {
+        using var stop = new CancellationTokenSource();
+        var record = Recording(new(1, "N6781A", ""), ElogQuantity.Current);
+        Directory.CreateDirectory(_folder);
+        record.Record(.001024, null, () => { stop.Cancel(); return Block(0, 0, 0); }, stop.Token);
+        Assert.Equal(12, PowerLog.Open(record.Path!).Count);
+        Assert.Equal(12, record.Window(6).Count);
+        using var file = File.Open(record.Path!, FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.True(file.Length > 0);
+    }
+
+    [Fact]
+    public void StopsOnBrokenRecordAndAbortsLogger()
+    {
+        var io = new Instrument { Bytes = [10, 13, 10, 0] };
+        using var device = new N6705(io);
+        var record = Recording(device.Channels[0]);
+        Assert.Throws<InvalidDataException>(() => device.Capture(record, default));
+        Assert.Contains("ABOR:ELOG (@1)", io.Commands);
+        Assert.Null(record.Path);
+    }
+
+    [Fact]
+    public void PreventsUnsupportedMeasurementModes()
+    {
+        var io = new Instrument();
+        using var device = new N6705(io);
+        Assert.Throws<ArgumentException>(() => device.Capture(Recording(device.Channels[1]), default));
+        Assert.Throws<ArgumentException>(() => device.Capture(Recording(device.Channels[1], ElogQuantity.Current), default));
+        Assert.DoesNotContain(io.Commands, c => c.Contains("ELOG"));
+        var noLogger = new Instrument();
+        noLogger.Responses["*OPT"] = "\"055\"";
+        using var disabled = new N6705(noLogger);
+        Assert.Throws<InvalidOperationException>(() => disabled.Capture(Recording(disabled.Channels[0]), default));
+    }
+
+    [Fact]
+    public void ExplicitOutputCommandRechecksSettingsPriorityAndCoupling()
+    {
+        var io = new Instrument();
+        using var device = new N6705(io);
+        var m = device.Channels[0];
+        Assert.Throws<ArgumentException>(() => device.Apply(m, 6, 1));
+        var saved = device.Apply(m, 3.8, .2);
+        Assert.Contains("CURR:LIM 0.2,(@1)", io.Commands);
+        Assert.False(saved.Enabled);
+        io.Responses["OUTP:COUP:CHAN"] = "1,2";
+        Assert.Throws<InvalidOperationException>(() => device.Switch(m, true, saved));
+        io.Responses["OUTP:COUP:CHAN"] = "0";
+        io.Responses["FUNC"] = "CURR";
+        Assert.Throws<InvalidOperationException>(() => device.Apply(m, 3, 1));
+        io.Responses["FUNC"] = "VOLT";
+        io.Responses["VOLT"] = "4";
+        Assert.Throws<InvalidOperationException>(() => device.Switch(m, true, saved));
+        Assert.DoesNotContain(io.Commands, c => c.StartsWith("OUTP "));
+        var enabled = device.Switch(m, true, device.Output(m));
+        Assert.True(enabled.Enabled);
+        Assert.Throws<InvalidOperationException>(() => device.Apply(m, 2, 2));
+        Assert.False(device.Switch(m, false, enabled).Enabled);
+    }
+
+    [Fact]
+    public async Task SocketPreservesNewlinesInsideFragmentedBinaryResponse()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new N6705Socket("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var peer = await listener.AcceptTcpClientAsync();
+        var request = Task.Run(() => client.Block("FETC:ELOG? 1000,(@1)"));
+        var stream = peer.GetStream();
+        using var reader = new StreamReader(stream);
+        Assert.Equal("FETC:ELOG? 1000,(@1)", await reader.ReadLineAsync());
+        foreach (byte b in new byte[] { 35, 49, 52, 0, 10, 13, 10, 10 }) await stream.WriteAsync(new byte[] { b });
+        Assert.Equal(new byte[] { 0, 10, 13, 10 }, await request);
+    }
+}

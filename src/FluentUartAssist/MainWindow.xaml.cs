@@ -200,6 +200,8 @@ public sealed partial class MainWindow : Window
         ResetJLinkCatalog();
         SavePreferences();
         _closed = true;
+        _nRefresh.Stop();
+        _nDevice?.Dispose();
         _gerberLoad?.Cancel();
         _gerberDrawing?.Cancel();
         foreach (TabViewItem item in DrawingTabs.TabItems)
