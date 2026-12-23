@@ -1452,7 +1452,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon x:Name="NModeIcon" Glyph="&#xE945;" FontSize="15"/><TextBlock x:Name="NModeLabel" Text="实时采集"/></StackPanel>
                     </ToggleButton>
                     <Grid Grid.Column="2" x:Name="NToolbar" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" Visibility="Collapsed">
-                        <ComboBox x:Name="NChannel" Width="172" PlaceholderText="通道与模块" AutomationProperties.Name="选择仪器通道"/>
+                        <ComboBox x:Name="NChannel" Width="172" VerticalAlignment="Center" PlaceholderText="通道与模块" AutomationProperties.Name="选择仪器通道"/>
                         <TextBlock x:Name="NStatus" Grid.Column="1" TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
                         <Button x:Name="NReview" Grid.Column="2" Content="分析记录" Click="NReviewClick"/>
                         <Button x:Name="NRun" Grid.Column="3" MinWidth="92" Content="开始采集" Click="NRunClick"/>
@@ -1534,6 +1534,9 @@
                                 </Grid>
                                 <Button x:Name="NConnect" Content="连接仪器" HorizontalAlignment="Stretch" Click="NConnectClick"/>
                                 <TextBlock x:Name="NMessage" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                                <HyperlinkButton x:Name="NUsbDownload" Visibility="Collapsed" Content="下载 Keysight IO Libraries Suite ↗"
+                                                 Padding="0,3" FontSize="13" ToolTipService.ToolTip="打开是德科技官方下载页，安装 64 位 VISA 和 USBTMC 驱动"
+                                                 NavigateUri="https://www.keysight.com/cn/content/lib/software-detail/computer-software/io-libraries-suite-downloads-2175637.html"/>
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
                                     <TextBlock Text="输出设置" FontWeight="SemiBold" VerticalAlignment="Center"/>

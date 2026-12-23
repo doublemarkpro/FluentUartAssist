@@ -67,7 +67,6 @@ public sealed partial class MainWindow
             if (PowerLayout.Visibility == Visibility.Visible && NLive.Visibility == Visibility.Visible) NDraw();
         };
         NBusChanged();
-        NControls();
     }
 
     private void NSave()
@@ -111,6 +110,7 @@ public sealed partial class MainWindow
         NHost.Visibility = ShowFlash(!usb);
         NUsb.Visibility = NScan.Visibility = ShowFlash(usb);
         NMessage.Text = usb ? "使用 64 位 VISA，刷新后选择 USB 设备。" : "通过 TCP 5025 连接，仅查询仪器与模块。";
+        NControls();
     }
 
     private async Task NWork(Func<Task> action)
@@ -141,7 +141,7 @@ public sealed partial class MainWindow
         var resources = await Task.Run(N6705.FindUsb);
         NUsb.ItemsSource = resources;
         NUsb.SelectedIndex = resources.Length == 0 ? -1 : 0;
-        NMessage.Text = resources.Length == 0 ? "未发现 USBTMC 设备，请检查数据线和 VISA。" : "请选择 6705 对应的 VISA 地址。";
+        NMessage.Text = resources.Length == 0 ? "未发现设备，请检查 USB 数据线、64 位 VISA 和 USBTMC 驱动后刷新。" : "请选择 6705 对应的 VISA 地址。";
     });
 
     private void NDrop()
@@ -247,6 +247,7 @@ public sealed partial class MainWindow
             NModeIcon.Glyph = running ? "\uE945" : "\uE72B";
         }
         NBus.IsEnabled = NUsb.IsEnabled = NHost.IsEnabled = NScan.IsEnabled = !connected && !_nBusy;
+        NUsbDownload.Visibility = ShowFlash(NBus.SelectedIndex == 1 && !connected);
         NChannel.IsEnabled = connected && !running && !_nBusy;
         NIdentity.Text = _nDevice is { } device ? $"{device.Model} · {device.Serial}" : "未连接";
         ToolTipService.SetToolTip(NIdentity, NIdentity.Text);
