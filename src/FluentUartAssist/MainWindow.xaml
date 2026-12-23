@@ -855,14 +855,14 @@
                     <TextBlock x:Name="FlashTitle" Text="固件烧录" Style="{StaticResource PageHeading}"/>
                     <ComboBox Grid.Column="1" x:Name="FlashKind" VerticalAlignment="Center" Width="218" SelectionChanged="SwitchFlash" AutomationProperties.Name="烧录平台">
                         <ComboBoxItem Content="MSP430 · TI FET"/><ComboBoxItem Content="STM32 · ST-LINK"/>
-                        <ComboBoxItem Content="STM32 · J-Flash"/><ComboBoxItem Content="C2000 · TI XDS"/>
+                        <ComboBoxItem Content="STM32 · J-Link / J-Flash"/><ComboBoxItem Content="C2000 · TI XDS"/>
                         <ComboBoxItem Content="STM32 · J-Link / Cube"/>
                     </ComboBox>
                     <TextBlock Grid.Column="2" x:Name="FlashTarget" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     <AutoSuggestBox Grid.Column="2" x:Name="JLinkDevice" Width="245" HorizontalAlignment="Right" VerticalAlignment="Center"
                                     Visibility="Collapsed" PlaceholderText="搜索型号，如 L431" AutomationProperties.Name="搜索 J-Link 连接型号"
                                     QueryIcon="Find" MaxSuggestionListHeight="368" TextMemberPath="Name" UpdateTextOnSelect="False"
-                                    ToolTipService.ToolTip="输入 STM32 型号或片段筛选，选择后点击「连接」测试 SWD。烧录仍需配置 .jflash 工程。"
+                                    ToolTipService.ToolTip="选择完整型号，用 J-Link Commander 直接烧录 BIN / HEX。也可点击「连接」单独测试 SWD。"
                                     TextChanged="JLinkDeviceChanged" QuerySubmitted="JLinkQuerySubmitted" GotFocus="JLinkDeviceFocused">
                         <AutoSuggestBox.ItemTemplate>
                             <DataTemplate x:DataType="core:JLinkTarget">
@@ -892,13 +892,20 @@
                 </Grid>
                 <ScrollViewer Grid.Row="1" x:Name="FlashSurface" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
                     <Grid x:Name="FlashBody" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
-                        <Grid x:Name="FlashModes" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Grid x:Name="FlashModes" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="12">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <ToggleButton x:Name="FlashBoth" Content="完整烧录" Tag="2" Click="FlashPreset" MinWidth="92"/>
                                 <ToggleButton x:Name="FlashJustBoot" Content="仅 BOOT" Tag="1" Click="FlashPreset" MinWidth="88"/>
                                 <ToggleButton x:Name="FlashJustApp" Content="仅 APP" Tag="0" Click="FlashPreset" MinWidth="88"/>
                             </StackPanel>
                             <TextBlock Grid.Column="1" x:Name="FlashSummary" Style="{StaticResource Caption}" VerticalAlignment="Center" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Grid.Column="1" x:Name="StLinkBar" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Visibility="Collapsed">
+                                <TextBlock Text="连接模式" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="StModeQuick" Width="144" AutomationProperties.Name="ST-LINK 连接模式" SelectionChanged="ChangeStConnection"/>
+                                <TextBlock Text="SWD" Margin="4,0,0,0" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="StRateQuick" Width="132" AutomationProperties.Name="SWD 频率上限" SelectionChanged="ChangeStConnection"
+                                          ToolTipService.ToolTip="选择不高于此值的最高支持频率。自动沿用工具默认值。"/>
+                            </StackPanel>
                         </Grid>
                         <Grid Grid.Row="1" x:Name="FlashFiles" ColumnDefinitions="*,*" ColumnSpacing="10" Height="178">
                             <Grid x:Name="DspMap" Style="{StaticResource Panel}" RowDefinitions="Auto,*,Auto" Padding="12,9,12,12" Visibility="Collapsed">
@@ -2469,6 +2476,10 @@
                                         <Button Grid.Column="1" Content="浏览" VerticalAlignment="Bottom" Click="PickFlash" Tag="tool"/>
                                     </Grid>
                                     <ComboBox x:Name="FlashPageLayout" Header="内部 Flash 布局（从 0x08000000 连续编号）" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+                                    <Grid x:Name="StLinkSettings" ColumnDefinitions="*,*" ColumnSpacing="8" Visibility="Collapsed">
+                                        <ComboBox x:Name="StModeSettings" Header="连接模式" HorizontalAlignment="Stretch" SelectionChanged="ChangeStConnection"/>
+                                        <ComboBox x:Name="StRateSettings" Grid.Column="1" Header="SWD 频率上限" HorizontalAlignment="Stretch" SelectionChanged="ChangeStConnection"/>
+                                    </Grid>
                                     <Grid x:Name="FlashMsp" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="5">
                                         <ComboBox x:Name="FlashInterface" Header="接口" SelectedIndex="0" HorizontalAlignment="Stretch">
                                             <ComboBoxItem Content="JTAG / SBW"/><ComboBoxItem Content="JTAG"/><ComboBoxItem Content="SBW"/>

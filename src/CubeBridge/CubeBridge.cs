@@ -12,6 +12,8 @@ internal static class CubeBridge
     {
         [FieldOffset(0)] public int Port;
         [FieldOffset(76)] public int Mode;
+        [FieldOffset(80)] public int Reset;
+        [FieldOffset(192)] public int Frequency;
         [FieldOffset(200)] public int Shared;
     }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool SetDllDirectory(string directory);
@@ -27,7 +29,23 @@ internal static class CubeBridge
         return Marshal.PtrToStringAnsi(IntPtr.Add(p, offset), length).Split('\0')[0].Trim().Replace('\t', ' ');
     }
 
-    static void Inspect(string requested)
+    // CubeProgrammer_API.h debugConnectParameters.freq starts at offset 88.
+    // Its SWD table follows the 12 JTAG rates and the JTAG count.
+    static int SelectFrequency(IntPtr ptr, int limit)
+    {
+        int count = Marshal.ReadInt32(ptr, 188);
+        if (count < 1 || count > 12) throw new Exception("探针未返回有效 SWD 频率表，请选择自动。");
+        int best = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int rate = Marshal.ReadInt32(ptr, 140 + i * 4);
+            if (rate > best && rate <= limit) best = rate;
+        }
+        if (best == 0) throw new Exception("探针不支持该频率或更低频率，请调高 SWD 频率上限。");
+        return best;
+    }
+
+    static void Inspect(string requested, int mode, int limit)
     {
         setLoadersPath("./.");
         IntPtr list;
@@ -43,9 +61,17 @@ internal static class CubeBridge
                 if (requested != "" && !String.Equals(sn, requested, StringComparison.OrdinalIgnoreCase)) continue;
                 var p = (Probe)Marshal.PtrToStructure(ptr, typeof(Probe));
                 p.Port = 1;
-                p.Mode = 1; // SWD hot plug
+                p.Mode = mode;
+                p.Reset = mode == 2 ? 1 : 0; // hardware reset for Under Reset
+                if (limit > 0)
+                {
+                    p.Frequency = SelectFrequency(ptr, limit);
+                    Console.WriteLine("SWD\t{0}", p.Frequency);
+                }
                 p.Shared = 0;
-                if (connectStLink(p) != 0) throw new Exception("ST-LINK 未能通过 SWD 热连接目标，请检查供电和接线。");
+                if (connectStLink(p) != 0) throw new Exception(mode == 2
+                    ? "Under Reset 连接失败，请检查 NRST、供电和 SWD 接线，或降低频率。"
+                    : "ST-LINK 连接失败，请检查供电和 SWD 接线，或降低频率。");
                 try
                 {
                     IntPtr info = getDeviceGeneralInf(), map;
@@ -77,9 +103,13 @@ internal static class CubeBridge
         Console.OutputEncoding = new UTF8Encoding(false);
         try
         {
-            if (args.Length != 1 || !File.Exists(Api) || !SetDllDirectory(Environment.CurrentDirectory))
+            if (args.Length != 3 || !File.Exists(Api) || !SetDllDirectory(Environment.CurrentDirectory))
                 throw new Exception("请检查 CubeProgrammer x64 安装目录。");
-            Inspect(args[0]);
+            int mode = args[1] == "NORMAL" ? 0 : args[1] == "HOTPLUG" ? 1 : args[1] == "UR" ? 2 : -1;
+            int limit;
+            if (mode < 0 || !int.TryParse(args[2], out limit) || limit < 0 || limit > 24000)
+                throw new Exception("无效的 ST-LINK 连接参数。");
+            Inspect(args[0], mode, limit);
             return 0;
         }
         catch (Exception e) { Console.WriteLine("ERROR\t" + e.Message); return 1; }

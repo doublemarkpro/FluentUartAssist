@@ -19,6 +19,15 @@ public sealed partial class FlashPlan
             Details.Add(Target);
         }
         var connect = new List<string> { "-c", st ? "port=SWD" : "port=JLINK" };
+        if (st)
+        {
+            connect.Add("mode=" + StLinkConnection.ModeName(o));
+            if (o.StMode == StLinkMode.UnderReset) connect.Add("reset=HWrst");
+            int rate = o.Detected?.SelectedKHz ?? o.SwdKHz;
+            if (rate > 0) connect.Add("freq=" + rate);
+            ConnectionInfo = $"SWD · {StLinkConnection.Modes[(int)o.StMode]} · {StLinkConnection.RateLabel(rate)}";
+            Details.Add(ConnectionInfo);
+        }
         if (st && o.Probe.Length > 0)
         {
             if (!Regex.IsMatch(o.Probe, @"\A[0-9A-Fa-f]{1,32}\z")) throw new InvalidDataException("ST-LINK 序列号应为十六进制。");
@@ -62,11 +71,19 @@ public sealed partial class FlashPlan
 
     private string JFlashPart(FlashOptions o, bool connectOnly)
     {
-        if (connectOnly && string.IsNullOrWhiteSpace(o.Config))
+        if (o.Config.Length == 0)
         {
             string model = o.Model.Trim().ToUpperInvariant();
             if (!Regex.IsMatch(model, @"\ASTM32[A-Z0-9][A-Z0-9_-]{2,40}\z"))
-                throw new InvalidDataException("请在顶部输入 J-Link 支持的 STM32 型号，或在设置中选择 .jflash 工程。连接测试无需固件。");
+                throw new InvalidDataException("请选择完整的 STM32 型号，或在设置中选择 .jflash 工程。");
+            if (!connectOnly)
+            {
+                if (o.DirectTarget is not { } device || device.Name != model)
+                    throw new InvalidDataException("请从当前 J-Link 型号库中选择完整的芯片型号。");
+                if (Blocks.Length != 0 && (device.FlashKiB <= 0 ||
+                    Blocks[^1].End > StmFlash.Start + device.FlashKiB * 1024L))
+                    throw new InvalidDataException($"固件超出 {model} 型号库中可确认的内部 Flash 范围。请核对型号、基址和容量。");
+            }
             return model;
         }
         if (!o.Config.EndsWith(".jflash", StringComparison.OrdinalIgnoreCase))
@@ -86,10 +103,11 @@ public sealed partial class FlashPlan
     private void BuildJFlash(FlashOptions o, MspStep steps, List<Slot> files, bool offline)
     {
         bool connectOnly = steps == MspStep.None;
+        bool direct = o.Config.Length == 0;
         string part = JFlashPart(o, connectOnly);
-        if (files.Any(s => s.File.Path.Contains(','))) throw new InvalidDataException("固件路径不能含逗号。");
-        Target = $"J-Flash · {part}";
-        if (!offline && (connectOnly || (steps & (MspStep.Erase | MspStep.Blank)) != 0))
+        if (!direct && files.Any(s => s.File.Path.Contains(','))) throw new InvalidDataException("固件路径不能含逗号。");
+        Target = direct ? $"J-Link · {part}" : $"J-Flash · {part}";
+        if (!offline && (direct || connectOnly || (steps & (MspStep.Erase | MspStep.Blank)) != 0))
         {
             string tool = Path.Combine(Path.GetDirectoryName(o.Tool)!, "JLink.exe");
             if (!File.Exists(tool)) throw new FileNotFoundException("未找到同目录的 JLink.exe，请检查 SEGGER J-Link 安装路径。", tool);
@@ -110,10 +128,15 @@ public sealed partial class FlashPlan
         if (o.Probe.Length > 0) project.Add("-usb" + o.Probe);
         project.Add("-openprj" + o.Config);
         string[] commander = [.. options, "-AutoConnect", "1", .. probe, "-CommandFile"];
-        if (steps.HasFlag(MspStep.Erase))
+        // LoadFile may erase changed sectors itself. Apply the same BOOT and
+        // shared-sector checks even for a standalone direct write.
+        bool download = direct && steps.HasFlag(MspStep.Write);
+        if (steps.HasFlag(MspStep.Erase) || download)
         {
             var map = StmErase.Project(part,o.Layout);
             var pages = StmErase.Select(o,map,Blocks);
+            if (direct && pages[^1].End > StmFlash.Start + o.DirectTarget!.FlashKiB * 1024L)
+                throw new InvalidDataException("所选擦除布局超出可确认的内部 Flash 范围，请核对型号和扇区大小。");
             var script = new StringBuilder();
             for (int i = 0; i < pages.Length; i++)
             {
@@ -124,25 +147,42 @@ public sealed partial class FlashPlan
             string label = "扇区 " + StmFlash.Describe(pages.Select(p=>p.Index).ToArray());
             Details.Add(label + "\n" + script);
             Warning = $"J-Link Commander · SWD · {label}\n{script}请核对芯片与扇区，扇区内其他数据会丢失。";
-            Commands.Add(new(MspStep.Erase,label,commander,null,script.ToString()));
+            if (steps.HasFlag(MspStep.Erase))
+                Commands.Add(new(MspStep.Erase,label,commander,null,script.ToString()));
+            if (download)
+                Warning += "\nCommander 写入时可自动擦除涉及的扇区并校验。请确认所选型号与实物一致。";
+        }
+        if (direct)
+        {
+            ConnectionInfo = $"J-Link Commander · SWD 1000 kHz · {o.DirectTarget!.Detail}";
+            Details.Add(ConnectionInfo);
         }
         foreach (var step in MspWorkflow.Order.Where(s => steps.HasFlag(s)))
         {
-            if (step is MspStep.Write or MspStep.Verify)
+            if (step == MspStep.Blank || direct && step == MspStep.Verify)
+            {
+                foreach (var file in files)
+                    foreach (var block in file.File.Blocks)
+                        Commands.Add(new(step, $"{file.Name} · 0x{block.Address:X8}", commander,
+                            new(block.Address, block.Data.Length, step == MspStep.Verify ? block.Data : null),
+                            $"SaveBin \"{{output}}\" 0x{block.Address:X8} 0x{block.Data.Length:X}"));
+            }
+            else if (direct && step == MspStep.Write)
+            {
+                // One sparse image so a second LoadFile cannot erase part of the first.
+                Commands.Add(new(step, string.Join(" + ", files.Select(f => f.Name)), commander,
+                    Commander: "LoadFile image.hex", Download: Blocks));
+            }
+            else if (step is MspStep.Write or MspStep.Verify)
             {
                 foreach (var slot in files)
                     Commands.Add(new(step, slot.Name, [.. project, "-open" + slot.JPath,
                         step == MspStep.Write ? "-program" : "-verify", "-exit"]));
             }
-            else if (step == MspStep.Blank)
-            {
-                foreach (var file in files)
-                    foreach (var block in file.File.Blocks)
-                        Commands.Add(new(step, file.Name, commander, new(block.Address,block.Data.Length,null),
-                            $"SaveBin \"{{output}}\" 0x{block.Address:X8} 0x{block.Data.Length:X}"));
-            }
             else if (step == MspStep.Reset)
-                Commands.Add(new(step, "启动应用", [..project,"-startapp","-exit"]));
+                Commands.Add(direct
+                    ? new(step, "复位运行", commander, Commander: "Reset\r\nGo")
+                    : new(step, "启动应用", [..project, "-startapp", "-exit"]));
         }
     }
 

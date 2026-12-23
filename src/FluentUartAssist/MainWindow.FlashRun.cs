@@ -34,14 +34,14 @@ public sealed partial class MainWindow
     private async Task ExecuteFlash(string tag, (int Start, int End)? read = null)
     {
         if (_closed || _exiting || _flashTask != null) return;
-        if (tag == "Identify" && Searchable)
+        if (tag != "preview" && Searchable)
         {
             string model = JLinkDevice.Text.Trim();
             if (_jlinkQuery != null || model.Length == 0 || JLinkCatalog.IsPartial(_jlinkTargets, model))
             {
                 JLinkDevice.Focus(FocusState.Programmatic);
                 SuggestJLinkDevices();
-                FlashLine("请先选定完整 STM32 型号，再测试连接。连接测试无需 BIN / HEX。", "提示");
+                FlashLine("请先选定完整 STM32 型号。连接测试无需 BIN / HEX。", "提示");
                 return;
             }
             JLinkDevice.IsSuggestionListOpen = false;
@@ -82,8 +82,10 @@ public sealed partial class MainWindow
             FlashLine($"{FlashKind.SelectionBoxItem} · {verb} · {DateTime.Now:yyyy-MM-dd}");
             if (o.Backend == FlashBackend.CubeStLink && !offline)
             {
+                FlashLine($"SWD · {StLinkConnection.Modes[(int)o.StMode]} · {StLinkConnection.RateLabel(o.SwdKHz)} · {StConnectionNote(o.StMode)}");
                 FlashStatus.Text = "读取芯片与扇区…";
                 var detected = await StmDevice.Inspect(o, token);
+                if (detected.SelectedKHz is int khz) FlashLine($"探针所选 SWD 频率 · {khz} kHz");
                 FlashTarget.Text = detected.Label;
                 ToolTipService.SetToolTip(FlashTarget,detected.Label);
                 FlashLine(detected.Label, "成功");
@@ -95,6 +97,18 @@ public sealed partial class MainWindow
                     return;
                 }
                 o = o with { Detected = detected, Probe = detected.Probe };
+            }
+            if (o.Backend == FlashBackend.JFlash && o.Config.Length == 0 && !offline && op != FlashOperation.Identify)
+            {
+                // A restored profile or a manually typed name is only a search term
+                // until matched against this installation's current Commander list.
+                FlashStatus.Text = "核对 J-Link 型号…";
+                var devices = await Task.Run(() => JLinkCatalog.ReadAsync(o.Tool, token), token);
+                var device = devices.FirstOrDefault(d => d.Name.Equals(o.Model, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidDataException("本机 J-Link 型号库未找到该完整型号，请重新选择。");
+                _jlinkTargets = devices;
+                o = o with { DirectTarget = device, Tool = Path.Combine(Path.GetDirectoryName(o.Tool)!, "JLink.exe") };
+                FlashLine($"J-Link Commander · {device.Name} · {device.Detail} · SWD 1000 kHz");
             }
             using var plan = await Task.Run(() => FlashPlan.Prepare(o, op, offline), token);
             if (IsMsp) flow?.CheckImage(plan.Blocks);
@@ -131,7 +145,9 @@ public sealed partial class MainWindow
             if (selfTest) files += $"\n串口  {serial!.Options.PortName}  ·  {(query == "" ? "监听" : "发送 " + query)}";
             if (!msp && flow?.Has(MspStep.Erase | MspStep.Write) == true)
             {
-                string connection = IsDsp ? plan.ConnectionInfo : $"{o.Config}\n{o.Probe}";
+                string connection = IsDsp ? plan.ConnectionInfo : string.Join("\n",
+                    new[] { plan.ConnectionInfo, o.Config, o.Probe.Length > 0 ? "SN " + o.Probe : "请只连接一支探针" }
+                        .Where(s => s.Length > 0));
                 if (IsDsp) connection += "\n使用当前 TI 工具的默认 Flash 时钟设置，请确认与板卡相符。";
                 string caution = $"请核对实际芯片与探针。{(plan.Warning.Length > 0 ? plan.Warning : "仅执行所选步骤，写入前不会自动擦除。")}\n{connection}";
                 if (!await ConfirmFlash($"{verb} · {plan.Target}", $"{caution.Trim()}\n\n{files}\n\n工具  {o.Tool}", "确认执行"))
@@ -188,7 +204,7 @@ public sealed partial class MainWindow
                 }, p => UpdateFlashProgress(flow!, p), token);
             }
             verified = flow?.Has(MspStep.Verify) == true;
-            if (op == FlashOperation.Identify && o.Backend == FlashBackend.JFlash && o.Config.Length == 0)
+            if (o.Backend == FlashBackend.JFlash && o.Config.Length == 0)
                 RememberJLinkModel(o.Model.ToUpperInvariant());
             FlashProgress.Value = 100;
             FlashPercent.Text = "100%";

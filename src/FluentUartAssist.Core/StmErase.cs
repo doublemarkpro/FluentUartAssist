@@ -4,18 +4,23 @@ namespace FluentUartAssist.Core;
 
 public static class StmErase
 {
-    // Only unambiguous single-bank parts. Never infer a dual-bank mode from a family name.
+    // Only fixed erase geometries. Never infer an option-byte-dependent bank mode.
     public static StmDevice Project(string part, StmLayout layout)
     {
         var m = Regex.Match(part, @"^STM32F(10[123]|40[57]|41[57])[A-Z]([468BCEG])(?:[A-Z][0-9])?$", RegexOptions.IgnoreCase);
         int kib = m.Groups[2].Value.ToUpperInvariant() switch
         { "4" => 16, "6" => 32, "8" => 64, "B" => 128, "C" => 256, "E" => 512, "G" => 1024, _ => 0 };
         bool f1 = m.Groups[1].Value.StartsWith("10");
-        if (m.Success && (f1 ? kib <= 512 : kib >= 512))
+        var l431 = Regex.Match(part, @"^STM32L431([CKR][BC]|VC)(?:[A-Z][0-9])?$", RegexOptions.IgnoreCase);
+        bool u5a5 = Regex.IsMatch(part, @"^STM32U5A5[A-Z]J(?:[A-Z][0-9])?$", RegexOptions.IgnoreCase);
+        if (l431.Success || u5a5 || m.Success && (f1 ? kib <= 512 : kib >= 512))
         {
-            var expected = f1 ? kib <= 128 ? StmLayout.Page1K : StmLayout.Page2K : StmLayout.Mixed16;
+            if (l431.Success) kib = char.ToUpperInvariant(l431.Groups[1].Value[1]) == 'C' ? 256 : 128;
+            if (u5a5) kib = 4096;
+            var expected = u5a5 ? StmLayout.Page8K : l431.Success ? StmLayout.Page2K :
+                f1 ? kib <= 128 ? StmLayout.Page1K : StmLayout.Page2K : StmLayout.Mixed16;
             if (layout != StmLayout.Unset && layout != expected)
-                throw new InvalidDataException($"手动布局与 {part} 工程不符，请切换为自动识别并核对芯片。");
+                throw new InvalidDataException($"手动布局与 {part} 不符，请切换为自动识别并核对芯片。");
             layout = expected;
         }
         else if (layout == StmLayout.Unset)

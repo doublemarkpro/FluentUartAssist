@@ -4,6 +4,31 @@ using System.Text.RegularExpressions;
 
 namespace FluentUartAssist.Core;
 
+// Numeric values follow CubeProgrammer_API.h debugConnectMode.
+public enum StLinkMode { Normal = 0, HotPlug = 1, UnderReset = 2 }
+
+public static class StLinkConnection
+{
+    public static readonly int[] Rates = [0, 24000, 8000, 4000, 3300, 2000, 1800, 1200, 1000, 950, 480, 240, 125, 100, 50, 25, 15, 5];
+    public static readonly string[] Modes = ["正常连接", "热连接", "Under Reset"];
+    public static string RateLabel(int khz) => khz == 0 ? "自动" : $"{khz} kHz";
+
+    public static string ModeName(FlashOptions options)
+    {
+        if (!Rates.Contains(options.SwdKHz)) throw new InvalidDataException("请选择有效的 SWD 频率。");
+        return options.StMode switch
+        {
+            StLinkMode.Normal => "NORMAL",
+            StLinkMode.HotPlug => "HOTPLUG",
+            StLinkMode.UnderReset => "UR",
+            _ => throw new InvalidDataException("请选择有效的 ST-LINK 连接模式。")
+        };
+    }
+
+    public static string[] BridgeArguments(FlashOptions options) =>
+        [options.Probe, ModeName(options), options.SwdKHz.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+}
+
 public sealed record StmPage(int Index, int Start, int Size)
 {
     public int End => checked(Start + Size);
@@ -11,6 +36,7 @@ public sealed record StmPage(int Index, int Start, int Size)
 
 public sealed record StmDevice(string Name, int Id, string Probe, StmPage[] Pages)
 {
+    public int? SelectedKHz { get; init; }
     public string Label => $"{Name} · ID 0x{Id:X3} · {Pages.Sum(p => p.Size) / 1024} KiB · {Pages.Length} 扇区";
 
     public static StmDevice Parse(string output)
@@ -37,7 +63,11 @@ public sealed record StmDevice(string Name, int Id, string Probe, StmPage[] Page
         int bytes = sorted.Sum(p => p.Size);
         if (capacity != bytes && capacity * 1024L != bytes)
             throw new InvalidDataException("设备容量与扇区表不匹配，已停止。");
-        return new(chip[3], id, chip[1], sorted);
+        var rate = lines.SingleOrDefault(l => l.StartsWith("SWD\t"));
+        if (rate == null) return new(chip[3], id, chip[1], sorted);
+        if (!int.TryParse(rate[4..], out int khz) || khz is < 1 or > 24000)
+            throw new InvalidDataException("探针返回的 SWD 频率无效。");
+        return new(chip[3], id, chip[1], sorted) { SelectedKHz = khz };
     }
 
     public int[] Sectors(IEnumerable<FlashBlock> data)
@@ -76,7 +106,7 @@ public sealed record StmDevice(string Name, int Id, string Probe, StmPage[] Page
             CreateNoWindow = true,
             UseShellExecute = false
         };
-        info.ArgumentList.Add(o.Probe);
+        foreach (var argument in StLinkConnection.BridgeArguments(o)) info.ArgumentList.Add(argument);
         using var child = Process.Start(info) ?? throw new IOException("无法启动 STM32 识别进程。");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
@@ -90,6 +120,9 @@ public sealed record StmDevice(string Name, int Id, string Probe, StmPage[] Page
         }
         string text = await read;
         if (child.ExitCode != 0) throw new IOException(text.Split("ERROR\t").Skip(1).LastOrDefault()?.Trim() ?? "CubeProgrammer 识别失败，请检查 x64 版本。");
-        return Parse(text);
+        var detected = Parse(text);
+        if (o.SwdKHz > 0 && (detected.SelectedKHz == null || detected.SelectedKHz > o.SwdKHz))
+            throw new IOException("无法确认所选 SWD 频率，请检查 CubeBridge 版本和探针。");
+        return detected;
     }
 }

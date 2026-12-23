@@ -67,12 +67,15 @@ public static partial class JLinkCatalog
         devices.Length != 0 && !devices.Any(d => d.Name.Equals(model, StringComparison.OrdinalIgnoreCase)) &&
         Search(devices, model, []).Length != 0;
 
+    public static bool IsCommander(string path) =>
+        string.Equals(Path.GetFileName(path), "JLink.exe", StringComparison.OrdinalIgnoreCase);
+
     public static async Task<JLinkTarget[]> ReadAsync(string tool, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(tool) || tool.StartsWith(@"\\", StringComparison.Ordinal) ||
-            !Path.GetFileName(tool).Equals("JFlash.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(tool))
-            throw new FileNotFoundException("请在设置中选择本机 SEGGER 安装目录的 JFlash.exe。");
+            !(IsCommander(tool) || Path.GetFileName(tool).Equals("JFlash.exe", StringComparison.OrdinalIgnoreCase)) || !File.Exists(tool))
+            throw new FileNotFoundException("请在设置中选择本机 SEGGER 安装目录的 JLink.exe 或 JFlash.exe。");
         string commander = Path.Combine(Path.GetDirectoryName(tool)!, "JLink.exe");
         if (!File.Exists(commander)) throw new FileNotFoundException("同目录未找到 JLink.exe，请检查 J-Link 软件包。");
         string folder = Directory.CreateTempSubdirectory("FluentBench-Devices-").FullName;

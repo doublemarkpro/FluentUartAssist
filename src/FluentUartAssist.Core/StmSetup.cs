@@ -10,8 +10,12 @@ public static class StmSetup
         string tool = options.Tool;
         string expected = FlashPlan.Exe(backend);
         if (!Path.IsPathFullyQualified(tool) || !File.Exists(tool) ||
-            !Path.GetFileName(tool).Equals(expected, StringComparison.OrdinalIgnoreCase))
+            !(Path.GetFileName(tool).Equals(expected, StringComparison.OrdinalIgnoreCase) ||
+              backend == FlashBackend.JFlash && options.Config.Length == 0 && JLinkCatalog.IsCommander(tool)))
+        {
+            if (backend == FlashBackend.JFlash && options.Config.Length == 0) expected = "JLink.exe 或 JFlash.exe";
             return $"未找到 {expected}，请安装对应软件后点击「查找工具」或浏览选择。";
+        }
 
         var folder = Path.GetDirectoryName(tool)!;
         if (backend == FlashBackend.JFlash)
@@ -19,7 +23,7 @@ public static class StmSetup
             if (!File.Exists(Path.Combine(folder, "JLink.exe")))
                 return "已找到 JFlash.exe，同目录缺少 JLink.exe，请安装完整的 J-Link 软件包。";
             const string ready = "已找到 JFlash.exe 和 JLink.exe。";
-            if (options.Config.Length == 0) return ready + "可按型号测试连接，写入需选择 .jflash 工程。";
+            if (options.Config.Length == 0) return "已找到 JLink.exe。可按型号测试连接或直接烧录 BIN / HEX，无需工程。";
             if (!options.Config.EndsWith(".jflash", StringComparison.OrdinalIgnoreCase) ||
                 !Path.IsPathFullyQualified(options.Config) || !File.Exists(options.Config))
                 return ready + "请重新选择本机的 .jflash 工程。";

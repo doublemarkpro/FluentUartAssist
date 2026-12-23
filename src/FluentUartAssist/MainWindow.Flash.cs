@@ -56,11 +56,14 @@ public sealed partial class MainWindow
             if (!_closed) FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true);
         });
         FlashPageLayout.ItemsSource = StmFlash.LayoutNames;
+        StModeSettings.ItemsSource = StModeQuick.ItemsSource = StLinkConnection.Modes;
+        StRateSettings.ItemsSource = StRateQuick.ItemsSource = StLinkConnection.Rates.Select(StLinkConnection.RateLabel).ToArray();
         FlashPageLayout.SelectionChanged += (_, _) => ClearStmCheck();
         // A detached flash page can stay visible while its project is changed in Settings.
         FlashConfig.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) =>
         {
             ClearStmCheck();
+            if (!_flashUpdating && _flashKind == FlashBackend.JFlash) ConfigureStepNames(FlashBackend.JFlash);
             RefreshFlash();
         });
         FlashTool.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) =>
@@ -125,6 +128,8 @@ public sealed partial class MainWindow
     {
         DspProbe = IsDsp ? (C2000Probe)DspAdapter.SelectedIndex : null,
         RecentModels = _flashKind == FlashBackend.JFlash ? _recentModels : [],
+        StMode = (StLinkMode)StModeSettings.SelectedIndex,
+        SwdKHz = StLinkConnection.Rates[Math.Max(0, StRateSettings.SelectedIndex)],
         StepWorkflow = true, Layout = (StmLayout)Math.Max(0, FlashPageLayout.SelectedIndex),
         Steps = SelectedSteps, Scope = SelectedArea, RangeStart = _customFrom, RangeEnd = _customTo,
         SerialCheck = FlashSerial.IsChecked == true, Query = FlashQuery.Text, Match = FlashMatch.Text, Timeout = FlashTimeout.Text
@@ -164,16 +169,21 @@ public sealed partial class MainWindow
         FlashSaved.Text = "按当前会话保存在本机。";
         bool msp = IsMsp, dsp = kind == FlashBackend.C2000, j = kind == FlashBackend.JFlash;
         var p = _flashProfiles.GetValueOrDefault(kind);
-        FlashToolTitle.Text = msp ? "TI MSPDebugStack · 32 位" : FlashPlan.Exe(kind);
+        FlashToolTitle.Text = msp ? "TI MSPDebugStack · 32 位" : j ? "JLink.exe / JFlash.exe" : FlashPlan.Exe(kind);
         FlashTool.Text = p?.Tool ?? "";
         FlashConfig.Text = p?.Config ?? "";
-        FlashConfig.PlaceholderText = j ? "J-Flash 工程 (.jflash)，仅测连接可留空" : "自定义目标配置 (.ccxml)";
+        FlashConfig.PlaceholderText = j ? "可选 .jflash 工程，留空时按芯片型号直烧" : "自定义目标配置 (.ccxml)";
         _recentModels = j ? p?.RecentModels ?? [] : [];
         JLinkDevice.Text = j ? p?.Model ?? "" : "";
         ClearStmCheck();
         CheckStmSetup.Visibility = StmSetupPane.Visibility = ShowFlash(!msp && !dsp);
         CubeDownload.Visibility = ShowFlash(!j);
         StDriverDownload.Visibility = ShowFlash(kind == FlashBackend.CubeStLink);
+        bool st = kind == FlashBackend.CubeStLink;
+        StLinkBar.Visibility = StLinkSettings.Visibility = ShowFlash(st);
+        FlashSummary.Visibility = ShowFlash(!st);
+        SetStConnection(st && p != null && Enum.IsDefined(p.StMode) ? (int)p.StMode : (int)StLinkMode.HotPlug,
+            st && p != null ? Math.Max(0, Array.IndexOf(StLinkConnection.Rates, p.SwdKHz)) : 0);
         JLinkDownload.Visibility = ShowFlash(kind != FlashBackend.CubeStLink);
         FlashMsp.Visibility = FlashExpected.Visibility = FlashArea.Visibility = FlashRead.Visibility = ShowFlash(msp);
         FlashModes.Visibility = FlashBootCard.Visibility = UseApp.Visibility = FlashMerge.Visibility = ShowFlash(!dsp);
@@ -183,7 +193,7 @@ public sealed partial class MainWindow
         FlashVendor.Visibility = ShowFlash(!msp);
         FlashId.Visibility = ShowFlash(!dsp);
         FlashId.Content = j ? "连接" : "识别";
-        ToolTipService.SetToolTip(FlashId, j ? "测试 SWD 连接，无需固件。连接可能暂停或复位目标，测试后释放探针。" : "识别芯片");
+        if (!st) ToolTipService.SetToolTip(FlashId, j ? "测试 SWD 连接，无需固件。连接可能暂停或复位目标，测试后释放探针。" : "识别芯片");
         FlashFetTools.Visibility = ShowFlash(msp);
         FetStatus.Visibility = Visibility.Collapsed;
         DspSettings.Visibility = ShowFlash(dsp);
@@ -197,10 +207,10 @@ public sealed partial class MainWindow
         FlashHint.Text = kind switch
         {
             FlashBackend.Msp430 => "识别会复位并暂停芯片。外部供电时请连接电压检测线。仅操作主存储区。",
-            FlashBackend.JFlash => "安装 SEGGER J-Link 软件包和 USB 驱动，选择 JFlash.exe。工程留空时可在烧录页搜索型号测试连接。写入需匹配的 .jflash 工程及有效的 J-Flash 授权。",
+            FlashBackend.JFlash => "安装 SEGGER 软件包和驱动。留空工程，在烧录页选择完整型号，用 JLink.exe 直烧 BIN / HEX。使用 .jflash 工程时请选择 JFlash.exe 并确认授权。无法自动确定擦除布局时请手动核对。",
             FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。选 XDS 探针后自动生成单芯片配置，请仅连接一支探针。特殊接线或多探针请使用自定义配置。",
             FlashBackend.CubeJLink => "安装 STM32CubeProgrammer x64 和 J-Link USB 驱动。仅连接一支探针，通过 SWD 操作，无需 .jflash 工程。",
-            _ => "安装 STM32CubeProgrammer x64 和 ST-LINK 驱动，选择 bin 目录中的 CLI。无需 ST-LINK Utility。通过 SWD 热连接读取芯片与扇区，多探针时请指定序列号。"
+            _ => StConnectionHint()
         };
         if (kind == FlashBackend.CubeJLink)
             FlashHint.Text += " 请对照 CubeProgrammer 的扇区表选择布局。仅支持从 0 连续编号的内部 Flash，擦除前请复核扇区。";
@@ -250,7 +260,9 @@ public sealed partial class MainWindow
                 .Concat(Find(ti, "uniflash*", @"deskdb\content\TICloudAgent\win\ccs_base\DebugServer\bin\DSLite.exe"))
                 .Concat(Find(ti, "ccs*", @"ccs\ccs_base\DebugServer\bin\DSLite.exe")),
             FlashBackend.JFlash => Find(Path.Combine(pf, "SEGGER"), "JLink*", "JFlash.exe")
-                .Concat(Find(Path.Combine(x86, "SEGGER"), "JLink*", "JFlash.exe")),
+                .Concat(Find(Path.Combine(x86, "SEGGER"), "JLink*", "JFlash.exe"))
+                .Concat(Find(Path.Combine(pf, "SEGGER"), "JLink*", "JLink.exe"))
+                .Concat(Find(Path.Combine(x86, "SEGGER"), "JLink*", "JLink.exe")),
             _ => DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed).Select(d => Path.Combine(d.RootDirectory.FullName, @"Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe")).Where(File.Exists)
         };
     }
@@ -348,6 +360,12 @@ public sealed partial class MainWindow
         bool small = width < 795;
         FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && width > 680);
         bool enterDevice = _flashKind == FlashBackend.JFlash && string.IsNullOrWhiteSpace(FlashConfig.Text);
+        bool wrapSt = width < 735;
+        Grid.SetRow(StLinkBar, wrapSt ? 1 : 0);
+        Grid.SetColumn(StLinkBar, wrapSt ? 0 : 1);
+        Grid.SetColumnSpan(StLinkBar, wrapSt ? 2 : 1);
+        StLinkBar.Margin = new Thickness(0, wrapSt ? 7 : 0, 0, 0);
+        StLinkBar.HorizontalAlignment = wrapSt ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         JLinkDevice.Visibility = ShowFlash(enterDevice);
         if (enterDevice) JLinkDevice.Width = Math.Clamp(width - (width > 680 ? 535 : 425), 110, 280);
         FlashTarget.Visibility = ShowFlash(!enterDevice && width > 690);
@@ -404,8 +422,9 @@ public sealed partial class MainWindow
         {
             string selection = o.Slots switch { 2 => "BOOT → APP", 1 => "仅 BOOT", 0 => "仅 APP", _ => "未选择" };
             FlashVendor.Text = dsp ? "选中步骤顺序执行，单击卡片执行单项" : selection + "  ·  " + (o.Backend == FlashBackend.JFlash ?
-                o.Config.Length == 0 ? "连接无需固件，烧录需工程" : "按固件地址擦除" :
-                o.Layout == StmLayout.Unset ? o.Backend == FlashBackend.CubeStLink ? "自动识别芯片与扇区" : "请在设置中选择 Flash 布局" : StmFlash.LayoutNames[(int)o.Layout]);
+                o.Config.Length == 0 ? "Commander · 按型号直烧" : "J-Flash · 工程烧录" :
+                o.Backend == FlashBackend.CubeStLink ? StConnectionNote(o.StMode) :
+                o.Layout == StmLayout.Unset ? "请在设置中选择 Flash 布局" : StmFlash.LayoutNames[(int)o.Layout]);
             ToolTipService.SetToolTip(FlashVendor, FlashVendor.Text);
             if (dsp) RenderDspMap(o.Model, null);
         }

@@ -92,7 +92,9 @@ public sealed partial class MainWindow
             _ => "擦除映像涉及的整个扇区"
         });
         ToolTipService.SetToolTip(_stepCards[MspStep.Write].Button, kind == FlashBackend.C2000 ?
-            "TI 编程并内部校验，不执行擦除" : "仅写入，不执行擦除");
+            "TI 编程并内部校验，不执行擦除" :
+            kind == FlashBackend.JFlash && string.IsNullOrWhiteSpace(FlashConfig.Text) ?
+                "Commander 写入时可能自动擦除涉及的扇区，写入后内部校验" : "仅写入，不执行擦除");
     }
 
     private void RenderDspMap(string model, C2000Image? image)
@@ -229,6 +231,7 @@ public sealed partial class MainWindow
 
     private void EnableFlash(bool enable)
     {
+        StModeQuick.IsEnabled = StRateQuick.IsEnabled = StModeSettings.IsEnabled = StRateSettings.IsEnabled = enable;
         FlashKind.IsEnabled = FlashId.IsEnabled = FlashRead.IsEnabled = DspChip.IsEnabled =
             JLinkDevice.IsEnabled = DspAdapter.IsEnabled = FlashDsp.IsEnabled = FlashDspProbe.IsEnabled =
             FlashStart.IsEnabled = FlashClear.IsEnabled = FlashOperations.IsEnabled = FlashSettingsLink.IsEnabled =

@@ -101,7 +101,7 @@ public sealed partial class MainWindow
             0 => "本机型号库无匹配项，可输入完整型号或检查 J-Link 版本。",
             1 when suggestions[0].Name.Equals(text, StringComparison.OrdinalIgnoreCase) => suggestions[0].Detail,
             40 => "显示前 40 个型号，请继续输入筛选。",
-            _ => $"匹配 {suggestions.Length} 个型号，选中后点击「连接」。"
+            _ => $"匹配 {suggestions.Length} 个型号，选中后可连接或直烧。"
         };
     }
 }

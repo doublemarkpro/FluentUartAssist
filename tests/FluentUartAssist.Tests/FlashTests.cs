@@ -157,10 +157,11 @@ public sealed class FlashTests : IDisposable
     {
         var o = Plan(backend, Save("a b.bin", [0,1]));
         using var plan = FlashPlan.Prepare(o with { Layout = StmLayout.Page1K }, FlashOperation.Program, true);
-        Assert.Equal(new[] { "-c", port, "--skipErase", "-d", o.File, "0x08000000" }, plan.Commands[2].Arguments);
+        string[] connect = backend == FlashBackend.CubeStLink ? ["-c", port, "mode=HOTPLUG"] : ["-c", port];
+        Assert.Equal([.. connect, "--skipErase", "-d", o.File, "0x08000000"], plan.Commands[2].Arguments);
         using var verify = FlashPlan.Prepare(o, FlashOperation.Verify, true);
         var command = Assert.Single(verify.Commands);
-        Assert.Equal(new[] { "-c", port, "-u", "0x08000000", "0x2" }, command.Arguments);
+        Assert.Equal([.. connect, "-u", "0x08000000", "0x2"], command.Arguments);
         command.Readback!.Check([0,1]);
         Assert.Throws<IOException>(() => command.Readback.Check([0,2]));
     }

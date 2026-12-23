@@ -9,6 +9,10 @@ public sealed record FlashOptions(FlashBackend Backend, string Tool, string Conf
     [System.Text.Json.Serialization.JsonIgnore]
     public StmDevice? Detected { get; init; }
     public StmLayout Layout { get; init; }
+    public StLinkMode StMode { get; init; } = StLinkMode.HotPlug;
+    public int SwdKHz { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public JLinkTarget? DirectTarget { get; init; }
     public C2000Probe? DspProbe { get; init; }
     public string[] RecentModels { get; init; } = [];
     // Preserve user-supplied CCXML paths in profiles saved before the probe selector existed.
@@ -43,7 +47,7 @@ public sealed partial class FlashPlan : IDisposable
         _ => "STM32_Programmer_CLI.exe"
     };
 
-    // Retain read-only handles until the vendor exits. Firmware and project never need temporary copies.
+    // Retain read-only handles for the selected files until the vendor exits.
     private void Hold(string file)
     {
         if (!Path.IsPathFullyQualified(file)) throw new InvalidDataException("请选择文件的完整路径。");
@@ -65,7 +69,8 @@ public sealed partial class FlashPlan : IDisposable
         {
             string exe = Exe(o.Backend);
             if (!Path.GetFileName(o.Tool).Equals(exe, StringComparison.OrdinalIgnoreCase) &&
-                !(msp && Path.GetFileName(o.Tool).Equals("MSP430-TI.dll", StringComparison.OrdinalIgnoreCase)))
+                !(msp && Path.GetFileName(o.Tool).Equals("MSP430-TI.dll", StringComparison.OrdinalIgnoreCase)) &&
+                !(o.Backend == FlashBackend.JFlash && o.Config.Length == 0 && JLinkCatalog.IsCommander(o.Tool)))
                 throw new InvalidDataException($"请指定本机可信的 {exe}。");
             Hold(o.Tool);
         }

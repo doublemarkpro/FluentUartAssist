@@ -17,7 +17,8 @@ public sealed record FlashReadCheck(int Address, int Length, byte[]? Expected, i
     }
 }
 
-public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments, FlashReadCheck? Readback = null, string? Commander = null)
+public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments, FlashReadCheck? Readback = null,
+    string? Commander = null, FlashBlock[]? Download = null)
 {
     public async Task RunAsync(string exe, Action<string> report)
     {
@@ -28,14 +29,21 @@ public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments
         var temp = Readback != null || Commander != null ? Directory.CreateTempSubdirectory("FluentBench-").FullName : null;
         var output = Readback == null ? null : Path.Combine(temp!, "read.bin");
         var script = Commander == null ? null : Path.Combine(temp!, "range.jlink");
+        var image = Download == null ? null : Path.Combine(temp!, "image.hex");
         try
         {
+            // Use fixed ASCII file names relative to an isolated directory.
+            // Neither a firmware path nor user-entered text goes into Commander scripts.
+            using var lockedImage = image == null ? null :
+                await Task.Run(() => StageImage(image, Download!)).ConfigureAwait(false);
             if (script != null)
             {
-                File.WriteAllText(script, Commander!.Replace("{output}",output ?? "") + "\r\nExit\r\n");
-                info.ArgumentList.Add(script);
+                info.WorkingDirectory = temp!;
+                File.WriteAllText(script, Commander!.Replace("{output}", "read.bin") + "\r\nExit\r\n");
+                info.ArgumentList.Add(Path.GetFileName(script));
             }
             else if (output != null) info.ArgumentList.Add(output);
+            using var lockedScript = script == null ? null : File.OpenRead(script);
             using var child = Process.Start(info) ?? throw new IOException("无法启动烧录工具。");
             async Task Drain(StreamReader input)
             {
@@ -45,7 +53,7 @@ public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments
             await Task.WhenAll(Drain(child.StandardOutput), Drain(child.StandardError), child.WaitForExitAsync()).ConfigureAwait(false);
             if (child.ExitCode != 0)
             {
-                string hint = Step == MspStep.None && Commander != null
+                string hint = Commander != null
                     ? "请核对芯片型号、J-Link 序列号、目标供电和 SWD 接线。"
                     : "请核对驱动、工程和授权，检查实际芯片状态。";
                 throw new IOException($"{Label} · 厂商工具返回 {child.ExitCode}。{hint}");
@@ -56,8 +64,24 @@ public sealed record FlashCommand(MspStep Step, string Label, string[] Arguments
         {
             if (output != null) File.Delete(output);
             if (script != null) File.Delete(script);
+            if (image != null) File.Delete(image);
             if (temp != null) Directory.Delete(temp);
         }
+    }
+
+    private static FileStream StageImage(string path, FlashBlock[] blocks)
+    {
+        byte[] hex = System.Text.Encoding.ASCII.GetBytes(MspImage.ToHex(blocks, StmFlash.End));
+        using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            file.Write(hex);
+        var locked = File.OpenRead(path);
+        try
+        {
+            if (!FirmwareFile.ReadLimited(path, hex.Length).AsSpan().SequenceEqual(hex))
+                throw new IOException("直烧映像已改变，已停止。");
+            return locked;
+        }
+        catch { locked.Dispose(); throw; }
     }
 }
 

@@ -1,12 +1,49 @@
 using System.Management;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
     private int _stmCheck;
+
+    private static string StConnectionNote(StLinkMode mode) => mode switch
+    {
+        StLinkMode.Normal => "正常连接会复位并暂停芯片",
+        StLinkMode.UnderReset => "Under Reset 需接 NRST，会复位芯片",
+        _ => "热连接识别时不主动复位"
+    };
+
+    private string StConnectionHint() =>
+        "安装 STM32CubeProgrammer x64 和 ST-LINK 驱动，选择 bin 目录中的 CLI。无需 ST-LINK Utility。" +
+        StConnectionNote((StLinkMode)StModeSettings.SelectedIndex) + "。手动频率取探针支持且不超过上限的最高档，自动沿用工具默认值。";
+
+    private void SetStConnection(int mode, int rate)
+    {
+        StModeSettings.SelectedIndex = StModeQuick.SelectedIndex = mode;
+        StRateSettings.SelectedIndex = StRateQuick.SelectedIndex = rate;
+        if (_flashKind == FlashBackend.CubeStLink)
+            ToolTipService.SetToolTip(FlashId, StConnectionNote((StLinkMode)mode));
+    }
+
+    private void ChangeStConnection(object sender, SelectionChangedEventArgs args)
+    {
+        if (_flashUpdating || _flashTask != null || _flashKind != FlashBackend.CubeStLink ||
+            sender is not ComboBox { SelectedIndex: >= 0 } source) return;
+        _flashUpdating = true;
+        try
+        {
+            SetStConnection(source == StModeQuick ? source.SelectedIndex : StModeSettings.SelectedIndex,
+                source == StRateQuick ? source.SelectedIndex : StRateSettings.SelectedIndex);
+            FlashHint.Text = StConnectionHint();
+        }
+        finally { _flashUpdating = false; }
+        ClearStmCheck();
+        RefreshFlash();
+        SaveFlashProfiles();
+    }
 
     private void ClearStmCheck()
     {
