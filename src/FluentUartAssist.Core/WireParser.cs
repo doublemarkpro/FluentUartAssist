@@ -82,6 +82,9 @@ public sealed record FrameSpec
 
 public sealed record WireFrame(DateTime Time, byte[] Bytes, string Status, DecodedValue[] Values)
 {
+    // One-based source range for a pasted log. Live and plain HEX frames have no source line.
+    public int FirstLine { get; init; }
+    public int LastLine { get; init; }
     public FrameLayout? Layout { get; init; }
     public bool Valid => Status == "正常";
 }

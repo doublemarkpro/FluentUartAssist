@@ -1837,11 +1837,19 @@
                         <Button Grid.Column="3" x:Name="WireToggle" Content="监听串口 RX" Style="{StaticResource AccentButtonStyle}" Click="ToggleWire"/>
                         <Button Grid.Column="4" Content="清空" Click="ClearWire"/>
                     </Grid>
-                    <Grid x:Name="WireManual" Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
-                        <TextBox x:Name="WireInput" FontFamily="Consolas" PlaceholderText="输入 HEX，可分段或多帧连续输入" MaxLength="196608"/>
-                        <Button Grid.Column="1" Content="解析 HEX" Click="TestWire"/>
-                        <Button Grid.Column="2" Content="导入协议…" Click="ImportProtocol" ToolTipService.ToolTip="从本地文件导入帧规则、分支和字段"/>
-                        <Button Grid.Column="3" Width="34" Padding="0" AutomationProperties.Name="更多协议操作" ToolTipService.ToolTip="导出、恢复和示例">
+                    <Grid x:Name="WireManual" Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                        <TextBox x:Name="WireInput" FontFamily="Consolas" PlaceholderText="输入纯 HEX，或粘贴带调试文字的日志" MaxLength="196608"
+                                 AcceptsReturn="True" MaxHeight="96" TextWrapping="Wrap" IsSpellCheckEnabled="False"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="HEX 或混合日志"/>
+                        <Button Grid.Column="1" Content="解析 HEX" Click="TestWire" ToolTipService.ToolTip="仅解析十六进制和空白符，支持分段输入和连续多帧"/>
+                        <Button Grid.Column="2" x:Name="WireExtract" Click="ExtractWire" ToolTipService.ToolTip="按当前协议从整段日志提取报文，保留纯 HEX 分段缓存">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE71C;" FontSize="14"/>
+                                <TextBlock Text="智能提取"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="3" Content="导入协议…" Click="ImportProtocol" ToolTipService.ToolTip="从本地文件导入帧规则、分支和字段"/>
+                        <Button Grid.Column="4" Width="34" Padding="0" AutomationProperties.Name="更多协议操作" ToolTipService.ToolTip="导出、恢复和示例">
                             <FontIcon Glyph="&#xE712;" FontSize="16"/>
                             <Button.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
@@ -1852,6 +1860,9 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
+                        <TextBlock x:Name="WireExtractInfo" Grid.Row="1" Grid.ColumnSpan="5" Visibility="Collapsed" Margin="0,7,0,0"
+                                   FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                   ToolTipService.ToolTip="忽略数统计未计入报文字节的非空白字符，包含日志文字、分隔符和帧外数据。列表显示最近 100 帧。"/>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="2*,3*" ColumnSpacing="10">
@@ -1866,7 +1877,7 @@
                         </ListView>
                         <Grid x:Name="WireEmpty" Grid.Row="1" RowDefinitions="*,Auto" RowSpacing="6" VerticalAlignment="Center" IsHitTestVisible="False">
                             <ContentControl Style="{StaticResource WorkspaceArt}" Template="{StaticResource ProtocolArt}"/>
-                            <TextBlock Grid.Row="1" Text="等待解析完整帧" Style="{StaticResource EmptyCaption}"/>
+                            <TextBlock Grid.Row="1" x:Name="WireEmptyLabel" Text="等待解析完整帧" Style="{StaticResource EmptyCaption}"/>
                         </Grid>
                         <TextBox Grid.Row="2" x:Name="WireBytes" FontFamily="Consolas" FontSize="13" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="66" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="解转义后的帧"/>
                     </Grid>

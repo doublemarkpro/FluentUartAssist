@@ -11,16 +11,16 @@ public sealed partial class MainWindow
     private WireParser? _offline;
     private string WirePath => LocalFiles.PathFor($"protocol-{_slot}.json");
     private readonly Lock _wireLock = new();
-    private readonly Queue<WireFrame> _recent = new();
+    private WireHistory _streamHistory = new();
+    private WireHistory? _extracted;
+    private CancellationTokenSource? _extracting;
     private WireFrame[] _displayFrames = [];
-    private PollMonitor _wireTrend = new();
-    private readonly Dictionary<string, PollMonitor> _branchTrends = [];
     private FrameLayout? _shownLayout;
     private PayloadField[] _shownFields = [];
     private LogConsumer? _wireRun;
     private PollCsv? _wireFile;
     private Task _wireDrain = Task.CompletedTask;
-    private long _wireCount, _wireErrors, _wireAt;
+    private long _wireAt;
     private bool _wireRendering;
 
     private void OpenWire(object sender, RoutedEventArgs args)
@@ -69,13 +69,9 @@ public sealed partial class MainWindow
 
     private void ClearWire(object sender, RoutedEventArgs args)
     {
-        lock (_wireLock)
-        {
-            _wireCount = _wireErrors = 0;
-            _recent.Clear();
-            _wireTrend = new();
-            _branchTrends.Clear();
-        }
+        _extracting?.Cancel();
+        _extracted = null;
+        lock (_wireLock) _streamHistory = new();
         _offline = new(_wireSpec);
         WireHold.IsChecked = false;
         RefreshWire();
@@ -84,21 +80,7 @@ public sealed partial class MainWindow
     private void AcceptFrame(WireFrame frame)
     {
         _wireFile?.Append(frame);
-        lock (_wireLock)
-        {
-            _wireCount++;
-            if (!frame.Valid) _wireErrors++;
-            else if (frame.Layout is { Fields.Length: > 0 } branch)
-            {
-                _wireTrend.Append(frame.Time, frame.Values.Take(_wireSpec.Fields.Length));
-                if (!_branchTrends.TryGetValue(branch.Name, out var monitor))
-                    _branchTrends.Add(branch.Name, monitor = new());
-                monitor.Append(frame.Time, frame.Values.Skip(_wireSpec.Fields.Length));
-            }
-            else _wireTrend.Append(frame.Time, frame.Values);
-            if (_recent.Count >= 100) _recent.Dequeue();
-            _recent.Enqueue(frame);
-        }
+        lock (_wireLock) _streamHistory.Add(frame, _wireSpec.Fields.Length);
     }
 
     private void TestWire(object sender, RoutedEventArgs args)
@@ -106,6 +88,7 @@ public sealed partial class MainWindow
         try
         {
             _offline!.Feed(CheckAlgorithm.Input(WireInput.Text, true), DateTime.Now, AcceptFrame);
+            _extracted = null;
             WireHold.IsChecked = false;
             RefreshWire();
         }
@@ -126,7 +109,7 @@ public sealed partial class MainWindow
 
     private async void ToggleWire(object sender, RoutedEventArgs args)
     {
-        if (_wireChoosing) return;
+        if (_wireChoosing || _extracting != null) return;
         if (_wireRun != null) { await StopWire(); return; }
         WireToggle.IsEnabled = false;
         try
@@ -185,7 +168,7 @@ public sealed partial class MainWindow
         if (_wireRun == null || Environment.TickCount64 < _wireAt) return;
         _wireAt = Environment.TickCount64 + 160;
         if (_wireRun.Completion.IsCompleted) { _ = StopWire(); return; }
-        if (WireLayout.Visibility == Visibility.Visible && WireHold.IsChecked != true && Interlocked.Read(ref _wireCount) != _lastDrawn)
+        if (WireLayout.Visibility == Visibility.Visible && WireHold.IsChecked != true && Interlocked.Read(ref _streamHistory.Count) != _lastDrawn)
             RefreshWire();
     }
 
@@ -196,16 +179,19 @@ public sealed partial class MainWindow
         long bad;
         lock (_wireLock)
         {
-            _lastDrawn = _wireCount;
-            bad = _wireErrors;
-            _displayFrames = _recent.Reverse().ToArray();
+            var history = _extracted ?? _streamHistory;
+            _lastDrawn = history.Count;
+            bad = history.Errors;
+            _displayFrames = history.Recent.Reverse().ToArray();
         }
-        WireTotals.Text = $"{_lastDrawn} 帧  ·  {bad} 异常" + (_offline is { Pending: > 0 } ? $"  ·  缓存 {_offline.Pending} B" : "");
+        ShowExtractionInfo();
+        WireTotals.Text = $"{_lastDrawn} 帧  ·  {bad} 异常" + (_extracted == null && _offline is { Pending: > 0 } ? $"  ·  缓存 {_offline.Pending} B" : "");
         _wireRendering = true;
         WireRows.ItemsSource = _displayFrames.Select(f =>
-            $"{f.Time:HH:mm:ss.fff}  {f.Bytes.Length} B  {f.Status}" +
+            $"{WireSource(f)}  {f.Bytes.Length} B  {f.Status}" +
             (!f.Valid || _wireSpec.Layouts.Length == 0 ? "" : "  ·  " + (f.Layout?.Name ?? "未匹配分支"))).ToArray();
-        WireRows.SelectedIndex = _displayFrames.Length > 0 ? 0 : -1;
+        int selected = _extracted == null ? 0 : Math.Max(0, Array.FindIndex(_displayFrames, f => f.Valid));
+        WireRows.SelectedIndex = _displayFrames.Length > 0 ? selected : -1;
         WireEmpty.Visibility = ShowFlash(_displayFrames.Length == 0);
         _wireRendering = false;
         ShowWireValues();
@@ -249,8 +235,11 @@ public sealed partial class MainWindow
         if (WireField.SelectedItem is not string name || _shownFields.FirstOrDefault(f => f.Name == name) is not { } field) return;
         TrendPoint[] values;
         lock (_wireLock)
+        {
+            var history = _extracted ?? _streamHistory;
             values = _shownLayout != null && _shownLayout.Fields.Contains(field)
-                ? _branchTrends.GetValueOrDefault(_shownLayout.Name)?.Trend(name) ?? [] : _wireTrend.Trend(name);
+                ? history.Branches.GetValueOrDefault(_shownLayout.Name)?.Trend(name) ?? [] : history.Trend.Trend(name);
+        }
         DrawSeries(values, field.Unit, WireCanvas, WireRange, WireValue);
     }
 }

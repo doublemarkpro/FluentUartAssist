@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.17.0 更新说明](docs/发布说明-2.17.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.18.0 更新说明](docs/发布说明-2.18.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -97,6 +97,8 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```
 
 帧头是 `AA 55`，设备地址为 1，功能码为 3，数据区长 4 字节。`41 CC 00 00` 按 Float32、ABCD 字节序解析为 **25.5 °C**。末尾 `7C 64` 是 CRC-16/MODBUS 校验值。
+
+遇到带时间戳、RX/TX 标识和调试文字的串口日志，直接粘贴整段，点[智能提取](docs/使用指南.md#智能提取报文)。程序用当前协议识别跨行报文和连续多帧，标出原文行号及异常原因。「解析 HEX」仍可分段输入纯十六进制数据。
 
 <details>
 <summary>查看协议解析截图（连续输入 15 帧不同温度的示例数据）</summary>
@@ -223,7 +225,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.17.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.18.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。
