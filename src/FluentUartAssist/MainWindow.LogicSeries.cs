@@ -10,9 +10,10 @@ public sealed partial class MainWindow
     private LiveStrip? _seriesOverview;
     private SeriesPage? _seriesPage;
     private LogicViewport? _requestedPage;
+    private LogicViewport? _drawnSeriesView;
+    private bool SeriesViewPending => _series != null && _drawnSeriesView != CurrentView;
     private CancellationTokenSource? _seriesRead;
     private string _seriesState = "概览";
-    private bool _refreshSeriesPulse;
 
     private LogicCapture? VisibleDetail => _series == null ? _capture :
         _seriesPage is { } page && page.Covers(CurrentView) ? page.Detail : null;
@@ -26,6 +27,8 @@ public sealed partial class MainWindow
         _series = null;
         _seriesOverview = null;
         _seriesPage = null;
+        _drawnSeriesView = null;
+        _focusLane = null;
         _seriesState = "概览";
     }
 
@@ -33,7 +36,6 @@ public sealed partial class MainWindow
     {
         _requestedPage = null;
         _seriesRead?.Cancel();
-        _refreshSeriesPulse = false;
         if (_closed) _pulseRead?.Cancel();
         else HidePulse();
     }
@@ -61,29 +63,36 @@ public sealed partial class MainWindow
     }
 
     // The timeline and markers outlive each page. Only the signal data changes on a pan.
-    private async void LoadSeriesPage(LogicSeries series, LogicViewport view)
+    private bool PrepareSeriesPage(LogicSeries series, LogicViewport view)
     {
-        if (_requestedPage == view) return;
+        if (_requestedPage == view) return _seriesPage?.Covers(view) == true;
         _seriesRead?.Cancel();
         _requestedPage = view;
-        if (_seriesOverview is { } all && view.Width == series.Count && series.Count > SampleTiming.MaxDepth)
-            _seriesPage = new(view, null, all);
-        if (_seriesPage?.Covers(view) == true)
+        if (SeriesPage.Cached(view, _seriesPage, _seriesOverview) is { } ready)
         {
+            _seriesPage = ready;
             ShowSeriesState();
-            return;
+            return true;
         }
+        LoadSeriesPage(series, view);
+        return false;
+    }
+
+    private async void LoadSeriesPage(LogicSeries series, LogicViewport view)
+    {
         using var read = _seriesRead = new();
         var token = read.Token;
-        ShowSeriesState("读取中…");
         try
         {
-            await Task.Delay(36, token);
-            var page = await Task.Run(() => series.Page(view, token), token);
+            // Start immediately. Delay the indicator, not the read, on quick jumps.
+            var load = Task.Run(() => series.Page(view, token), token);
+            if (await Task.WhenAny(load, Task.Delay(150, token)) != load &&
+                !token.IsCancellationRequested && !_closed && view == CurrentView)
+                ShowSeriesState("读取中…");
+            var page = await load;
             if (_closed || token.IsCancellationRequested || series != _series) return;
             if (view != CurrentView) { _requestedPage = null; return; }
             _seriesPage = page;
-            _refreshSeriesPulse = true;
             ShowSeriesState();
             ScheduleLogicDraw();
         }
@@ -92,8 +101,20 @@ public sealed partial class MainWindow
         {
             if (!token.IsCancellationRequested && !_closed && series == _series)
             {
-                ShowSeriesState("读取失败");
-                Notify("当前视窗无法读取。" + ex.Message, InfoBarSeverity.Warning);
+                if (view != CurrentView) { _requestedPage = null; return; }
+                // Keep hit testing and measurements aligned with the visible trace.
+                var fallback = _drawnSeriesView ?? new LogicViewport(0, series.Count);
+                if (_seriesPage?.Covers(fallback) != true)
+                {
+                    fallback = new(0, series.Count);
+                    _seriesPage = new(fallback, null, _seriesOverview);
+                }
+                (_left, _right) = fallback;
+                _requestedPage = fallback;
+                _focusLane = null;
+                ShowSeriesState();
+                ScheduleLogicDraw();
+                Notify("目标区间读取失败，已保留可用波形。" + ex.Message, InfoBarSeverity.Warning);
             }
         }
         finally { if (_seriesRead == read) _seriesRead = null; }

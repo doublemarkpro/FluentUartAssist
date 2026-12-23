@@ -153,6 +153,7 @@ public sealed partial class MainWindow
         EndChannelMove(false);
         _series = series;
         _seriesOverview = overview;
+        if (series != null) ClearLogicPlot();
         ToolTipService.SetToolTip(LogicDecode, series == null ? "添加解码器，或使用已配置的解码器解析本次波形" :
             "添加解码器，或使用已配置的解码器解析当前视窗");
         _logicOrder = cap.Channels.Select(c => c.Id).Order().ToArray();
@@ -459,16 +460,14 @@ public sealed partial class MainWindow
         FocusLogic(f, f.Start, f.End);
     }
 
+    private int? _focusLane;
+
     private void FocusLogic(LogicFrame f, long start, long end)
     {
         _visiblePins.Add(f.Channel);
-        var layout = LogicRows();
-        LogicPlot.Height = Math.Max(layout.Total, Math.Floor(LogicScroll.ActualHeight));
+        _focusLane = f.Channel;
         SetView((start + end) / 2.0, (end - start) * 1.45);
         FollowLogicCursor(start);
-        int index = Array.IndexOf(layout.Pins, f.Channel);
-        LogicScroll.UpdateLayout();
-        LogicScroll.ChangeView(null, Math.Max(0, layout.Top(index) - 5), null, true);
     }
 
     private async void ExportLogic(object sender, RoutedEventArgs args)

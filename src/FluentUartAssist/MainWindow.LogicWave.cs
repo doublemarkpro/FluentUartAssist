@@ -20,6 +20,7 @@ public sealed partial class MainWindow
     private enum LogicDrag { None, Select, Map, Pan, Zoom, Channel, Height, Flag }
     private LogicDrag _dragLogic;
     private long _panLeft;
+    private double _drawnLogicTop;
     private readonly record struct WaveTap(Point Point, ulong Timestamp)
     {
         public bool Matches(Point point, ulong timestamp) => Timestamp != 0 && timestamp - Timestamp < 450000 &&
@@ -148,6 +149,7 @@ public sealed partial class MainWindow
         };
         LogicScroll.ViewChanged += (_, _) =>
         {
+            if (LogicScroll.VerticalOffset == _drawnLogicTop) return;
             HidePulse();
             CancelLogicClick();
             ScheduleLogicDraw();
@@ -256,6 +258,7 @@ public sealed partial class MainWindow
     {
         if (_capture == null || _dragLogic != LogicDrag.None) return;
         var surface = (Canvas)sender;
+        if (SeriesViewPending && surface != LogicMap) return;
         var point = e.GetCurrentPoint(surface);
         double x = point.Position.X;
         HidePulse();
@@ -499,21 +502,55 @@ public sealed partial class MainWindow
         Shape(LogicMap, _activity, Axis, 4);
     }
 
+    private void ClearLogicPlot()
+    {
+        LogicPlot.Children.Clear();
+        LogicRuler.Children.Clear();
+        LogicMap.Children.Clear();
+        LogicFlags.Children.Clear();
+        foreach (var previous in _logicLanes.Values) previous.Children.Clear();
+        _logicLanes.Clear();
+    }
+
     private void DrawLogic(LogicCapture cap)
     {
-        bool resumePulse = _refreshSeriesPulse && _requestedPage == CurrentView &&
+        if (LogicPlot.ActualWidth < 180) return;
+        bool resumePulse = _deferredPulse || SeriesViewPending &&
             (_pulseTimer.IsEnabled || _hoverPulse != null || _pulseRead is { IsCancellationRequested: false });
-        _refreshSeriesPulse = false;
         HidePulse();
+        if (_series is { } series)
+        {
+            if (_sampleStop != null) return;
+            // Keep the old traces, ruler, labels and scroll offset together until
+            // the requested interval is available at the correct resolution.
+            if (!PrepareSeriesPage(series, CurrentView))
+            {
+                _deferredPulse = resumePulse;
+                return;
+            }
+            _drawnSeriesView = CurrentView;
+        }
         if (resumePulse) QueuePulse(_pulsePoint);
         var map = LogicMap;
         var ruler = LogicRuler;
         var plot = LogicPlot;
         var layout = LogicRows();
         plot.Height = Math.Max(layout.Total, Math.Floor(LogicScroll.ActualHeight));
-        if (plot.ActualWidth < 180) return;
-        if (_series is { } series && _sampleStop == null) LoadSeriesPage(series, CurrentView);
-        plot.Children.Clear(); ruler.Children.Clear(); map.Children.Clear(); LogicFlags.Children.Clear();
+        _drawnLogicTop = LogicScroll.VerticalOffset;
+        if (_focusLane is int target)
+        {
+            _focusLane = null;
+            int index = Array.IndexOf(layout.Pins, target);
+            if (index >= 0)
+            {
+                LogicScroll.UpdateLayout();
+                // Realize the destination lanes now, even if ViewChanged arrives later.
+                _drawnLogicTop = Math.Clamp(layout.Top(index) - 5, 0, LogicScroll.ScrollableHeight);
+                if (!LogicScroll.ChangeView(null, _drawnLogicTop, null, true))
+                    _drawnLogicTop = LogicScroll.VerticalOffset;
+            }
+        }
+        ClearLogicPlot();
         var ink = new SolidColorBrush(Root.ActualTheme == ElementTheme.Dark ? Microsoft.UI.Colors.LightGray : Microsoft.UI.Colors.DimGray);
         var blue = LogicBrush(0);
         var violet = LogicBrush(3);
@@ -548,17 +585,15 @@ public sealed partial class MainWindow
             if (x < Axis + tickWidth / 2 || x > right - tickWidth / 2) continue;
             Mark(ruler, tick.ToString("0.#########"), x - tickWidth / 2, 2, tickWidth, ink, true);
         }
-        foreach (var previous in _logicLanes.Values) previous.Children.Clear();
-        _logicLanes.Clear();
         int row = 0;
         for (int index = 0; index < layout.Pins.Length; index++)
         {
             int pin = layout.Pins[index];
-            var ch = (VisibleDetail ?? cap).Channel(pin);
+            var ch = (_seriesPage?.Detail ?? cap).Channel(pin);
             var tone = ChannelBrush(pin);
             double y = layout.Top(index), height = layout.Height(index);
-            if (index != _channelMove?.From && (y + height + ChannelStyle.Maximum < LogicScroll.VerticalOffset ||
-                y > LogicScroll.VerticalOffset + LogicScroll.ActualHeight + ChannelStyle.Maximum)) continue;
+            if (index != _channelMove?.From && (y + height + ChannelStyle.Maximum < _drawnLogicTop ||
+                y > _drawnLogicTop + LogicScroll.ActualHeight + ChannelStyle.Maximum)) continue;
             var lane = new Canvas { Width = right, Height = height };
             _logicLanes.Add(index, lane);
             Shape(plot, lane, 0, y);
@@ -637,10 +672,9 @@ public sealed partial class MainWindow
         if (_wavePixels.Length < width * height) _wavePixels = new uint[width * height];
         var pixels = _wavePixels.AsSpan(0, width * height);
         uint bgra = 0xFF000000u | (uint)color.R << 16 | (uint)color.G << 8 | color.B;
-        if (VisibleDetail != null) CurrentView.DrawSignal(ch, pixels, width, stroke, bgra);
-        else if ((_seriesPage?.Summary is { } strip && _seriesPage.Covers(CurrentView) ? strip : _seriesOverview) is { } summary)
+        if (_seriesPage?.Summary is { } summary)
             summary.DrawLane(CurrentView, ch.Id, StyleOf(ch.Id).Flip, pixels, width, stroke, bgra);
-        else pixels.Clear();
+        else CurrentView.DrawSignal(ch, pixels, width, stroke, bgra);
         using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(MemoryMarshal.AsBytes(pixels));
         bitmap.Invalidate();
         image.Width = width / scale;

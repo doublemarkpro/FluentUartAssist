@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     private readonly DispatcherTimer _pulseTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private Point _pulsePoint;
     private LogicPulse? _hoverPulse;
+    private bool _deferredPulse;
     private CancellationTokenSource? _pulseRead;
     private string? _fixedPulse;
     private string PulseHint => PulseEnabled.IsOn
@@ -40,6 +41,7 @@ public sealed partial class MainWindow
 
     private void HidePulse()
     {
+        _deferredPulse = false;
         _pulseTimer.Stop();
         _pulseRead?.Cancel();
         if (_hoverPulse != null && _fixedPulse == null) PulseInfo.Text = PulseHint;
@@ -68,6 +70,11 @@ public sealed partial class MainWindow
             HidePulse();
             return;
         }
+        if (SeriesViewPending)
+        {
+            _deferredPulse = true;
+            return;
+        }
         var rows = LogicRows();
         int row = rows.IndexAt(point.Y);
         if (row < 0)
@@ -83,7 +90,7 @@ public sealed partial class MainWindow
         try
         {
             value = await ReadPulse(pin, sample, read.Token);
-            if (read.IsCancellationRequested || _closed || _capture == null || _pulsePoint != point) return;
+            if (read.IsCancellationRequested || _closed || _capture == null || SeriesViewPending || _pulsePoint != point) return;
         }
         catch (OperationCanceledException) when (read.IsCancellationRequested) { return; }
         catch (Exception ex)

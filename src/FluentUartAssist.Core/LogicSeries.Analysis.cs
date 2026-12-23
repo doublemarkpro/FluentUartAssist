@@ -8,6 +8,17 @@ public sealed record SeriesPage(LogicViewport Range, LogicCapture? Detail, LiveS
 {
     public bool Covers(LogicViewport view) => Detail == null ? Range == view :
         Range.Left <= view.Left && view.Right <= Range.Right;
+
+    // Overview bins are only accurate at their original scale. A cache miss
+    // leaves the last complete frame on screen until Page finishes reading.
+    public static SeriesPage? Cached(LogicViewport view, SeriesPage? page, LiveStrip? overview)
+    {
+        if (page?.Covers(view) == true) return page;
+        if (overview != null && view.Width > SampleTiming.MaxDepth &&
+            view.Left == overview.First && view.Right == overview.End)
+            return new(view, null, overview);
+        return null;
+    }
 }
 
 public sealed partial class LogicSeries

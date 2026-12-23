@@ -146,6 +146,40 @@ public sealed class LongRecordingTests : IDisposable
     }
 
     [Fact]
+    public async Task JumpAndZoomOnlyReusePagesThatCanRenderTheEntireTarget()
+    {
+        var run = await Record(80_000, 10_010, 60_010);
+        using var series = LogicSeries.Open(run.SeriesFile!);
+        var full = new LogicViewport(0, series.Count);
+        var overview = series.View(full);
+        var first = new LogicViewport(10_000, 10_500);
+        var page = series.Page(first);
+        Assert.Same(page, SeriesPage.Cached(first.Zoom(series.Count, .5, -120), page, overview));
+
+        // Crossing even one boundary needs a new page, including a jump to a
+        // frame with exactly the same duration as the previous one.
+        var next = new LogicViewport(60_000, 60_500);
+        Assert.Null(SeriesPage.Cached(next, page, overview));
+        Assert.Null(SeriesPage.Cached(new(page.Range.Left, page.Range.Right + 1), page, overview));
+        Assert.Null(SeriesPage.Cached(full, page, overview));
+        var loaded = series.Page(next);
+        Assert.Same(loaded, SeriesPage.Cached(next, loaded, overview));
+        Assert.Equal([60_010L, 60_011L], loaded.Detail!.Channel(3).Edges);
+    }
+
+    [Fact]
+    public void FullOverviewIsNeverStretchedIntoAnUnloadedWindow()
+    {
+        var full = new LogicViewport(0, 4L * SampleTiming.MaxDepth);
+        var overview = new LiveStrip(1_000_000, [1], 0, full.Right, full.Width / 2, [1, 65537]) { FullHistory = true };
+        var page = SeriesPage.Cached(full, null, overview);
+        Assert.Same(overview, page!.Summary);
+        Assert.Same(page, SeriesPage.Cached(full, page, overview));
+        Assert.Null(SeriesPage.Cached(full.Zoom(full.Width, .5, 120), page, overview));
+        Assert.Null(SeriesPage.Cached(new(1000, 1503), page, overview));
+    }
+
+    [Fact]
     public async Task PageAndPulseUseAbsolutePositionsEvenWhenEdgesStraddleFiles()
     {
         int split = Config().Depth;
