@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.20.0 更新说明](docs/发布说明-2.20.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.21.0 更新说明](docs/发布说明-2.21.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -164,6 +164,10 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 
 ## 固件烧录
 
+新电脑使用 STM32 时，按探针选择一套工具即可。ST-LINK 使用 STM32CubeProgrammer 和 ST-LINK 驱动。J-Link 可选 SEGGER J-Flash 工程或 J-Link / Cube。打开「设置 → 固件烧录」即可下载对应工具并检查环境。在 J-Flash 模式下留空工程，输入 `L431` 可筛选型号并测试连接。详见 [STM32 首次安装](docs/使用指南.md#stm32-首次安装)。
+
+### MSP430 离线预检
+
 先用 MSP430 的离线预检验证 Intel HEX 文件的地址和长度。**示例只有 16 字节文本，仅供检查文件。请勿点击「开始」或将它写入芯片。**
 
 将以下两行按纯文本保存为 `demo-check.hex`，使用 ASCII 或无 BOM 的 UTF-8 编码。
@@ -227,7 +231,7 @@ AA 55 01 03 04 41 CC 00 00 7C 64
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.20.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.21.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

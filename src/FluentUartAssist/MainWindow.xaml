@@ -859,9 +859,20 @@
                         <ComboBoxItem Content="STM32 · J-Link / Cube"/>
                     </ComboBox>
                     <TextBlock Grid.Column="2" x:Name="FlashTarget" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                    <TextBox Grid.Column="2" x:Name="JLinkDevice" Width="245" HorizontalAlignment="Right" VerticalAlignment="Center"
-                             Visibility="Collapsed" PlaceholderText="连接型号，如 STM32F103C8" AutomationProperties.Name="J-Link 连接型号"
-                             ToolTipService.ToolTip="仅测试 SWD 连接。烧录仍需在设置中选择 .jflash 工程。" TextChanged="JLinkDeviceChanged"/>
+                    <AutoSuggestBox Grid.Column="2" x:Name="JLinkDevice" Width="245" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Visibility="Collapsed" PlaceholderText="搜索型号，如 L431" AutomationProperties.Name="搜索 J-Link 连接型号"
+                                    QueryIcon="Find" MaxSuggestionListHeight="368" TextMemberPath="Name" UpdateTextOnSelect="False"
+                                    ToolTipService.ToolTip="输入 STM32 型号或片段筛选，选择后点击「连接」测试 SWD。烧录仍需配置 .jflash 工程。"
+                                    TextChanged="JLinkDeviceChanged" QuerySubmitted="JLinkQuerySubmitted" GotFocus="JLinkDeviceFocused">
+                        <AutoSuggestBox.ItemTemplate>
+                            <DataTemplate x:DataType="core:JLinkTarget">
+                                <StackPanel Padding="0,3" Spacing="1">
+                                    <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{x:Bind Detail}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </AutoSuggestBox.ItemTemplate>
+                    </AutoSuggestBox>
                     <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
                         <Button x:Name="FlashId" Content="识别" Click="FlashAction" Tag="Identify"/>
                         <Button x:Name="FlashRead" Content="读取" Click="ShowFlashMemory"/>
@@ -2447,9 +2458,11 @@
                         </Grid>
                         <Grid Style="{StaticResource Panel}" Padding="14,12,14,14">
                                 <StackPanel Spacing="9">
-                                    <Grid ColumnDefinitions="*,Auto">
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                                         <TextBlock x:Name="FlashToolTitle" FontWeight="SemiBold" VerticalAlignment="Center" Text="烧录工具"/>
                                         <Button Grid.Column="1" x:Name="FindFlashTool" Content="查找工具" Style="{StaticResource SubtleButtonStyle}" Click="FindFlash"/>
+                                        <Button Grid.Column="2" x:Name="CheckStmSetup" Content="检查环境" Click="InspectStmSetup" Visibility="Collapsed"
+                                                ToolTipService.ToolTip="检查本机工具和 Windows USB 设备，不连接目标芯片"/>
                                     </Grid>
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                         <TextBox x:Name="FlashTool" Header="厂商工具路径" PlaceholderText="选择本机已安装的厂商工具"/>
@@ -2488,6 +2501,22 @@
                                         <Button Grid.Column="1" Content="浏览" Click="PickFlash" Tag="config"/>
                                     </Grid>
                                     <TextBlock x:Name="FlashHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
+                                    <StackPanel x:Name="StmSetupPane" Spacing="6" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <HyperlinkButton x:Name="CubeDownload" Content="STM32CubeProgrammer ↗" Padding="0,3" FontSize="13"
+                                                             NavigateUri="https://www.st.com/en/development-tools/stm32cubeprog.html"/>
+                                            <HyperlinkButton x:Name="StDriverDownload" Content="ST-LINK 驱动 ↗" Padding="0,3" FontSize="13"
+                                                             NavigateUri="https://www.st.com/en/development-tools/stsw-link009.html"/>
+                                            <HyperlinkButton x:Name="JLinkDownload" Content="J-Link 软件包与驱动 ↗" Padding="0,3" FontSize="13"
+                                                             NavigateUri="https://www.segger.com/downloads/jlink/"/>
+                                        </StackPanel>
+                                        <Border x:Name="StmCheckResult" Visibility="Collapsed" Background="{ThemeResource BootTint}" CornerRadius="5" Padding="10,8">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock x:Name="StmFiles" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                                <TextBlock x:Name="StmUsb" Style="{StaticResource Caption}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                             <Grid Style="{StaticResource Panel}" Padding="14,6,14,8">

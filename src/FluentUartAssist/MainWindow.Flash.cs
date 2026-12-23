@@ -56,8 +56,18 @@ public sealed partial class MainWindow
             if (!_closed) FlashScroll.ChangeView(null, FlashScroll.ScrollableHeight, null, true);
         });
         FlashPageLayout.ItemsSource = StmFlash.LayoutNames;
+        FlashPageLayout.SelectionChanged += (_, _) => ClearStmCheck();
         // A detached flash page can stay visible while its project is changed in Settings.
-        FlashConfig.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => RefreshFlash());
+        FlashConfig.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) =>
+        {
+            ClearStmCheck();
+            RefreshFlash();
+        });
+        FlashTool.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) =>
+        {
+            ClearStmCheck();
+            ResetJLinkCatalog();
+        });
         DspChip.ItemsSource = FlashDsp.ItemsSource = new[] { "F2806", "F28035" };
         DspAdapter.ItemsSource = FlashDspProbe.ItemsSource = Enum.GetValues<C2000Probe>()
             .Select(p => p == C2000Probe.Custom ? "自定义配置" : p.ToString()).ToArray();
@@ -89,11 +99,21 @@ public sealed partial class MainWindow
         if (_flashKind is not { } kind || _flashUpdating) return;
         try
         {
-            _flashProfiles[kind] = CurrentFlash();
+            _flashProfiles[kind] = FlashProfile();
             LocalFiles.Save(FlashProfilePath, _flashProfiles.Values.OrderByDescending(x => x.Backend == kind).ToArray());
             FlashSaved.Text = $"已保存到本机 · {DateTime.Now:HH:mm:ss}";
         }
         catch (Exception ex) { FlashSaved.Text = "保存失败 · " + ex.Message; }
+    }
+
+    private FlashOptions FlashProfile()
+    {
+        var options = CurrentFlash();
+        // A search fragment is not a device to restore for the next connection.
+        if (options.Backend == FlashBackend.JFlash && options.Config.Length == 0 &&
+            (_jlinkQuery != null || JLinkCatalog.IsPartial(_jlinkTargets, options.Model)))
+            return options with { Model = "" };
+        return options;
     }
 
     private FlashOptions CurrentFlash() => new(_flashKind!.Value, FlashTool.Text.Trim(), FlashConfig.Text.Trim(),
@@ -104,6 +124,7 @@ public sealed partial class MainWindow
         FlashSupply.SelectedIndex == 1 ? 3300 : 0, FlashSpeed.SelectedIndex - 1, SelectedSteps.HasFlag(MspStep.Reset))
     {
         DspProbe = IsDsp ? (C2000Probe)DspAdapter.SelectedIndex : null,
+        RecentModels = _flashKind == FlashBackend.JFlash ? _recentModels : [],
         StepWorkflow = true, Layout = (StmLayout)Math.Max(0, FlashPageLayout.SelectedIndex),
         Steps = SelectedSteps, Scope = SelectedArea, RangeStart = _customFrom, RangeEnd = _customTo,
         SerialCheck = FlashSerial.IsChecked == true, Query = FlashQuery.Text, Match = FlashMatch.Text, Timeout = FlashTimeout.Text
@@ -131,17 +152,10 @@ public sealed partial class MainWindow
         SaveFlashProfiles();
     }
 
-    private void JLinkDeviceChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_flashUpdating || _flashTask != null || _flashKind != FlashBackend.JFlash) return;
-        ResetStepStatus();
-        FlashStatus.Text = "就绪";
-    }
-
     private void SwitchFlash(object sender, SelectionChangedEventArgs e)
     {
         if (FlashKind.SelectedIndex < 0 || _flashUpdating) return;
-        if (_flashKind is { } old) _flashProfiles[old] = CurrentFlash();
+        if (_flashKind is { } old) _flashProfiles[old] = FlashProfile();
         _flashUpdating = true;
         var kind = (FlashBackend)FlashKind.SelectedIndex;
         _fileDrops.GetValueOrDefault(FlashLayout)?.CancelPending();
@@ -154,7 +168,13 @@ public sealed partial class MainWindow
         FlashTool.Text = p?.Tool ?? "";
         FlashConfig.Text = p?.Config ?? "";
         FlashConfig.PlaceholderText = j ? "J-Flash 工程 (.jflash)，仅测连接可留空" : "自定义目标配置 (.ccxml)";
+        _recentModels = j ? p?.RecentModels ?? [] : [];
         JLinkDevice.Text = j ? p?.Model ?? "" : "";
+        ClearStmCheck();
+        CheckStmSetup.Visibility = StmSetupPane.Visibility = ShowFlash(!msp && !dsp);
+        CubeDownload.Visibility = ShowFlash(!j);
+        StDriverDownload.Visibility = ShowFlash(kind == FlashBackend.CubeStLink);
+        JLinkDownload.Visibility = ShowFlash(kind != FlashBackend.CubeStLink);
         FlashMsp.Visibility = FlashExpected.Visibility = FlashArea.Visibility = FlashRead.Visibility = ShowFlash(msp);
         FlashModes.Visibility = FlashBootCard.Visibility = UseApp.Visibility = FlashMerge.Visibility = ShowFlash(!dsp);
         DspMap.Visibility = ShowFlash(dsp);
@@ -177,10 +197,10 @@ public sealed partial class MainWindow
         FlashHint.Text = kind switch
         {
             FlashBackend.Msp430 => "识别会复位并暂停芯片。外部供电时请连接电压检测线。仅操作主存储区。",
-            FlashBackend.JFlash => "连接测试使用同目录的 JLink.exe，无需固件。未选工程时，在烧录页输入芯片型号即可测试。烧录需匹配的 .jflash 工程。",
+            FlashBackend.JFlash => "安装 SEGGER J-Link 软件包和 USB 驱动，选择 JFlash.exe。工程留空时可在烧录页搜索型号测试连接。写入需匹配的 .jflash 工程及有效的 J-Flash 授权。",
             FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。选 XDS 探针后自动生成单芯片配置，请仅连接一支探针。特殊接线或多探针请使用自定义配置。",
-            FlashBackend.CubeJLink => "CubeProgrammer · SWD。请安装 J-Link 软件并仅连接一支探针。",
-            _ => "CubeProgrammer x64 · SWD。自动读取器件和扇区，多探针时请指定序列号。"
+            FlashBackend.CubeJLink => "安装 STM32CubeProgrammer x64 和 J-Link USB 驱动。仅连接一支探针，通过 SWD 操作，无需 .jflash 工程。",
+            _ => "安装 STM32CubeProgrammer x64 和 ST-LINK 驱动，选择 bin 目录中的 CLI。无需 ST-LINK Utility。通过 SWD 热连接读取芯片与扇区，多探针时请指定序列号。"
         };
         if (kind == FlashBackend.CubeJLink)
             FlashHint.Text += " 请对照 CubeProgrammer 的扇区表选择布局。仅支持从 0 连续编号的内部 Flash，擦除前请复核扇区。";
@@ -329,7 +349,7 @@ public sealed partial class MainWindow
         FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && width > 680);
         bool enterDevice = _flashKind == FlashBackend.JFlash && string.IsNullOrWhiteSpace(FlashConfig.Text);
         JLinkDevice.Visibility = ShowFlash(enterDevice);
-        if (enterDevice) JLinkDevice.Width = Math.Clamp(width - (width > 680 ? 535 : 425), 110, 245);
+        if (enterDevice) JLinkDevice.Width = Math.Clamp(width - (width > 680 ? 535 : 425), 110, 280);
         FlashTarget.Visibility = ShowFlash(!enterDevice && width > 690);
         DspHeading.Visibility = ShowFlash(width > 725);
         FlashKind.Width = small ? 196 : 216;

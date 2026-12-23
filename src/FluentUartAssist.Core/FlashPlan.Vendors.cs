@@ -72,7 +72,12 @@ public sealed partial class FlashPlan
         if (!o.Config.EndsWith(".jflash", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("请在设置 → 固件烧录中选择匹配的 .jflash 工程。");
         Hold(o.Config);
-        var config = Encoding.UTF8.GetString(FirmwareFile.ReadLimited(o.Config, 2 * 1048576));
+        return JFlashProjectDevice(o.Config);
+    }
+
+    public static string JFlashProjectDevice(string path)
+    {
+        var config = Encoding.UTF8.GetString(FirmwareFile.ReadLimited(path, 2 * 1048576));
         var chip = Regex.Match(config, @"(?im)^\s*(?:ChipName|DeviceName|Device)\s*=[^\r\n]*?\b(STM32[A-Z0-9_\-]+)");
         if (!chip.Success) throw new InvalidDataException("工程未声明 STM32 芯片，请先用 J-Flash 保存内部 Flash 工程。");
         return chip.Groups[1].Value;

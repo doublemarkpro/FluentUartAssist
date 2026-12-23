@@ -10,6 +10,7 @@ public sealed record FlashOptions(FlashBackend Backend, string Tool, string Conf
     public StmDevice? Detected { get; init; }
     public StmLayout Layout { get; init; }
     public C2000Probe? DspProbe { get; init; }
+    public string[] RecentModels { get; init; } = [];
     // Preserve user-supplied CCXML paths in profiles saved before the probe selector existed.
     [System.Text.Json.Serialization.JsonIgnore]
     public C2000Probe EffectiveDspProbe => DspProbe ?? (string.IsNullOrWhiteSpace(Config) ? C2000Probe.XDS200 : C2000Probe.Custom);

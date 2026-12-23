@@ -34,12 +34,17 @@ public sealed partial class MainWindow
     private async Task ExecuteFlash(string tag, (int Start, int End)? read = null)
     {
         if (_closed || _exiting || _flashTask != null) return;
-        if (tag == "Identify" && _flashKind == FlashBackend.JFlash && string.IsNullOrWhiteSpace(FlashConfig.Text)
-            && string.IsNullOrWhiteSpace(JLinkDevice.Text))
+        if (tag == "Identify" && Searchable)
         {
-            JLinkDevice.Focus(FocusState.Programmatic);
-            FlashLine("请在顶部输入 STM32 型号，或在设置中选择 .jflash 工程。连接测试无需 BIN / HEX。", "提示");
-            return;
+            string model = JLinkDevice.Text.Trim();
+            if (_jlinkQuery != null || model.Length == 0 || JLinkCatalog.IsPartial(_jlinkTargets, model))
+            {
+                JLinkDevice.Focus(FocusState.Programmatic);
+                SuggestJLinkDevices();
+                FlashLine("请先选定完整 STM32 型号，再测试连接。连接测试无需 BIN / HEX。", "提示");
+                return;
+            }
+            JLinkDevice.IsSuggestionListOpen = false;
         }
         if (!FlashLease.Wait(0)) { FlashLine("其他会话正在使用烧录工具。", "错误"); return; }
         using var task = new CancellationTokenSource();
@@ -183,6 +188,8 @@ public sealed partial class MainWindow
                 }, p => UpdateFlashProgress(flow!, p), token);
             }
             verified = flow?.Has(MspStep.Verify) == true;
+            if (op == FlashOperation.Identify && o.Backend == FlashBackend.JFlash && o.Config.Length == 0)
+                RememberJLinkModel(o.Model.ToUpperInvariant());
             FlashProgress.Value = 100;
             FlashPercent.Text = "100%";
             string result = op == FlashOperation.Identify && o.Backend == FlashBackend.JFlash

@@ -197,6 +197,7 @@ public sealed partial class MainWindow : Window
     private async void OnClosed(object sender, WindowEventArgs args)
     {
         SaveFlashProfiles();
+        ResetJLinkCatalog();
         SavePreferences();
         _closed = true;
         _gerberLoad?.Cancel();

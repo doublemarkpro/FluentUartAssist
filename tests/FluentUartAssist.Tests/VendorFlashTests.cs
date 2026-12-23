@@ -22,6 +22,31 @@ public sealed class VendorFlashTests : IDisposable
         Save("boot.hex", MspImage.ToHex([new(StmFlash.Start, [10, 20])], StmFlash.End)),
         "ignored for hex", 2, 0, 0, 0, true) { Layout = StmLayout.Page1K };
 
+    [Fact]
+    public void JFlashPreflightDistinguishesMissingCommanderConnectionOnlyAndProject()
+    {
+        var options = Options(FlashBackend.JFlash) with { Tool = Save("JFlash.exe", "") };
+        Assert.Contains("缺少 JLink.exe", StmSetup.CheckFiles(options, _dir));
+        Save("JLink.exe", "");
+        Assert.Contains("测试连接", StmSetup.CheckFiles(options with { Config = "" }, _dir));
+        Assert.Contains("STM32F103C8", StmSetup.CheckFiles(options, _dir));
+        Assert.Contains("重新选择", StmSetup.CheckFiles(options with { Config = options.File }, _dir));
+    }
+
+    [Fact]
+    public void CubePreflightChecksOnlyTheSelectedBackendsDependencies()
+    {
+        var options = Options(FlashBackend.CubeStLink);
+        Assert.Contains("未找到 STM32_Programmer_CLI.exe", StmSetup.CheckFiles(options, _dir));
+        options = options with { Tool = Save("STM32_Programmer_CLI.exe", "") };
+        Assert.Contains("缺少 CubeBridge", StmSetup.CheckFiles(options, _dir));
+        Assert.Contains("已找到 CubeProgrammer CLI", StmSetup.CheckFiles(options with { Backend = FlashBackend.CubeJLink }, _dir));
+        Save("CubeBridge.exe", "");
+        Assert.Contains("缺少 CubeProgrammer_API.dll", StmSetup.CheckFiles(options, _dir));
+        Save("CubeProgrammer_API.dll", "");
+        Assert.Contains("识别接口", StmSetup.CheckFiles(options, _dir));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
