@@ -24,7 +24,8 @@ public sealed partial class MainWindow
         public PcbPoint? A, B;
         public HashSet<int> Visible = [];
         public DrawingItem? Selected;
-        public DrawingNet? Net;
+        public DrawingLink? Link;
+        public DrawingNet? Net => Link?.Net;
         public string Query = "";
         public PourMode Pour;
         public OutlineSource Outline;
@@ -52,6 +53,11 @@ public sealed partial class MainWindow
         };
         ToolTipService.SetToolTip(item, string.Join(Environment.NewLine, paths));
         AutomationProperties.SetName(item, name);
+        if (tab.Document != null)
+        {
+            var links = DrawingTabs.TabItems.OfType<TabViewItem>().Select(t => (t.Tag as DrawingTab)?.Link).OfType<DrawingLink>();
+            tab.Link = new DrawingLink(tab.Document, links);
+        }
         DrawingTabs.TabItems.Add(item);
         return item;
     }
@@ -87,8 +93,14 @@ public sealed partial class MainWindow
                 DrawingTabs.SelectedIndex = Math.Min(index, DrawingTabs.TabItems.Count - 1);
         }
         finally { _bindingDrawing = false; }
+        removed.Link?.Close();
         if (active)
             ShowDrawingTab((DrawingTabs.SelectedItem as TabViewItem)?.Tag as DrawingTab ?? new(null, null));
+        else if (removed.Link != null)
+        {
+            ShowNetInfo();
+            SizeGerber();
+        }
         item.Tag = null;
         if (removed.Document != null) _ = removed.Document.DisposeAsync();
     }

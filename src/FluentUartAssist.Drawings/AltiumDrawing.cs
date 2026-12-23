@@ -43,6 +43,8 @@ public sealed class AltiumDrawing : IAsyncDisposable
     public bool IsBoard => Board != null;
     public bool IsPanel => Board?.EmbeddedBoards.Count > 0;
     public string Name { get; }
+    internal string? ProjectKey { get; private init; }
+    internal DrawingNetMap NetMap { get; } = new();
     public string Summary { get; }
     public PcbBounds Bounds { get; }
     public BoardOutline[] Outlines { get; } = [];
@@ -61,6 +63,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
     {
         token.ThrowIfCancellationRequested();
         if (!Supports(path)) throw new InvalidDataException("请选择 SchDoc 或 PcbDoc 文件。");
+        path = Path.GetFullPath(path);
         await using var stream = File.OpenRead(path);
         if (stream.Length > 128L * 1024 * 1024) throw new InvalidDataException("单张 Altium 图纸不能超过 128 MB。");
         byte[] header = new byte[8];
@@ -69,6 +72,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
             throw new InvalidDataException("需要二进制 SchDoc 或 PcbDoc。请检查文件是否完整，ASCII 格式请在 Altium 中另存为二进制。");
         stream.Position = 0;
         var name = Path.GetFileName(path);
+        var project = DrawingProject.Find(path, token);
         if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
         {
             var reader = new SchDocReader(new AltiumReaderOptions { MaxInflatedPayloadBytes = 16 << 20, MaxInflatedTotalBytes = 64 << 20 });
@@ -79,7 +83,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
                 doc.FileName = name;
                 if (doc.SheetSettings == null && doc.ReadOrderedRecords is not { Count: > 0 })
                     throw new InvalidDataException("没有可读取的原理图记录。");
-                return new AltiumDrawing(name, doc, token);
+                return new AltiumDrawing(name, doc, token) { ProjectKey = project };
             }
             catch { await doc.DisposeAsync(); throw; }
         }
@@ -94,7 +98,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
                 count += (long)Math.Max(1, panel.ColCount) * Math.Max(1, panel.RowCount);
                 if (count > 10000) throw new InvalidDataException("拼板重复数量过多。");
             }
-            return new AltiumDrawing(name, pcb, token);
+            return new AltiumDrawing(name, pcb, token) { ProjectKey = project };
         }
         catch { await pcb.DisposeAsync(); throw; }
     }
@@ -131,7 +135,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
             items.Add(new(symbol.SheetName ?? "子图", symbol.FileName ?? "子图符号", Point(symbol.Location)));
         Items = items.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ToArray();
         var messages = sheet.Diagnostics.Select(d => d.Message).Distinct().Take(30).ToList();
-        try { _connections = new SheetConnections(sheet, token); }
+        try { _connections = new SheetConnections(sheet, NetMap, token); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             messages.Add("未能解析本页网络，仍可查看原理图。" + ex.Message);
@@ -144,7 +148,7 @@ public sealed class AltiumDrawing : IAsyncDisposable
     {
         Name = name;
         Board = board;
-        Surface = new PcbSurface(board);
+        Surface = new PcbSurface(board, NetMap);
         var parts = board.Components.Cast<PcbComponent>().ToArray();
         Pours = board.Regions.OfType<PcbRegion>()
             .Where(r => r.Kind == 0 && r.PolygonIndex != ushort.MaxValue && PcbLayerGroups.IsCopper(r.Layer))

@@ -658,6 +658,12 @@
                                 <TextBlock Text="镜像"/>
                             </StackPanel>
                         </ToggleButton>
+                        <ToggleButton x:Name="DrawingLinkButton" Click="DrawingLinkClick" AutomationProperties.Name="原理图与 PCB 网络联动" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE71B;" FontSize="15"/>
+                                <TextBlock Text="网络联动"/>
+                            </StackPanel>
+                        </ToggleButton>
                         <DropDownButton x:Name="DrawingPourButton" Content="淡化铺铜" Visibility="Collapsed">
                             <DropDownButton.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">

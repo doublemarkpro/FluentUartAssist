@@ -60,15 +60,37 @@ public sealed partial class MainWindow
 
     private void SetNet(DrawingNet? net)
     {
-        if (_tab.Net == net) return;
-        _tab.Net = net;
+        if (_tab.Link is not { } link || (link.Net == net && link.Unmatched == null)) return;
+        link.Select(net);
         ShowNetInfo();
         RenderGerber();
     }
 
+    private void DrawingLinkClick(object sender, RoutedEventArgs args)
+    {
+        if (_tab.Link is not { Available: true } link) return;
+        link.SetEnabled(DrawingLinkButton.IsChecked == true);
+        ShowNetInfo();
+    }
+
     private void ShowNetInfo()
     {
-        DrawingNetBar.Visibility = ShowFlash(_tab.Net != null);
+        var link = _tab.Link;
+        DrawingLinkButton.Visibility = ShowFlash(link?.Available == true);
+        DrawingLinkButton.IsChecked = link?.Enabled == true;
+        if (link is { Available: true })
+        {
+            string action = link.Enabled ? "已同步网络高亮，点击后独立选网" : "点击后以当前图纸的选网为准，恢复同步";
+            ToolTipService.SetToolTip(DrawingLinkButton, action + "\n" + string.Join("\n", link.Peers));
+        }
+        DrawingNetBar.Visibility = ShowFlash(_tab.Net != null || link?.Unmatched != null);
+        if (link?.Unmatched is { } missing)
+        {
+            DrawingNearKey.Visibility = DrawingFarKey.Visibility = Visibility.Collapsed;
+            DrawingNetName.Text = $"本页未匹配到网络   ·   {missing}";
+            ToolTipService.SetToolTip(DrawingNetBar, DrawingNetName.Text + "\n右键单击清除联动选择。");
+            return;
+        }
         if (_tab.Net is not { } net) return;
         bool pcb = _drawing?.IsBoard == true;
         DrawingNearKey.Visibility = DrawingFarKey.Visibility = ShowFlash(pcb);

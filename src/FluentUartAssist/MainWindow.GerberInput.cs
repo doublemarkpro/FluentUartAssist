@@ -131,7 +131,7 @@ public sealed partial class MainWindow
 
     private void ClearDrawingMarker()
     {
-        if (_tab.Net != null) { SetNet(null); return; }
+        if (_tab.Net != null || _tab.Link?.Unmatched != null) { SetNet(null); return; }
         if (_drawing != null) { ClearDrawingLocation(); return; }
         _tab.A = _tab.B = _gerberHover = null;
         DrawGerberMeasurement();

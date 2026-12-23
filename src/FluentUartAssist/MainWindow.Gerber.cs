@@ -306,9 +306,10 @@ public sealed partial class MainWindow
         GerberInspector.Width = DrawingInspector.Width = Math.Clamp(width*.246, 196, 294);
         DrawingLayerScroll.MaxHeight = 32 * Math.Clamp(Math.Floor(GerberLayout.ActualHeight / 94), 3, 9);
         GerberLayerDetail.Visibility = ShowFlash(GerberLayout.ActualHeight >= 650);
-        double titleThreshold = _gerber != null ? 952 : _drawing?.IsBoard == true ? 720 : 0;
+        bool linked = _tab.Link?.Available == true;
+        double titleThreshold = _gerber != null ? 952 : _drawing?.IsBoard == true ? (linked ? 820 : 720) : 0;
         GerberTitle.Visibility = ShowFlash(!_floating.ContainsKey(GerberLayout) && width >= titleThreshold);
-        GerberFitLabel.Visibility = GerberRotateLabel.Visibility = ShowFlash(width >= 760 || _gerber == null);
+        GerberFitLabel.Visibility = GerberRotateLabel.Visibility = ShowFlash(width >= 760 || _gerber == null && !linked);
         BoardPaletteLabel.Visibility = ShowFlash(width >= 670);
     }
 

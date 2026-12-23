@@ -27,7 +27,7 @@ internal sealed class SheetConnections
 {
     private readonly List<DrawingNet> _nets = [];
 
-    public SheetConnections(SchDocument sheet, CancellationToken token)
+    public SheetConnections(SchDocument sheet, DrawingNetMap map, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var netlist = SchematicNetlistBuilder.Build(sheet, new NetlistOptions { ExtractIntents = false });
@@ -42,7 +42,11 @@ internal sealed class SheetConnections
         {
             token.ThrowIfCancellationRequested();
             var circuit = new SheetCircuit(net, renderer, canvas, scale);
-            _nets.Add(new DrawingNet(net.Name) { Circuit = circuit });
+            var drawingNet = new DrawingNet(net.Name) { Circuit = circuit };
+            _nets.Add(drawingNet);
+            map.Add(drawingNet);
+            foreach (var pin in net.Pins)
+                map.AddPin(drawingNet, pin.ComponentDesignator, pin.PinDesignator);
         }
     }
 

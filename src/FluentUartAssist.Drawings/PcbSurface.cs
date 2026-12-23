@@ -21,7 +21,7 @@ internal sealed partial class PcbSurface
     private readonly PcbPad[] _pads;
     private readonly PcbVia[] _vias;
 
-    public PcbSurface(PcbDocument board)
+    public PcbSurface(PcbDocument board, DrawingNetMap map)
     {
         _board = board;
         var parts = board.Components.Cast<PcbComponent>().ToArray();
@@ -95,6 +95,17 @@ internal sealed partial class PcbSurface
             else if (r.PolygonIndex != ushort.MaxValue && art == _copper) _pours.AddRegion(r);
             else art.AddRegion(r);
         }
+        foreach (var net in _nets.Values) map.Add(net);
+        foreach (var pad in _pads)
+        {
+            if ((uint)pad.ComponentIndex >= parts.Length || !_nets.TryGetValue(pad.NetIndex, out var net)) continue;
+            map.AddPin(net, parts[pad.ComponentIndex].Designator, pad.Designator);
+        }
+        // Footprint-owned pads may have no flat-list component index.
+        foreach (var part in parts)
+            foreach (var pad in part.Pads.OfType<PcbPad>())
+                if (pad.ComponentIndex < 0 && _nets.TryGetValue(pad.NetIndex, out var net))
+                    map.AddPin(net, part.Designator, pad.Designator);
     }
 
     private static float PadRadius(PcbPad pad, bool back, float w, float h) =>
