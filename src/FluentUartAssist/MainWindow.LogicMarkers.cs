@@ -69,7 +69,7 @@ public sealed partial class MainWindow
         UpdateLogicMeasure();
     }
 
-    private Border MarkChip(int id)
+    private Border MarkChip(int id, bool current = false)
     {
         var brush = MarkBrush(id);
         var color = brush.Color;
@@ -77,6 +77,7 @@ public sealed partial class MainWindow
         return new Border
         {
             MinWidth = 25, Height = 24, Padding = new Thickness(4, 0, 4, 0), CornerRadius = new CornerRadius(5),
+            BorderBrush = brush, BorderThickness = new Thickness(current ? 2 : 0),
             Background = new SolidColorBrush(color),
             Child = new TextBlock { Text = id.ToString(), FontSize = 13, Foreground = brush, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
@@ -114,41 +115,54 @@ public sealed partial class MainWindow
         var groups = before.Groups;
         int index = Array.IndexOf(groups, pair);
         if (index < 0) return;
+        ShowMarkerPicker(anchor, before, pair, end, true, candidate =>
+        {
+            if (_closed || _capture != cap || before != _timeMarks || AnalysisBusy) return;
+            ChangeMarkers(before.SetDistance(candidate, index));
+            UpdateLogicMeasure();
+        });
+    }
+
+    private void ShowMarkerPicker(Button anchor, TimeMarkers marks, MarkerDistance pair, bool end,
+        bool preventDuplicates, Action<MarkerDistance> choose)
+    {
         int current = end ? pair.End : pair.Start;
         int opposite = end ? pair.Start : pair.End;
-        var list = new StackPanel { Spacing = 2, MinWidth = 182 };
-        var scroll = new ScrollViewer { Content = list, MaxHeight = Math.Clamp(LogicLayout.ActualHeight - 200, 112, 294) };
-        var panel = new StackPanel { Spacing = 7, Children =
+        var groups = marks.Groups;
+        int digits = marks.Items.Max(m => m.Id).ToString().Length;
+        int columns = Math.Min(marks.Items.Length, Math.Min(marks.Items.Length <= 8 ? 4 : 6, 264 / (24 + 8 * digits)));
+        int rows = (marks.Items.Length + columns - 1) / columns;
+        var grid = new Grid { RowSpacing = 2, ColumnSpacing = 2 };
+        for (int i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        for (int i = 0; i < rows; i++) grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var scroll = new ScrollViewer { Content = grid, MaxHeight = Math.Clamp(LogicLayout.ActualHeight - 200, 112, 266) };
+        var style = new Style(typeof(FlyoutPresenter));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(6)));
+        style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0d));
+        var flyout = new Flyout { Content = scroll, FlyoutPresenterStyle = style, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        AutomationProperties.SetName(scroll, end ? "选择终点" : "选择起点");
+        for (int i = 0; i < marks.Items.Length; i++)
         {
-            new TextBlock { Text = end ? "选择终点" : "选择起点", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }, scroll
-        } };
-        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
-        foreach (var mark in before.Items)
-        {
-            var candidate = before.ReplaceEndpoint(pair, end, mark.Id);
-            bool duplicate = candidate != pair && groups.Contains(candidate);
-            string suffix = duplicate ? "已存在" : mark.Id == opposite ? "对调" : mark.Id == current ? "当前" : "";
-            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, Children =
-            {
-                MarkChip(mark.Id),
-                new TextBlock { Text = $"{cap.Ms(mark.Sample):0.#########} ms", VerticalAlignment = VerticalAlignment.Center, FontSize = 13 },
-                new TextBlock { Text = suffix, Opacity = .75, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 }
-            } };
+            int id = marks.Items[i].Id;
+            var candidate = marks.ReplaceEndpoint(pair, end, id);
+            bool duplicate = preventDuplicates && candidate != pair && groups.Contains(candidate);
+            string suffix = duplicate ? "这组测量已存在" : id == opposite ? "对调起点和终点" : id == current ? "当前" : "";
             var item = new Button
             {
-                Style = (Style)Application.Current.Resources["SubtleButtonStyle"], Content = content,
-                Padding = new Thickness(4, 3, 12, 3), HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Left, IsEnabled = !duplicate
+                Style = (Style)Application.Current.Resources["SubtleButtonStyle"], Content = MarkChip(id, id == current),
+                Padding = new Thickness(3), MinWidth = 32, IsEnabled = !duplicate, Opacity = duplicate ? .4 : 1
             };
-            AutomationProperties.SetName(item, $"标记 {mark.Id}，{cap.Ms(mark.Sample):0.#########} ms {suffix}");
+            AutomationProperties.SetName(item, $"标记 {id} {suffix}");
+            if (suffix != "") ToolTipService.SetToolTip(item, suffix);
+            if (id == current) flyout.Opened += (_, _) => item.StartBringIntoView();
             item.Click += (_, _) =>
             {
                 flyout.Hide();
-                if (_closed || _capture != cap || before != _timeMarks || AnalysisBusy || candidate == pair) return;
-                ChangeMarkers(before.SetDistance(candidate, index));
-                UpdateLogicMeasure();
+                if (candidate != pair) choose(candidate);
             };
-            list.Children.Add(item);
+            Grid.SetRow(item, i / columns);
+            Grid.SetColumn(item, i % columns);
+            grid.Children.Add(item);
         }
         flyout.ShowAt(anchor);
     }
@@ -247,18 +261,24 @@ public sealed partial class MainWindow
         var marks = before.Items;
         var groups = before.Groups;
         int index = editing is { } old ? Array.IndexOf(groups, old) : -1;
-        var values = marks.Select(m => $"#{m.Id}    {cap.Ms(m.Sample):0.#########} ms").ToArray();
-        var start = OptionsBox("起点", values, editing == null ? 0 : Array.FindIndex(marks, m => m.Id == editing.Value.Start));
-        var end = OptionsBox("终点", values, editing == null ? marks.Length - 1 : Array.FindIndex(marks, m => m.Id == editing.Value.End));
+        MarkerDistance pair = editing ?? new(marks[0].Id, marks[^1].Id);
+        var start = new Button();
+        var end = new Button();
         var preview = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14 };
-        var box = new StackPanel { Spacing = 12, MinWidth = 290, Children = { start, end, preview } };
+        var endpoints = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { start, end } };
+        var box = new StackPanel { Spacing = 12, MinWidth = 290, Children = { endpoints, preview } };
         var dialog = Dialog(index < 0 ? "添加时间距离" : "编辑时间距离", box, index < 0 ? "添加" : "保存");
         dialog.SecondaryButtonText = "解析区间";
-        MarkerDistance pair = default;
-        void ShowPair()
+        StackPanel Label(string role, int id) => new() { Orientation = Orientation.Horizontal, Spacing = 8, Children =
         {
-            if (start.SelectedIndex < 0 || end.SelectedIndex < 0) return;
-            pair = new(marks[start.SelectedIndex].Id, marks[end.SelectedIndex].Id);
+            new TextBlock { Text = role, VerticalAlignment = VerticalAlignment.Center }, MarkChip(id),
+            new FontIcon { Glyph = "\uE70D", FontSize = 11 }
+        } };
+        void ShowPair(MarkerDistance selection)
+        {
+            pair = selection;
+            start.Content = Label("起点", pair.Start);
+            end.Content = Label("终点", pair.End);
             int match = Array.IndexOf(groups, pair);
             long samples = Math.Abs(before.Difference(pair));
             bool duplicate = match >= 0 && match != index;
@@ -267,9 +287,9 @@ public sealed partial class MainWindow
             preview.Text = pair.Start == pair.End ? "请选择两个不同的标记。" :
                 $"{pair.End} − {pair.Start} = {MarkDelta(pair)}" + (duplicate ? "\n这组测量已存在。" : "");
         }
-        start.SelectionChanged += (_, _) => ShowPair();
-        end.SelectionChanged += (_, _) => ShowPair();
-        ShowPair();
+        start.Click += (_, _) => ShowMarkerPicker(start, before, pair, false, false, ShowPair);
+        end.Click += (_, _) => ShowMarkerPicker(end, before, pair, true, false, ShowPair);
+        ShowPair(pair);
         var result = await dialog.ShowAsync();
         if (_closed || before != _timeMarks || !ReferenceEquals(_capture, cap)) return;
         if (result == ContentDialogResult.Primary)

@@ -275,7 +275,7 @@ public sealed partial class MainWindow
         if (_sampleStop.IsCancellationRequested) return;
         _liveTimer.Stop();
         LiveHeading.Text = "正在保存波形…";
-        SampleStop.IsEnabled = SampleNow.IsEnabled = false;
+        SampleStop.IsEnabled = LiveStop.IsEnabled = SampleNow.IsEnabled = false;
         SampleMessage("正在停止并保存已接收的数据…");
         _sampleStop?.Cancel();
     }
@@ -328,7 +328,9 @@ public sealed partial class MainWindow
         QuickMode.IsEnabled = QuickRate.IsEnabled = QuickDuration.IsEnabled = SampleInputs.IsEnabled = LogicTrigger.IsEnabled = false;
         SampleStart.IsEnabled = LogicProject.IsEnabled = LogicLink.IsEnabled = LogicOpen.IsEnabled = false;
         SampleNow.IsEnabled = settings.Triggered;
-        SampleStop.IsEnabled = true;
+        SetConnectionStyle(SampleStop, true);
+        SetConnectionStyle(LiveStop, true);
+        SampleStop.IsEnabled = LiveStop.IsEnabled = true;
         LogicMeasure.IsEnabled = LogicDecode.IsEnabled = false;
         LogicBody.Visibility = LogicEmpty.Visibility = Visibility.Collapsed;
         LivePanel.Visibility = Visibility.Visible;
@@ -424,6 +426,8 @@ public sealed partial class MainWindow
                 {
                     LogicBody.Visibility = LogicEmpty.Visibility = Visibility.Collapsed;
                     LiveHeading.Text = "已停止 · 波形概览";
+                    SetConnectionStyle(LiveStop, false);
+                    LiveStop.IsEnabled = true;
                     LiveStop.Content = installed ? "查看末段" : "关闭概览";
                     LiveMetrics.Visibility = Visibility.Collapsed;
                     LiveStats.Visibility = Visibility.Visible;
