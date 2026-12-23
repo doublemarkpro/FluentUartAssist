@@ -168,6 +168,9 @@ public sealed partial class MainWindow
 
     private void SampleMessage(string text)
     {
+        SampleProgress.Visibility = Visibility.Collapsed;
+        SampleState.Visibility = Visibility.Visible;
+        if (SampleState.Text == text) return;
         SampleState.Text = text;
         ToolTipService.SetToolTip(SampleState, text);
     }
@@ -335,11 +338,9 @@ public sealed partial class MainWindow
         LiveCanvas.Children.Clear();
         LiveSpan.Text = "";
         LiveAll.IsChecked = session.FullHistory;
-        LiveStats.Text = "";
         SampleHelp.Visibility = Visibility.Collapsed;
-        _rollingPreview = rolling;
         _shownStrip = null;
-        SampleMessage("准备采集…");
+        BeginLiveMetrics(session.Plan, rolling);
         _preview = null;
         _liveTimer.Start();
         string status = "";
@@ -424,6 +425,8 @@ public sealed partial class MainWindow
                     LogicBody.Visibility = LogicEmpty.Visibility = Visibility.Collapsed;
                     LiveHeading.Text = "已停止 · 波形概览";
                     LiveStop.Content = installed ? "查看末段" : "关闭概览";
+                    LiveMetrics.Visibility = Visibility.Collapsed;
+                    LiveStats.Visibility = Visibility.Visible;
                     LiveStats.Text = status;
                     LogicMeasure.IsEnabled = LogicDecode.IsEnabled = LogicLink.IsEnabled = false;
                     DrawLiveStrip(_shownStrip ?? paused);

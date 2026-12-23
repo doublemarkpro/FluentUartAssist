@@ -19,6 +19,33 @@ public sealed class LogicSamplingTests
         return data;
     }
 
+    [Theory]
+    [InlineData(0, "00:00:00", "00:05:00")]
+    [InlineData(8_589_824, "00:00:08", "00:04:52")]
+    [InlineData(59_999_999, "00:00:59", "00:04:01")]
+    [InlineData(60_000_000, "00:01:00", "00:04:00")]
+    [InlineData(299_999_999, "00:04:59", "00:00:01")]
+    [InlineData(300_000_000, "00:05:00", "00:00:00")]
+    [InlineData(360_001_000_000, "100:00:01", "00:00:00")]
+    public void LiveCountersUseWholeSecondsAndKeepTotalHours(long samples, string elapsed, string remaining)
+    {
+        var state = new SamplingView(samples, 0, 0, false, new(1_000_000, [0], 0, samples, 1, []));
+        Assert.Equal(elapsed, state.Elapsed);
+        Assert.Equal(remaining, state.Remaining(300_000_000));
+        Assert.Equal("不限时", state.Remaining(0));
+    }
+
+    [Fact]
+    public void LivePercentageOnlyReachesOneHundredAtTheTarget()
+    {
+        const long target = (long)SampleTiming.MaxDepth * RecordingPlan.MaxSegments;
+        Assert.Equal(0, SamplingView.Percent(0, 0));
+        Assert.Equal(50, SamplingView.Percent(LogicCapture.EdgeLimit / 2, LogicCapture.EdgeLimit));
+        Assert.Equal(99.9, SamplingView.Percent(target - 1, target));
+        Assert.Equal(100, SamplingView.Percent(target, target));
+        Assert.Equal(100, SamplingView.Percent(target + 1, target));
+    }
+
     [Fact]
     public void SamplingPresetsFollowTheChosenTimeOrDepthAndRespectLimits()
     {

@@ -88,6 +88,11 @@
                     <Setter Property="FontSize" Value="12"/>
                     <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </Style>
+                <Style x:Key="LiveValue" TargetType="TextBlock">
+                    <Setter Property="FontFamily" Value="Consolas, Microsoft YaHei UI"/>
+                    <Setter Property="FontSize" Value="14"/>
+                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                </Style>
                 <Style x:Key="FieldItem" TargetType="ListViewItem">
                     <Setter Property="Padding" Value="8,2,14,2"/>
                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -1724,6 +1729,29 @@
                         <Button Grid.Column="7" x:Name="LiveStop" Content="停止" Click="StopAcquisition"/>
                     </Grid>
                     <Canvas x:Name="LiveCanvas" Grid.Row="1" Background="Transparent" SizeChanged="ResizeLivePreview" PointerWheelChanged="LiveWheel" DoubleTapped="ResetLiveView" AutomationProperties.Name="实时波形，滚轮缩放，双击复位"/>
+                    <Grid Grid.Row="2" x:Name="LiveMetrics" ColumnDefinitions="*,*,1.7*,*,*" ColumnSpacing="8"
+                          Padding="0,8,0,0" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="已采集" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="LiveElapsed" Style="{StaticResource LiveValue}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" x:Name="LiveRemainingGroup" Spacing="3">
+                            <TextBlock Text="剩余时间" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="LiveRemaining" Style="{StaticResource LiveValue}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="3">
+                            <TextBlock Text="累计样点" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="LiveSamples" Style="{StaticResource LiveValue}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="3" Spacing="3">
+                            <TextBlock x:Name="LiveCountLabel" Text="已保存段数" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="LiveCount" Style="{StaticResource LiveValue}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="4" x:Name="LiveCapacityGroup" Spacing="3">
+                            <TextBlock x:Name="LiveCapacityLabel" Text="可用空间" Style="{StaticResource Caption}"/>
+                            <TextBlock x:Name="LiveCapacity" Style="{StaticResource LiveValue}"/>
+                        </StackPanel>
+                    </Grid>
                     <TextBlock Grid.Row="2" x:Name="LiveStats" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                 </Grid>
                 <Grid x:Name="LogicDrawer" Grid.Row="1" Grid.Column="1" Visibility="Collapsed" Style="{StaticResource Panel}"
@@ -1793,6 +1821,11 @@
                         </ScrollViewer>
                         <StackPanel Grid.Row="1" Spacing="6">
                             <TextBlock x:Name="SampleHelp" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <Grid x:Name="SampleProgress" Visibility="Collapsed" ColumnDefinitions="*,60" RowDefinitions="Auto,Auto" RowSpacing="6">
+                                <TextBlock x:Name="SampleProgressLabel" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="1" x:Name="SamplePercent" FontFamily="Consolas" FontSize="13" TextAlignment="Right"/>
+                                <ProgressBar x:Name="SampleBar" Grid.Row="1" Grid.ColumnSpan="2" Maximum="100" AutomationProperties.LabeledBy="{Binding ElementName=SampleProgressLabel}"/>
+                            </Grid>
                             <TextBlock x:Name="SampleState" Style="{StaticResource Caption}" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Grid>

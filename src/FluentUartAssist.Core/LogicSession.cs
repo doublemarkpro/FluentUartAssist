@@ -3,7 +3,25 @@ using System.Threading.Channels;
 
 namespace FluentUartAssist.Core;
 
-public sealed record SamplingView(long Received, int Acquired, int Saved, bool Waiting, LiveStrip Preview, int Edges = 0);
+public sealed record SamplingView(long Received, int Acquired, int Saved, bool Waiting, LiveStrip Preview, int Edges = 0)
+{
+    public long ElapsedSeconds => Received / Preview.Rate;
+    public string Elapsed => Clock(ElapsedSeconds);
+
+    // Keep total hours across midnight. A partial last second is still time remaining.
+    private static string Clock(long seconds) => $"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+
+    public string Remaining(long target)
+    {
+        if (target == 0) return "不限时";
+        long left = Math.Max(0, target - Received);
+        return Clock(left / Preview.Rate + (left % Preview.Rate == 0 ? 0 : 1));
+    }
+
+    // Truncate the last tenth so 100% is reserved for the actual target.
+    public static double Percent(long count, long limit) => limit <= 0 ? 0 :
+        Math.Floor(1000d * Math.Clamp(count, 0, limit) / limit) / 10;
+}
 
 public sealed class LogicSession(LogicSampling settings, string directory, bool rolling = false)
 {
