@@ -141,10 +141,11 @@ public sealed partial class MainWindow
             }
             var progress = path.EndsWith(".dsl", StringComparison.OrdinalIgnoreCase)
                 ? BeginDslProgress("读取波形", path, token) : null;
-            var cap = await Task.Run(() => LogicCapture.Open(path, token, progress), token);
+            var (cap, bytes) = await Task.Run(() => (LogicCapture.Open(path, token, progress), new FileInfo(path).Length), token);
             token.ThrowIfCancellationRequested();
             SetTimeline(null);
             InstallCapture(path, cap, LogicReport.Prepare(cap));
+            if (progress != null) ShowStorageSize($"DSL {RecordingPlan.Size(bytes)}");
         });
     }
 

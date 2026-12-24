@@ -31,6 +31,25 @@ public sealed class LogicRecording
 
     private static bool Link(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
 
+    // Only a complete, matching manifest is eligible for unattended removal.
+    // The general storage browser also accepts partial journals for recovery.
+    public static LogicRecording StreamCache(LogicSeries series, CancellationToken token = default)
+    {
+        string file = series.Path;
+        string dir = Path.GetDirectoryName(file)!;
+        string name = Path.GetFileNameWithoutExtension(file);
+        var match = Name.Match(name);
+        if (!match.Success || Path.GetFileName(dir) != name || Link(dir) ||
+            !DateTime.TryParseExact(match.Groups[1].Value, "yyyyMMdd-HHmmss-fff",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            throw new IOException("不是本次采集生成的分段目录。");
+        var recording = new LogicRecording(Path.ChangeExtension(file, ".txt"), true, date);
+        if (!recording.ReadJournal(token, series) || recording.Wave != file || recording.Parts != series.Segments ||
+            recording._files.Count != series.Segments + 2 || recording.Bytes != series.StorageBytes)
+            throw new IOException("采集日志与分段不一致。");
+        return recording;
+    }
+
     public static LogicRecording[] Scan(string folder, CancellationToken token = default)
     {
         if (!Directory.Exists(folder)) return [];
@@ -57,7 +76,7 @@ public sealed class LogicRecording
         return records.OrderByDescending(r => r.Label).ToArray();
     }
 
-    private bool ReadJournal(CancellationToken token)
+    private bool ReadJournal(CancellationToken token, LogicSeries? series = null)
     {
         bool Add(string path)
         {
@@ -71,18 +90,23 @@ public sealed class LogicRecording
         using var reader = File.OpenText(_journal);
         if (reader.ReadLine()?.StartsWith("采样率 ") != true || reader.ReadLine() != "文件\t首样点\t样点数\t段内触发点") return false;
         int next = 1;
+        string? last = null;
         while (reader.ReadLine() is { } line)
         {
+            last = line;
             token.ThrowIfCancellationRequested();
             string part = $"{_prefix}-{next:D5}.dsl";
             if (line.StartsWith(Path.GetFileName(part) + "\t", StringComparison.Ordinal))
             {
                 next++;
                 if (Add(part)) { Wave = part; Parts++; }
+                else if (series != null) return false;
             }
             else if (line.StartsWith($"全程波形\t{Path.GetFileName(_prefix)}.fbwave\t", StringComparison.Ordinal)
                 && Add(_prefix + ".fbwave")) Wave = _prefix + ".fbwave";
         }
+        if (series != null && (last == null || !last.StartsWith("已完成 · ") && !last.StartsWith("手动停止 · ") ||
+            !last.Contains($"已接收 {series.Count} · 已保存 {series.Segments} 段"))) return false;
         if (_ownFolder && Add(_prefix + LogicSeries.Extension))
         {
             using var index = File.OpenRead(_prefix + LogicSeries.Extension);
@@ -101,7 +125,7 @@ public sealed class LogicRecording
             foreach (var file in _files)
             {
                 var info = new FileInfo(file.Path);
-                if (!info.Exists || info.Length != file.Bytes || info.LastWriteTimeUtc != file.Modified ||
+                if (!info.Exists || info.Length != file.Bytes || info.LastWriteTimeUtc != file.Modified || info.IsReadOnly ||
                     info.Attributes.HasFlag(FileAttributes.ReparsePoint))
                     throw new IOException("记录已变动，请刷新后重试。");
                 if (file.Path != _journal)

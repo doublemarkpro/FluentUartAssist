@@ -20,6 +20,7 @@ public sealed partial class LogicSeries : IDisposable
     public long Rate { get; }
     public long Count { get; }
     public int Segments => _sizes.Length;
+    public long StorageBytes { get; }
     public string Path => _index.Name;
     public long Target { get; }
     public bool Incomplete => Target > Count || (_index.Length - Header) % _rowSize != 0;
@@ -44,7 +45,7 @@ public sealed partial class LogicSeries : IDisposable
     private static uint Levels(ulong word, ulong mask, int lane) =>
         (word != 0 ? 1u << lane : 0) | (word != mask ? 1u << (lane + 16) : 0);
 
-    internal static void Append(FileStream index, string file, LogicWindow frame, int depth)
+    internal static long Append(FileStream index, string file, LogicWindow frame, int depth)
     {
         var fine = new uint[(frame.Count + FineStep - 1) / FineStep];
         var row = new uint[depth / Step + 2];
@@ -64,6 +65,7 @@ public sealed partial class LogicSeries : IDisposable
         row[1] = checked((uint)new FileInfo(file).Length);
         index.Write(MemoryMarshal.AsBytes(row.AsSpan()));
         index.Flush();
+        return row[1];
     }
 
     public static LogicSeries Open(string file, CancellationToken token = default)
@@ -104,6 +106,9 @@ public sealed partial class LogicSeries : IDisposable
             _levels |= _overview[i];
         }
         if (Target > 0 && Count > Target) throw new InvalidDataException("长时记录长度超出计划。");
+        StorageBytes = stream.Length + _sizes.Sum(bytes => (long)bytes);
+        var journal = new FileInfo(System.IO.Path.ChangeExtension(Path, ".txt"));
+        if (journal.Exists && !journal.Attributes.HasFlag(FileAttributes.ReparsePoint)) StorageBytes += journal.Length;
     }
 
     private string SegmentPath(int i)

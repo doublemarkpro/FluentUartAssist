@@ -7,6 +7,8 @@ namespace FluentUartAssist;
 public sealed partial class MainWindow
 {
     private LogicSeries? _series;
+    private LogicSeries? _freshStream;
+    private CancellationTokenSource? _sizeEstimate;
     private LiveStrip? _seriesOverview;
     private SeriesPage? _seriesPage;
     private LogicViewport? _requestedPage;
@@ -22,6 +24,14 @@ public sealed partial class MainWindow
 
     private void CloseSeries()
     {
+        _sizeEstimate?.Cancel();
+        _freshStream = null;
+        if (_currentDslEstimate != null)
+        {
+            _currentDslEstimate = null;
+            if (!_closed && _samplePins.Count > 0) UpdateRecordingEstimate(EnabledPins().Count());
+        }
+        if (!_closed) ShowStorageSize("");
         CancelSeriesRead();
         _series?.Dispose();
         _series = null;
@@ -40,7 +50,7 @@ public sealed partial class MainWindow
         else HidePulse();
     }
 
-    private async Task OpenSeries(string file, CancellationToken token, LogicViewport? previous = null)
+    private async Task OpenSeries(string file, CancellationToken token, LogicViewport? previous = null, bool fresh = false)
     {
         var series = await Task.Run(() => LogicSeries.Open(file, token), token);
         try
@@ -51,15 +61,49 @@ public sealed partial class MainWindow
             SetTimeline(null);
             var cap = series.Timeline();
             InstallCapture("", cap, LogicReport.Prepare(cap, _logic), series: series, overview: overview);
+            if (fresh) _freshStream = series;
             if (previous is { } view && view.Right <= series.Count) (_left, _right) = view;
             LogicFile.Text = Path.GetFileName(file);
             ToolTipService.SetToolTip(LogicFile, file);
+            EstimateFullDsl(series);
             ScheduleLogicDraw();
         }
         finally
         {
             if (_series != series) series.Dispose();
         }
+    }
+
+    private void ShowStorageSize(string text)
+    {
+        WaveStorage.Text = text;
+        CurrentStorage.Visibility = ShowFlash(text.Length != 0);
+    }
+
+    private async void EstimateFullDsl(LogicSeries series)
+    {
+        string cache = $"实际缓存 {RecordingPlan.Size(series.StorageBytes)}";
+        if (!LogicDsl.CanExport(series.Count, _capture!.Channels.Length))
+        {
+            ShowStorageSize(cache + "   ·   DSL 需分段导出");
+            return;
+        }
+        ShowStorageSize(cache);
+        using var estimate = _sizeEstimate = new CancellationTokenSource();
+        try
+        {
+            long bytes = await Task.Run(() => LogicDsl.EstimateBytes(series, estimate.Token), estimate.Token);
+            if (_closed || estimate.IsCancellationRequested || _series != series) return;
+            ShowStorageSize($"{cache}   ·   DSL 约 {RecordingPlan.Size(bytes)}");
+            if (_freshStream == series && series.Count >= series.Rate)
+            {
+                _currentDslEstimate = new(series.Rate, _capture.Channels.Sum(c => 1 << c.Id), series.Count, bytes);
+                UpdateRecordingEstimate(EnabledPins().Count());
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidDataException
+            or UnauthorizedAccessException or ObjectDisposedException) { } // Estimation must not block viewing.
+        finally { if (_sizeEstimate == estimate) _sizeEstimate = null; }
     }
 
     // The timeline and markers outlive each page. Only the signal data changes on a pan.
@@ -210,6 +254,40 @@ public sealed partial class MainWindow
         catch (Exception ex) { Notify("无法定位已保存的 DSL。" + ex.Message); }
     }
 
+    private async Task SwitchToSavedDsl(LogicSeries series, LogicRecording cache, string path, CancellationToken token)
+    {
+        var progress = BeginDslProgress("校验全程 DSL", path, token);
+        using var file = File.OpenRead(path);
+        var verified = await Task.Run(() => LogicDsl.VerifyFullExport(file, series, progress, token), token);
+        token.ThrowIfCancellationRequested();
+        if (_closed || _exiting || _series != series || _freshStream != series || CleanStreamCache.IsChecked != true)
+            throw new OperationCanceledException();
+        if (_windows.Members.Any(w => w != this && (cache.Contains(w._logicPath) || cache.Contains(w._series?.Path))))
+            throw new IOException("其他窗口正在使用分段。");
+
+        // Keep the current viewport, markers and decoded frames. Future decodes
+        // must use the verified capture instead of the series' sparse timeline.
+        LogicReport Rebind(LogicReport r) => new(verified, r.Plan, r.Frames, r.Field) { Pending = r.Pending, Failure = r.Failure };
+        CloseSeries();
+        _logicPath = path;
+        _capture = verified;
+        _logic = Rebind(_logic!);
+        if (_packetReport != null) _packetReport = Rebind(_packetReport);
+        LogicFile.Text = Path.GetFileName(path);
+        ToolTipService.SetToolTip(LogicFile, path);
+        ToolTipService.SetToolTip(LogicDecode, "添加解码器，或使用已配置的解码器解析本次波形");
+        PresentLogic(DisplayedLogic!, SelectedLogic);
+        JointSources();
+        ShowStorageSize($"全程 DSL {RecordingPlan.Size(file.Length)}");
+        LogicBusy.Text = "校验通过，正在清理本次分段缓存…";
+        await Task.Run(cache.Delete, token);
+        if (!_closed)
+        {
+            SampleMessage($"已校验全程 DSL · 已清理 {RecordingPlan.Size(cache.Bytes)} 缓存");
+            ReloadStorage();
+        }
+    }
+
     private async void SaveLogicDsl(string scope, LogicViewport view)
     {
         if (_capture is not { } capture || AnalysisBusy || _liveSession != null) return;
@@ -232,14 +310,51 @@ public sealed partial class MainWindow
                 DslResult.IsOpen = false;
                 if (source.Length > 0 && string.Equals(Path.GetFullPath(path), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
                     throw new IOException("不能覆盖当前波形，请更换文件名。");
+                bool fullStream = series != null && scope == "全程" && view == new LogicViewport(0, series.Count);
+                LogicRecording? cache = null;
+                string? warning = null;
+                if (fullStream && _freshStream == series && CleanStreamCache.IsChecked == true)
+                {
+                    LogicBusy.Text = "检查本次分段清单…";
+                    try { cache = await Task.Run(() => LogicRecording.StreamCache(series!, token), token); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    { warning = "已保留分段缓存。" + ex.Message; }
+                }
                 var progress = BeginDslProgress(activity, path, token);
                 long edges = await Task.Run(() => series != null
                     ? LogicDsl.Save(path, series, view, true, progress, token)
                     : LogicDsl.Save(path, capture, view, true, progress, token), token);
                 bool dense = edges > LogicCapture.EdgeLimit;
-                string message = dense ? path + "。跳变超过 1600 万次，请用 DSView 查看，或导出较短的片段供 FluentBench 打开。" : path;
-                ShowDslResult(dense ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
-                    $"已保存{scope}波形 · 100% · {capture.Channels.Length} 通道 · {view.Width:N0} 样点", message, path);
+                if (_closed || _exiting) return;
+                string size = "大小未知", cleaned = "";
+                try
+                {
+                    long bytes = new FileInfo(path).Length;
+                    size = RecordingPlan.Size(bytes);
+                    if (fullStream && _series == series)
+                    {
+                        _sizeEstimate?.Cancel();
+                        ShowStorageSize($"实际缓存 {RecordingPlan.Size(series!.StorageBytes)}   ·   DSL {size}");
+                        if (_freshStream == series && capture.Count >= capture.Rate)
+                        {
+                            _lastDslSize = new(capture.Rate, capture.Channels.Sum(c => 1 << c.Id), capture.Count, bytes);
+                            _currentDslEstimate = null;
+                            SavePreferences();
+                        }
+                        if (cache != null && !dense)
+                        {
+                            await SwitchToSavedDsl(series, cache, path, token);
+                            cleaned = $"已校验并清理 {RecordingPlan.Size(cache.Bytes)} 分段缓存。";
+                        }
+                    }
+                }
+                catch (OperationCanceledException) { warning = "已取消校验或清理，分段缓存已保留。"; }
+                catch (Exception ex) { warning = "DSL 已写入，后续检查或清理未完成。" + ex.Message; }
+                if (!_closed && fullStream) UpdateRecordingEstimate(EnabledPins().Count());
+                if (dense) warning = "跳变超过 1600 万次，请用 DSView 查看。原始记录已保留。";
+                ShowDslResult(warning != null ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
+                    $"已保存{scope}波形 · 100% · {size} · {capture.Channels.Length} 通道 · {view.Width:N0} 样点",
+                    string.Join("  ", new[] { warning ?? cleaned, path }.Where(s => s.Length > 0)), path);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

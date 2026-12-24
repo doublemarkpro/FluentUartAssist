@@ -68,6 +68,8 @@ public sealed partial class MainWindow : Window
         _captureFolder = saved.CaptureFolder;
         _savedSampling = saved.Sampling;
         _savedDecoders = saved.Decoders;
+        CleanStreamCache.IsChecked = saved.CleanStreamAfterSave;
+        _lastDslSize = saved.LastDslSize;
         InitializeStorage(saved.LogicFolder);
         CaptureMode.ItemsSource = CaptureLabels;
         CaptureMode.SelectedIndex = (int)saved.CaptureMode;
@@ -246,6 +248,7 @@ public sealed partial class MainWindow : Window
         {
             SessionName = _sessionName,
             LogicFolder = SampleFolder.Text,
+            CleanStreamAfterSave = CleanStreamCache.IsChecked == true, LastDslSize = _lastDslSize,
             Sampling = SamplingPreferences(), Decoders = _savedDecoders,
             CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,
             IconOnly = _iconOnly, PageOrder = string.Join(",", _pageOrder),

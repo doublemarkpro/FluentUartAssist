@@ -1924,10 +1924,26 @@
                                         <TextBox x:Name="SampleFolder" IsReadOnly="True" AutomationProperties.Name="采集保存目录"/>
                                         <Button Grid.Column="1" Content="选择" Click="PickSampleFolder"/>
                                     </Grid>
+                                    <CheckBox x:Name="CleanStreamCache" Content="另存全程 DSL 后自动清理分段缓存" FontSize="13"
+                                              Click="CleanStreamChanged" Visibility="Collapsed"
+                                              ToolTipService.ToolTip="仅清理当前窗口新采集的正常记录。回读校验一致后切换到 DSL，再删除原分段、索引和日志。打开的历史文件和导出选区不受影响。"/>
                                 </StackPanel>
                             </ContentControl>
                         </ScrollViewer>
                         <StackPanel Grid.Row="1" Spacing="6">
+                            <Grid x:Name="StorageEstimate" Visibility="Collapsed" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" CornerRadius="6"
+                                  Background="{ThemeResource LayerFillColorDefaultBrush}" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Padding="10,6">
+                                <StackPanel ToolTipService.ToolTip="按采样率、时长、通道数和索引开销计算。采集时先写入未压缩的分段。">
+                                    <TextBlock x:Name="PlannedCacheLabel" Text="预计分段缓存" Style="{StaticResource Caption}"/>
+                                    <TextBlock x:Name="PlannedCache" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" ToolTipService.ToolTip="采集前参考上次相同采样率、相同通道的全程 DSL。停止后按本次波形抽样估算，实际大小以另存结果为准。">
+                                    <TextBlock x:Name="PlannedDslLabel" Text="预计 DSL" Style="{StaticResource Caption}"/>
+                                    <TextBlock x:Name="PlannedDsl" FontSize="16" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="CurrentStorage" Text="{Binding Text, ElementName=WaveStorage}"
+                                           Visibility="Collapsed" Margin="0,5,0,0" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                            </Grid>
                             <TextBlock x:Name="SampleHelp" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Grid x:Name="SampleProgress" Visibility="Collapsed" ColumnDefinitions="*,60" RowDefinitions="Auto,Auto" RowSpacing="6">
                                 <TextBlock x:Name="SampleProgressLabel" Style="{StaticResource Caption}"/>
@@ -2771,7 +2787,10 @@
         </Canvas>
         <TextBlock x:Name="GerberFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Altium SchDoc / PcbDoc   ·   Gerber RS-274X / X2   ·   Excellon   ·   ZIP" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="PowerFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="Keysight N6705  ·  离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-        <TextBlock x:Name="LogicFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <Grid x:Name="LogicStatusBar" Grid.Row="2" Margin="24,0" Visibility="Collapsed" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock x:Name="LogicFooter" Style="{StaticResource Caption}" Text="离线分析" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <TextBlock Grid.Column="1" x:Name="WaveStorage" Style="{StaticResource Caption}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" FontWeight="SemiBold"/>
+        </Grid>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         <TextBlock x:Name="BluetoothFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">

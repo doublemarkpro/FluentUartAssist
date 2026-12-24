@@ -143,6 +143,7 @@ public sealed partial class MainWindow
             {
                 UpdateLiveText(LiveRemaining, state.Remaining(recording.Samples));
                 UpdateLiveText(LiveCapacity, RecordingPlan.Size(session.FreeBytes));
+                UpdateLiveText(WaveStorage, $"已写入分段 {RecordingPlan.Size(session.SegmentBytes)}");
             }
             if (_rollingPreview || plan is { Samples: > 0 })
             {

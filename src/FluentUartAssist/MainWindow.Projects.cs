@@ -25,6 +25,19 @@ public sealed partial class MainWindow
             Item("打开波形或长时记录…", OpenCapture);
             bool ready = _capture != null && _liveSession == null;
             Item("另存为 DSL…", (_, _) => SaveLogicDsl("全程", new(0, _capture!.Count)), ready);
+            if (ready && _freshStream != null && _series == _freshStream)
+            {
+                var clean = new ToggleMenuFlyoutItem
+                {
+                    Text = "另存全程后自动清理分段缓存", IsChecked = CleanStreamCache.IsChecked == true
+                };
+                clean.Click += (_, _) =>
+                {
+                    CleanStreamCache.IsChecked = clean.IsChecked;
+                    SavePreferences();
+                };
+                menu.Items.Add(clean);
+            }
             if (ready && CurrentView.Width < _capture!.Count)
                 Item("导出当前视窗为 DSL…", (_, _) => SaveLogicDsl("视窗", CurrentView));
             if (ready && HasLogicSelection)

@@ -480,6 +480,83 @@ public sealed class LongRecordingTests : IDisposable
     }
 
     [Fact]
+    public void StorageBudgetAndDslPredictionDoNotUseTheSameSize()
+    {
+        var plan = new RecordingPlan(500_000, 6, 300_000_000);
+        Assert.InRange(plan.EstimatedBytes / 1048576d, 215.48, 215.50);
+        var ratio = new DslSizeReference(plan.Rate, 63, 150_000_000, 1_000_000);
+        Assert.Equal(2_000_000, ratio.Predict(plan, 63));
+        Assert.Null(ratio.Predict(plan with { Samples = 0 }, 63));
+        Assert.Null(ratio.Predict(plan with { Rate = 1_000_000 }, 63));
+        Assert.Null(ratio.Predict(plan, 126));
+        Assert.Null((ratio with { Samples = 0 }).Predict(plan, 63));
+        Assert.Throws<IOException>(() => plan.CheckSpace(RecordingPlan.Reserve + 2_000_000, true));
+    }
+
+    [Fact]
+    public async Task FullExportMatchesEverySampleAndOnlyRemovesGeneratedFiles()
+    {
+        int depth = Config().Depth;
+        int count = LogicDsl.BlockSamples + 130;
+        var session = await Record(count, 1, depth, LogicDsl.BlockSamples - 1, LogicDsl.BlockSamples + 2, count - 1);
+        string dir = Path.GetDirectoryName(session.SeriesFile!)!;
+        string path = Path.Combine(dir, "shared.dsl");
+        LogicRecording cache;
+        using (var series = LogicSeries.Open(session.SeriesFile!))
+        {
+            Assert.Equal(Directory.GetFiles(dir).Sum(f => new FileInfo(f).Length), series.StorageBytes);
+            Assert.Equal(Directory.GetFiles(dir, "*.dsl").Sum(f => new FileInfo(f).Length), session.SegmentBytes);
+            cache = LogicRecording.StreamCache(series);
+            long estimate = LogicDsl.EstimateBytes(series);
+            LogicDsl.Save(path, series, new(0, count));
+            using var file = File.OpenRead(path);
+            Assert.InRange(estimate, file.Length - 100, file.Length + 100);
+            var saved = LogicDsl.VerifyFullExport(file, series);
+            Assert.Equal(count, saved.Count);
+            Assert.True(saved.Channel(3).High(count - 1));
+            Assert.True(saved.Channel(12).Initial);
+            Assert.Throws<IOException>(cache.Delete);
+        }
+        cache.Delete();
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(dir)));
+        Assert.Equal(count, LogicCapture.Open(path).Count);
+    }
+
+    [Fact]
+    public async Task VerificationRejectsPartialAndDifferentWaveformsEvenWhenEdgeCountsMatch()
+    {
+        var session = await Record(1029, 99);
+        using var series = LogicSeries.Open(session.SeriesFile!);
+        string path = Path.Combine(_dir, "test.dsl");
+        LogicDsl.Save(path, series, new(0, 1000));
+        using (var partial = File.OpenRead(path))
+            Assert.Throws<InvalidDataException>(() => LogicDsl.VerifyFullExport(partial, series));
+        var wrong = series.Window(new(0, series.Count));
+        wrong.Data[0][12] ^= 0x18; // move the pulse from sample 99 to 100
+        wrong.Save(path, true);
+        using var changed = File.OpenRead(path);
+        Assert.Throws<InvalidDataException>(() => LogicDsl.VerifyFullExport(changed, series));
+        Assert.True(File.Exists(session.LastFile));
+    }
+
+    [Fact]
+    public async Task CanceledChecksAndModifiedJournalsKeepTheCache()
+    {
+        var session = await Record(3200, 112);
+        using var series = LogicSeries.Open(session.SeriesFile!);
+        var canceled = new CancellationToken(true);
+        Assert.Throws<OperationCanceledException>(() => LogicDsl.EstimateBytes(series, canceled));
+        Assert.Throws<OperationCanceledException>(() => LogicRecording.StreamCache(series, canceled));
+        string path = Path.Combine(_dir, "test.dsl");
+        LogicDsl.Save(path, series, new(0, series.Count));
+        using var export = File.OpenRead(path);
+        Assert.Throws<OperationCanceledException>(() => LogicDsl.VerifyFullExport(export, series, token: canceled));
+        File.AppendAllText(session.Journal!, "未完成\n");
+        Assert.Throws<IOException>(() => LogicRecording.StreamCache(series));
+        Assert.True(File.Exists(session.LastFile));
+    }
+
+    [Fact]
     public async Task CleanupPreservesUnrelatedFilesAndRefusesActiveOrModifiedSeries()
     {
         var session = await Record(1029, 99);

@@ -74,7 +74,7 @@ public sealed partial class MainWindow
         SizeLogicToolbar();
         FlashTitle.Visibility = ShowFlash(!_floating.ContainsKey(FlashLayout) && FlashLayout.ActualWidth > 680);
         bool logic = InMain(LogicLayout);
-        LogicFooter.Visibility = logic ? Visibility.Visible : Visibility.Collapsed;
+        LogicStatusBar.Visibility = logic ? Visibility.Visible : Visibility.Collapsed;
         bool power = InMain(PowerLayout);
         PowerFooter.Visibility = power ? Visibility.Visible : Visibility.Collapsed;
         bool bluetooth = InMain(BluetoothLayout);

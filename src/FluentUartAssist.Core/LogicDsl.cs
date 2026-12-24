@@ -5,16 +5,62 @@ using System.Text;
 
 namespace FluentUartAssist.Core;
 
+// Reuse a measured compression ratio only for the same inputs. Never use it
+// for disk admission, which must cover the uncompressed recording.
+public sealed record DslSizeReference(long Rate, int PinMask, long Samples, long Bytes)
+{
+    public long? Predict(RecordingPlan plan, int mask)
+    {
+        if (plan.Rate != Rate || mask != PinMask || Samples <= 0 || Bytes <= 0 ||
+            !LogicDsl.CanExport(plan.Samples, plan.Channels)) return null;
+        double estimate = Bytes * (double)plan.Samples / Samples;
+        return estimate >= 1 && estimate < (1L << 37) ? (long)Math.Round(estimate) : null;
+    }
+}
+
 public static class LogicDsl
 {
     internal const int BlockSamples = 1 << 24;
     internal const int MaxBlocks = 8192;
     internal const long MaxExportBits = 64L * 1024 * 1024 * 1024 * 8;
+    private const CompressionLevel LaneCompression = CompressionLevel.Fastest;
+
+    // Sample up to three evenly spaced DSL blocks, including quiet and active
+    // lanes. Keep the temporary compressed buffer bounded to one lane.
+    public static long EstimateBytes(LogicSeries series, CancellationToken token = default)
+    {
+        var capture = series.Timeline();
+        int blocks = BlockCount(series.Count, capture.Channels.Length);
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+            Header(zip, series.Rate, series.Count, 0, null, blocks, capture.Channels.Select(c => (c.Id, c.Name)));
+        long header = buffer.Length, payload = 0, samples = 0;
+        int take = Math.Min(3, blocks);
+        for (int i = 0; i < take; i++)
+        {
+            int block = (2 * i + 1) * blocks / (2 * take);
+            long left = (long)block * BlockSamples;
+            var part = series.Window(new(left, Math.Min(series.Count, left + BlockSamples)), token);
+            samples += part.Count;
+            foreach (var lane in part.Data)
+            {
+                token.ThrowIfCancellationRequested();
+                buffer.SetLength(0);
+                using (var deflate = new DeflateStream(buffer, LaneCompression, true)) deflate.Write(lane);
+                payload += buffer.Length;
+            }
+        }
+        // Local ZIP header plus central directory, including the two entry names.
+        return header + (long)Math.Round(payload * (double)series.Count / samples) + 88L * blocks * capture.Channels.Length;
+    }
+
+    public static bool CanExport(long count, int channels) =>
+        count > 0 && channels is >= 1 and <= 64 && count <= MaxExportBits / channels &&
+        count <= (long)MaxBlocks * BlockSamples;
 
     internal static int BlockCount(long count, int channels)
     {
-        if (count <= 0 || channels is < 1 or > 64 || count > MaxExportBits / channels ||
-            count > (long)MaxBlocks * BlockSamples)
+        if (!CanExport(count, channels))
             throw new InvalidDataException("单个 DSL 最多支持 64 GiB 原始数据、每通道 128 GiSa。请缩小时间范围后导出当前视窗或选区。");
         return (int)((count + BlockSamples - 1) / BlockSamples);
     }
@@ -80,7 +126,7 @@ public static class LogicDsl
                     // Both sources zero-pad the final word. Ignore a transition into padding.
                     int last = (int)part.Width - 1;
                     if (part.Width % 64 != 0 && (data[last / 8] & (1 << (last % 8))) != 0) edges--;
-                    using var output = zip.CreateEntry($"L-{channel.Id}/{block}", CompressionLevel.Fastest).Open();
+                    using var output = zip.CreateEntry($"L-{channel.Id}/{block}", LaneCompression).Open();
                     output.Write(data);
                 }
                 int done = (int)((part.Right - view.Left) * 99 / view.Width);
@@ -89,6 +135,38 @@ public static class LogicDsl
         });
         progress?.Report(100);
         return edges;
+    }
+
+    // The caller holds the exported file open through the source switch and cleanup.
+    // Compare what the ordinary DSL reader actually reconstructed to every source bit.
+    public static LogicCapture VerifyFullExport(FileStream file, LogicSeries series,
+        IProgress<int>? progress = null, CancellationToken token = default)
+    {
+        using var zip = new ZipArchive(file, ZipArchiveMode.Read, true);
+        var capture = LogicCapture.Read(zip, token, progress == null ? null : new ReadProgress(progress));
+        if (capture.Rate != series.Rate || capture.Count != series.Count ||
+            !capture.Channels.Select(c => c.Id).SequenceEqual(series.Timeline().Channels.Select(c => c.Id)))
+            throw new InvalidDataException("DSL 采样参数与原始记录不一致。");
+        int percent = 50;
+        for (long left = 0; left < series.Count; left += BlockSamples)
+        {
+            var view = new LogicViewport(left, Math.Min(left + BlockSamples, series.Count));
+            var original = series.Window(view, token);
+            for (int lane = 0; lane < original.Pins.Length; lane++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!original.Data[lane].AsSpan().SequenceEqual(Pack(capture.Channels[lane], view, token)))
+                    throw new InvalidDataException($"DSL 的 CH{original.Pins[lane]} 数据与原始记录不一致。");
+            }
+            int done = 50 + (int)(50 * view.Right / series.Count);
+            if (done > percent) progress?.Report(percent = done);
+        }
+        return capture;
+    }
+
+    private sealed class ReadProgress(IProgress<int> progress) : IProgress<int>
+    {
+        public void Report(int value) => progress.Report(value / 2);
     }
 
     // DSView stores each lane LSB first, padded to whole 64-bit words.

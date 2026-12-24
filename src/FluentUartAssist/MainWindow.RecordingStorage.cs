@@ -11,6 +11,10 @@ public sealed partial class MainWindow
     private readonly DispatcherTimer _diskTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private int _estimateId;
     private bool _cleaning, _diskPending;
+    private DslSizeReference? _lastDslSize;
+    private DslSizeReference? _currentDslEstimate;
+
+    private void CleanStreamChanged(object sender, RoutedEventArgs args) => SavePreferences();
 
     private void InitializeStorage(string path)
     {
@@ -37,17 +41,34 @@ public sealed partial class MainWindow
         int request = ++_estimateId;
         var folder = SampleFolder.Text;
         bool timed = _timing.Streaming && count > 0;
+        StorageEstimate.Visibility = ShowFlash(timed);
+        CleanStreamCache.Visibility = ShowFlash(_timing.Streaming);
+        PlannedCache.Text = PlannedDsl.Text = "—";
+        PlannedDslLabel.Text = "预计 DSL";
+        PlannedCacheLabel.Text = "预计分段缓存";
         try
         {
             var plan = new RecordingPlan(_timing.Rate, count, timed ? _timing.TargetSamples(CustomSeconds) : 0);
+            if (timed)
+            {
+                if (_timing.StreamSeconds > 0) PlannedCacheLabel.Text = $"预计缓存 · {Duration(_timing.StreamSeconds)}";
+                PlannedCache.Text = plan.Samples == 0 ? "不限时" : Size(plan.EstimatedBytes);
+                int mask = EnabledPins().Sum(pin => 1 << pin.Id);
+                long? current = _currentDslEstimate?.Predict(plan, mask);
+                long? estimate = current ?? _lastDslSize?.Predict(plan, mask);
+                if (_timing.StreamSeconds > 0) PlannedDslLabel.Text = $"预计 DSL · {Duration(_timing.StreamSeconds)}";
+                ToolTipService.SetToolTip(PlannedDsl, current.HasValue ? "按本次波形抽样压缩结果，换算到计划总时长。" :
+                    estimate.HasValue ? "按上次相同采样率和通道的全程 DSL，换算到计划总时长。" : "压缩大小取决于实际波形。");
+                PlannedDsl.Text = plan.Samples == 0 ? "按实录时长" : !LogicDsl.CanExport(plan.Samples, count) ? "需分段导出" :
+                    estimate is long bytes ? "≈ " + Size(bytes) : "停止后估算";
+            }
             var disk = await Task.Run(() => RecordingDisk.Read(folder));
             if (request != _estimateId || _closed) return;
             var space = $"可用 {Size(disk.Free)}";
             if (timed)
             {
-                string total = plan.Samples == 0 ? "不限时" : $"预计 {Size(plan.EstimatedBytes)}";
-                if (_timing.StreamSeconds == Custom) total = $"{LiveDuration(plan.Samples / (double)plan.Rate)} · {total}";
-                space = $"{total} · {space}\n按剩余空间约可录 {LiveDuration(plan.AvailableSeconds(disk.Free))}";
+                if (_timing.StreamSeconds == Custom) space = $"{LiveDuration(plan.Samples / (double)plan.Rate)} · {space}";
+                space += $"\n按剩余空间约可录 {LiveDuration(plan.AvailableSeconds(disk.Free))}";
                 try { plan.CheckSpace(disk.Free, true); }
                 catch (Exception ex) { space = ex.Message; }
             }

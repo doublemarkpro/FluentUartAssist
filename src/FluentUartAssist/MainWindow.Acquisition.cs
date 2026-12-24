@@ -236,7 +236,7 @@ public sealed partial class MainWindow
         string duration = _timing.Buffer.DurationLabel(_timing.Buffer.Depth);
         SampleHint.Text = count == 0 ? "请选择至少一个通道。" :
             (stream ? "自动分段" : $"{duration}/段") + $" · {_timing.Rate * count / 8e6:0.###} MB/s" +
-            (count == _sampleProfile.Channels ? " · 已满，取消勾选可换路" : "");
+            (count == _sampleProfile.Channels ? " · 通道已选满" : "");
         if (_sampleStop == null) SampleStart.IsEnabled = SampleNow.IsEnabled = count > 0;
         SampleHelp.Text = stream ? "「开始」和「立即」均跳过触发，按总时长分段写入磁盘。停止后可回看全程。" :
             $"「立即」可回看全程，另存最后 {duration} 的 DSL。接近 1600 万次跳变时自动停止。长录请选 Stream。";
@@ -344,6 +344,14 @@ public sealed partial class MainWindow
         _logicSearch.Stop();
         _logicFilterJob?.Cancel();
         string lastFooter = LogicFooter.Text;
+        string previousSize = WaveStorage.Text;
+        _sizeEstimate?.Cancel();
+        if (_currentDslEstimate != null)
+        {
+            _currentDslEstimate = null;
+            UpdateRecordingEstimate(EnabledPins().Count());
+        }
+        ShowStorageSize(session.Plan != null ? "已写入分段 0 B" : "");
         LogicFooter.Text = $"{settings.Rate / 1e6:0.######} MSa/s   ·   {settings.Pins.Length} 通道   ·   正在采集";
         LogicFile.Visibility = Visibility.Collapsed;
         SampleStart.Visibility = Visibility.Collapsed;
@@ -395,7 +403,7 @@ public sealed partial class MainWindow
             {
                 _liveTimer.Stop();
                 var view = _shownStrip is { FullHistory: false } strip ? strip.StoppedView(strip.End) : (LogicViewport?)null;
-                await OpenSeries(index, CancellationToken.None, view);
+                await OpenSeries(index, CancellationToken.None, view, fresh: failure == null);
                 if (failure == null && stop.IsCancellationRequested) status = $"已手动停止 · 保存 {session.Saved} 段";
                 lastFooter = LogicFooter.Text;
                 installed = true;
@@ -434,6 +442,7 @@ public sealed partial class MainWindow
                 LiveBusy.IsActive = false;
                 SizeLogicToolbar();
                 LogicFooter.Text = lastFooter;
+                if (!installed) ShowStorageSize(previousSize);
                 SampleStart.Visibility = Visibility.Visible;
                 SampleStop.Visibility = Visibility.Collapsed;
                 SampleInputs.IsEnabled = true;

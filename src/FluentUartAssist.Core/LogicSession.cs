@@ -42,6 +42,8 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
     public int? LastTrigger { get; private set; }
     public int Saved => Volatile.Read(ref _saved);
     private int _saved;
+    private long _segmentBytes;
+    public long SegmentBytes => Interlocked.Read(ref _segmentBytes);
     private int _immediate;
     // Zero is the auto-fit state. A manual zoom always starts from the visible history.
     private int _scale = rolling || settings.RecordingSamples.HasValue ? 0 : LiveStrip.DefaultScale(settings.Rate);
@@ -112,7 +114,8 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                         long free = Disk(output).Free;
                         Interlocked.Exchange(ref _freeBytes, free);
                         Plan!.Value.CheckSpace(free, false, frame.Count);
-                        LogicSeries.Append(index, path, frame, settings.Depth);
+                        long bytes = LogicSeries.Append(index, path, frame, settings.Depth);
+                        Interlocked.Add(ref _segmentBytes, bytes);
                     }
                     else frame.Save(path);
                     LastFile = path;
