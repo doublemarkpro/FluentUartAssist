@@ -12,6 +12,7 @@ public sealed partial class MainWindow
 {
     private const float NLeft = 84, NTop = 23, NBottom = 24;
     private static readonly string[] NUnits = ["V", "A", "W"];
+    private readonly uint[] _nTones = new uint[3];
     private readonly List<int> _nVisible = [];
     private readonly ElogScale?[] _nManual = new ElogScale?[3];
     private readonly ElogScale[] _nScale = new ElogScale[3];
@@ -20,6 +21,8 @@ public sealed partial class MainWindow
     private ElogViewport _nView;
     private PowerMarkers _nMarkers;
     private bool _nFollowing = true, _nAll;
+    private int? _nFollowPoints;
+    private int _nPreset = 2;
     private int _nActive = 1;
 
     private void NResetPlot()
@@ -32,6 +35,8 @@ public sealed partial class MainWindow
         _nActive = 1;
         _nView = default;
         Array.Clear(_nManual);
+        _nFollowPoints = null;
+        NSpan.SelectedIndex = _nPreset;
     }
 
     private void NPlotResized(object sender, SizeChangedEventArgs args)
@@ -64,7 +69,8 @@ public sealed partial class MainWindow
         int count = Math.Abs(m2 - m1) + 1;
         var amps = history.Summarize(1, Math.Min(m1, m2), Math.Max(m1, m2));
         string charge = amps.Valid == count ? "   ·   " + Engineering(amps.Sum * period / 3600, "Ah") : "";
-        NInterval.Text = $"M1  {m1 * period:0.######} s   ·   M2  {m2 * period:0.######} s   ·   Δt  {Engineering((count - 1) * period, "s")}   ·   {count:N0} 点{charge}";
+        NDelta.Text = $"Δt  {Engineering((count - 1) * period, "s")}";
+        NInterval.Text = $"M1  {m1 * period:0.######} s   ·   M2  {m2 * period:0.######} s   ·   {count:N0} 点{charge}";
         for (int i = 0; i < 3; i++)
         {
             int row = i + 1;
@@ -88,10 +94,12 @@ public sealed partial class MainWindow
 
     private void NDraw()
     {
-        if (_closed || NLive.Visibility != Visibility.Visible || NSpan.SelectedIndex < 0) return;
+        if (_closed || NLive.Visibility != Visibility.Visible) return;
         bool firstFrame = _nFrame is not { Count: > 0 };
         var data = _nFrame = _nRecord?.Window(0);
         bool points = data is { Count: > 0 };
+        NStorageChanged();
+        NCopy.IsEnabled = NExport.IsEnabled = points && !_nExporting;
         NBlank.Visibility = ShowFlash(!points);
         NGraph.Visibility = ShowFlash(points);
         NPrompt.Text = _nStop != null ? "正在等待第一组采样…" :
@@ -106,22 +114,28 @@ public sealed partial class MainWindow
         NOverview.Visibility = ShowFlash(!pair);
         NMeasurements.Visibility = ShowFlash(pair);
         NFollow.IsChecked = _nFollowing;
-        NStatus.Text = (_nStop != null ? _nArmed ? "采集基线" : "采集中" : points ? "已停止" : _nDevice == null ? "未连接" : "就绪")
+        bool reviewing = !_nFollowing && !_nAll;
+        NStatus.Text = (_nStop != null ? _nArmed ? "采集基线" : reviewing ? "采集中 · 回看" : "采集中" : points ? "已停止" : _nDevice == null ? "未连接" : "就绪")
             + (points ? $"  ·  {data!.Count * data.Period:F2} s" : "");
         int? marker = _nFollowing ? null : _nActive == 1 ? _nMarkers.M1 : _nMarkers.M2;
-        NReadMode.Text = marker != null ? $"M{_nActive} 读数" : _nStop == null && points ? "末次读数" : "实时读数";
+        NReadMode.Text = marker != null ? $"M{_nActive} 读数" : reviewing ? "视窗末端" : _nStop == null && points ? "末次读数" : "实时读数";
         bool small = NPlot.ActualWidth < 440;
         NValueV.FontSize = NValueI.FontSize = NValueW.FontSize = small ? 15 : 22;
         NShowW.Content = small ? "估算 W" : "估算功率";
         bool dark = Root.ActualTheme == ElementTheme.Dark;
-        uint[] tones = dark ? [0x77B6FF, 0x56DFBE, 0xC697FF] : [0x196BDB, 0x008469, 0x8546C5];
+        ReadOnlySpan<uint> defaults = dark ? [0x77B6FF, 0x56DFBE, 0xC697FF] : [0x196BDB, 0x008469, 0x8546C5];
         var values = new[] { NValueV, NValueI, NValueW };
+        var chips = new[] { NColorV, NColorI, NColorW };
+        var module = data?.Settings.Module ?? _nModule;
         var boxes = new[] { NShowV, NShowI, NShowW };
         _nVisible.Clear();
         for (int i = 0; i < boxes.Length; i++)
         {
-            if (values[i].Foreground is not SolidColorBrush brush || brush.Color != ColorOf(tones[i]))
-                values[i].Foreground = new SolidColorBrush(ColorOf(tones[i]));
+            _nTones[i] = module != null && _powerColors.TryGetValue($"{module.Channel}-{NUnits[i]}", out uint custom) ? custom : defaults[i];
+            if (values[i].Foreground is not SolidColorBrush brush || brush.Color != ColorOf(_nTones[i]))
+                values[i].Foreground = new SolidColorBrush(ColorOf(_nTones[i]));
+            chips[i].Background = values[i].Foreground;
+            chips[i].IsEnabled = module != null;
             bool available = data == null || i switch
             {
                 0 => data.Settings.Voltage, 1 => data.Settings.Current, _ => data.Settings.Quantity == ElogQuantity.Both
@@ -149,19 +163,19 @@ public sealed partial class MainWindow
         }
         if (_nFollowing || _nAll)
         {
-            int n = _nAll ? data.Count : Math.Min(data.Count, (int)Math.Ceiling(NSpans[NSpan.SelectedIndex] / data.Period));
-            _nView = new(data.Count - n, data.Count - 1);
+            int n = _nAll ? data.Count : _nFollowPoints ?? (int)Math.Ceiling(NSpans[_nPreset] / data.Period);
+            _nView = ElogViewport.Latest(data.Count, n);
         }
         var history = _nRecord.History;
         string range = !data.Settings.Current ? "" : data.Amperes is double a ? "  ·  量程 " + Engineering(a, "A") : "  ·  电流 Auto";
-        PowerFooter.Text = $"{data.Settings.Module}  ·  实际间隔 {Engineering(data.Period, "s")}{range}  ·  {data.Count:N0} 点  ·  视窗 {Engineering(_nView.Span * data.Period, "s")}" +
+        PowerFooter.Text = $"{data.Settings.Module}  ·  DLOG {NStorage.Text}  ·  实际间隔 {Engineering(data.Period, "s")}{range}  ·  {data.Count:N0} 点  ·  视窗 {Engineering(_nView.Span * data.Period, "s")}" +
             (_nRecord.Path != null ? $"  ·  {_nRecord.Path}" : "");
         if (data.Invalid > 0 && (_nStop != null || NInfo.Visibility == Visibility.Collapsed))
         {
             NInfo.Text = $"检测到 {data.Invalid:N0} 个超量程或无效采样，请检查量程。无效值不参与统计。";
             NInfo.Visibility = Visibility.Visible;
         }
-        int index = marker ?? (data.Count - 1);
+        int index = marker ?? _nView.Last;
         _nBinding = true;
         NSeek.Maximum = Math.Max(1, data.Count - 1);
         NSeek.Value = index;
@@ -183,17 +197,19 @@ public sealed partial class MainWindow
             NPeak.Text = Engineering(stats[1].PeakHigh, "A");
             NCharge.Text = stats[1].Valid != _nView.Span + 1 ? "—" : Engineering(stats[1].Sum * data.Period / 3600, "Ah");
         }
-        NChart(history, data.Period, tones, dark);
-    }
-
-    private float NMarkerX(int index) => NLeft + (float)(NPlot.ActualWidth - NLeft - 8) *
-        ((index - _nView.First) / (float)Math.Max(1, _nView.Span));
-
-    private void NChart(ElogHistory data, double period, uint[] tones, bool dark)
-    {
         float w = (float)NPlot.ActualWidth, h = (float)NPlot.ActualHeight;
         if (w < 125 || h < 80) return;
         float dpi = (float)Math.Min(NPlot.XamlRoot?.RasterizationScale ?? 1, Math.Sqrt(6000000 / (w * h)));
+        var chart = NChart(history, data.Period, dark, w, h, dpi, NGraph.Source as WriteableBitmap);
+        if (!ReferenceEquals(chart, NGraph.Source)) NGraph.Source = chart;
+    }
+
+    private float NMarkerX(int index, float? span = null) => NLeft + (span ?? (float)NWidth) *
+        ((index - _nView.First) / (float)Math.Max(1, _nView.Span));
+
+    private WriteableBitmap NChart(ElogHistory data, double period, bool dark, float w, float h, float dpi,
+        WriteableBitmap? target = null)
+    {
         int width = (int)Math.Ceiling(w * dpi), height = (int)Math.Ceiling(h * dpi);
         using var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var canvas = new SKCanvas(bitmap);
@@ -214,8 +230,8 @@ public sealed partial class MainWindow
         }
         if (_nMarkers is { M1: int a, M2: int b })
         {
-            float left = Math.Clamp(NMarkerX(Math.Min(a, b)), NLeft, w - 8);
-            float right = Math.Clamp(NMarkerX(Math.Max(a, b)), NLeft, w - 8);
+            float left = Math.Clamp(NMarkerX(Math.Min(a, b), span), NLeft, w - 8);
+            float right = Math.Clamp(NMarkerX(Math.Max(a, b), span), NLeft, w - 8);
             label.Color = new SKColor(68, 120, 230, 24);
             canvas.DrawRect(left, NTop, right - left, bottom - NTop, label);
         }
@@ -226,7 +242,7 @@ public sealed partial class MainWindow
                 canvas.DrawLine(NLeft, top + row * j / 4, w - 8, top + row * j / 4, grid);
             var scale = _nScale[lane];
             float Y(double v) => top + row * (1 - (float)Math.Clamp((v - scale.Low) / scale.Span, -1000, 1000));
-            var tone = new SKColor(tones[lane] | 0xff000000);
+            var tone = new SKColor(_nTones[lane] | 0xff000000);
             using var line = new SKPaint { Color = tone, IsAntialias = true, StrokeWidth = 1.35f, Style = SKPaintStyle.Stroke };
             label.Color = tone;
             canvas.DrawText(Engineering(scale.High, NUnits[lane]), NLeft - 6, top + 12, SKTextAlign.Right, font, label);
@@ -237,7 +253,7 @@ public sealed partial class MainWindow
             bool move = true;
             void Add(int index, double value)
             {
-                float x = NMarkerX(index), y = Y(value);
+                float x = NMarkerX(index, span), y = Y(value);
                 if (move) { path.MoveTo(x, y); canvas.DrawPoint(x, y, line); }
                 else path.LineTo(x, y);
                 move = false;
@@ -263,24 +279,25 @@ public sealed partial class MainWindow
             canvas.DrawPath(path, line);
             foreach (int? at in new[] { _nMarkers.M1, _nMarkers.M2 })
                 if (at is int p && p >= _nView.First && p <= _nView.Last && float.IsFinite(data[p].Value(lane)))
-                    canvas.DrawCircle(NMarkerX(p), Y(data[p].Value(lane)), 3.5f, label);
+                    canvas.DrawCircle(NMarkerX(p, span), Y(data[p].Value(lane)), 3.5f, label);
             canvas.Restore();
         }
         foreach (var (name, index, other, color) in new[] {
             ("M1", _nMarkers.M1, _nMarkers.M2, 0xFF1565C0u), ("M2", _nMarkers.M2, _nMarkers.M1, 0xFFB45309u) })
         {
             if (index is not int at || at < _nView.First || at > _nView.Last) continue;
-            float x = NMarkerX(at);
-            float left = (float)PowerMarkers.LabelLeft(x, other is int p ? NMarkerX(p) : null, name == "M1", NLeft, w - 8);
+            float x = NMarkerX(at, span);
+            float left = (float)PowerMarkers.LabelLeft(x, other is int p ? NMarkerX(p, span) : null, name == "M1", NLeft, w - 8);
             label.Color = new SKColor(color);
             canvas.DrawLine(x, NTop - 3, x, bottom, label);
             canvas.DrawRoundRect(left, 1, 28, 19, 4, 4, label);
             label.Color = SKColors.White;
             canvas.DrawText(name, left + 14, 15, SKTextAlign.Center, font, label);
         }
-        if (NGraph.Source is not WriteableBitmap target || target.PixelWidth != width || target.PixelHeight != height)
-            NGraph.Source = target = new WriteableBitmap(width, height);
+        if (target == null || target.PixelWidth != width || target.PixelHeight != height)
+            target = new WriteableBitmap(width, height);
         using (var stream = target.PixelBuffer.AsStream()) stream.Write(bitmap.GetPixelSpan());
         target.Invalidate();
+        return target;
     }
 }

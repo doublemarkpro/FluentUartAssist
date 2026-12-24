@@ -217,6 +217,32 @@ public sealed partial class MainWindow
         return new(Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
     }
 
+    private async void NColorClick(object sender, RoutedEventArgs args)
+    {
+        if ((_nFrame?.Settings.Module ?? _nModule) is not { } module) return;
+        int lane = ReferenceEquals(sender, NColorV) ? 0 : ReferenceEquals(sender, NColorI) ? 1 : 2;
+        string label = lane == 0 ? "电压" : lane == 1 ? "电流" : "估算功率";
+        await EditPowerColor((Button)sender, $"{module.Channel}-{NUnits[lane]}", $"CH{module.Channel} · {label}");
+    }
+
+    private async Task EditPowerColor(Button chip, string key, string title)
+    {
+        try
+        {
+            var picker = new ColorPicker { Color = ((SolidColorBrush)chip.Background).Color, IsAlphaEnabled = false, IsHexInputVisible = true };
+            var dialog = Dialog(title, new ScrollViewer { Content = picker, MaxHeight = Math.Max(200, Root.ActualHeight - 235) }, "应用", chip);
+            dialog.SecondaryButtonText = "恢复默认";
+            var choice = await dialog.ShowAsync();
+            if (_closed || choice == ContentDialogResult.None) return;
+            var c = picker.Color;
+            if (choice == ContentDialogResult.Primary) _powerColors[key] = (uint)(c.R << 16 | c.G << 8 | c.B);
+            else _powerColors.Remove(key);
+            RefreshPowerTheme();
+            LocalFiles.Save(PowerColorsPath, _powerColors);
+        }
+        catch (Exception ex) { Notify("设置颜色失败。" + ex.Message); }
+    }
+
     private void BuildPowerLegend()
     {
         if (_power == null) return;
@@ -242,24 +268,7 @@ public sealed partial class MainWindow
                 Background = TraceBrush(trace), CornerRadius = new CornerRadius(4) };
             ToolTipService.SetToolTip(chip, "更改曲线颜色");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, trace.Label + "颜色");
-            chip.Click += async (_, _) =>
-            {
-                try
-                {
-                    var picker = new ColorPicker { Color = TraceBrush(trace).Color, IsAlphaEnabled = false, IsHexInputVisible = true };
-                    var dialog = Dialog(trace.Label, new ScrollViewer { Content = picker, MaxHeight = Math.Max(200, Root.ActualHeight - 235) }, "应用");
-                    dialog.SecondaryButtonText = "恢复默认";
-                    var choice = await dialog.ShowAsync();
-                    if (_closed || choice == ContentDialogResult.None) return;
-                    var c = picker.Color;
-                    if (choice == ContentDialogResult.Primary) _powerColors[trace.Key] = (uint)(c.R << 16 | c.G << 8 | c.B);
-                    else _powerColors.Remove(trace.Key);
-                    chip.Background = TraceBrush(trace);
-                    QueuePowerDraw();
-                    LocalFiles.Save(PowerColorsPath, _powerColors);
-                }
-                catch (Exception ex) { Notify("设置颜色失败。" + ex.Message); }
-            };
+            chip.Click += async (_, _) => await EditPowerColor(chip, trace.Key, trace.Label);
             Grid.SetColumn(chip, 1);
             PowerLegend.Children.Add(new Grid { ColumnDefinitions = { new(), new() { Width = GridLength.Auto } }, Children = { check, chip } });
         }

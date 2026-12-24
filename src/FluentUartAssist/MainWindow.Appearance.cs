@@ -88,13 +88,19 @@ public sealed partial class MainWindow
         var style = (Style)Application.Current.Resources[connected ? "DefaultButtonStyle" : "AccentButtonStyle"];
         if (button.Style == style) return;
         // Only the disconnect state uses the default template keys. Leave high contrast to Windows.
-        if (connected && !button.Resources.ThemeDictionaries.ContainsKey("Light"))
+        if (connected) SetActionColors(button, 0xC42B1C, 0xB3261A, 0x991F16);
+        button.Style = style;
+    }
+
+    private static void SetActionColors(Button button, uint normal, uint hover, uint pressed)
+    {
+        if (!button.Resources.ThemeDictionaries.ContainsKey("Light"))
         {
             foreach (string theme in new[] { "Light", "Dark" })
             {
                 var palette = new ResourceDictionary();
                 var white = new SolidColorBrush(Microsoft.UI.Colors.White);
-                foreach (var (state, color) in new[] { ("", 0xC42B1Cu), ("PointerOver", 0xB3261Au), ("Pressed", 0x991F16u) })
+                foreach (var (state, color) in new[] { ("", normal), ("PointerOver", hover), ("Pressed", pressed) })
                 {
                     var fill = new SolidColorBrush(ColorOf(color));
                     palette["ButtonBackground" + state] = fill;
@@ -104,7 +110,6 @@ public sealed partial class MainWindow
                 button.Resources.ThemeDictionaries[theme] = palette;
             }
         }
-        button.Style = style;
     }
 
     // WinUI control templates look up their own brush aliases. Keep high contrast on system resources.

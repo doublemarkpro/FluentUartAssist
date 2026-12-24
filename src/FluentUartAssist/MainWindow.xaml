@@ -1451,11 +1451,24 @@
                     <ToggleButton x:Name="NMode" Grid.Column="1" Click="NModeClick" VerticalAlignment="Center" ToolTipService.ToolTip="在 N6705 实时采集和 DLOG 文件分析之间切换">
                         <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon x:Name="NModeIcon" Glyph="&#xE945;" FontSize="15"/><TextBlock x:Name="NModeLabel" Text="实时采集"/></StackPanel>
                     </ToggleButton>
-                    <Grid Grid.Column="2" x:Name="NToolbar" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" Visibility="Collapsed">
+                    <Grid Grid.Column="2" x:Name="NToolbar" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6" Visibility="Collapsed">
                         <ComboBox x:Name="NChannel" Width="172" VerticalAlignment="Center" PlaceholderText="通道与模块" AutomationProperties.Name="选择仪器通道"/>
                         <TextBlock x:Name="NStatus" Grid.Column="1" TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
-                        <Button x:Name="NReview" Grid.Column="2" Content="分析记录" Click="NReviewClick"/>
-                        <Button x:Name="NRun" Grid.Column="3" MinWidth="92" Content="开始采集" Click="NRunClick"/>
+                        <Button x:Name="NCopy" Grid.Column="2" Click="NExportClick" ToolTipService.ToolTip="复制当前波形和测量截图" AutomationProperties.Name="复制截图">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <FontIcon Glyph="&#xE722;" FontSize="15"/><TextBlock x:Name="NCopyLabel" Text="截图"/>
+                            </StackPanel>
+                        </Button>
+                        <DropDownButton x:Name="NExport" Grid.Column="3" Content="导出">
+                            <DropDownButton.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem Text="保存截图为 PNG" Click="NExportClick"/>
+                                    <MenuFlyoutItem x:Name="NSaveDlog" Text="另存采集数据为 DLOG" Click="NExportClick"/>
+                                </MenuFlyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
+                        <Button x:Name="NReview" Grid.Column="4" Content="分析记录" Click="NReviewClick"/>
+                        <Button x:Name="NRun" Grid.Column="5" MinWidth="92" Content="开始采集" Click="NRunClick"/>
                     </Grid>
                     <Grid Grid.Column="2" x:Name="PowerFileBar" ColumnDefinitions="0,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
                     <Button x:Name="PowerOpen" Grid.Column="1" Click="PickPower">
@@ -1479,18 +1492,38 @@
                     </Grid>
                 </Grid>
                 <Grid x:Name="NLive" Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" Visibility="Collapsed">
-                    <Grid Style="{StaticResource Panel}" Background="{ThemeResource Paper}" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" Padding="12,10" RowSpacing="5">
+                    <Grid x:Name="NPlotPanel" Style="{StaticResource Panel}" Background="{ThemeResource Paper}" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" Padding="12,10" RowSpacing="5">
                         <Grid x:Name="NReadings" ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                            <Grid.Resources>
+                                <Style x:Key="NColorChip" TargetType="Button">
+                                    <Setter Property="MinWidth" Value="0"/>
+                                    <Setter Property="MinHeight" Value="0"/>
+                                    <Setter Property="Width" Value="24"/>
+                                    <Setter Property="Height" Value="18"/>
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="CornerRadius" Value="4"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                </Style>
+                            </Grid.Resources>
                             <StackPanel>
-                                <CheckBox x:Name="NShowV" Content="电压" MinWidth="0" IsChecked="True"/>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <CheckBox x:Name="NShowV" Content="电压" MinWidth="0" IsChecked="True"/>
+                                    <Button x:Name="NColorV" Click="NColorClick" Style="{StaticResource NColorChip}" ToolTipService.ToolTip="修改电压颜色" AutomationProperties.Name="电压颜色"/>
+                                </StackPanel>
                                 <TextBlock x:Name="NValueV" FontSize="22" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <CheckBox x:Name="NShowI" Content="电流" MinWidth="0" IsChecked="True"/>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <CheckBox x:Name="NShowI" Content="电流" MinWidth="0" IsChecked="True"/>
+                                    <Button x:Name="NColorI" Click="NColorClick" Style="{StaticResource NColorChip}" ToolTipService.ToolTip="修改电流颜色" AutomationProperties.Name="电流颜色"/>
+                                </StackPanel>
                                 <TextBlock x:Name="NValueI" FontSize="22" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <CheckBox x:Name="NShowW" Content="估算功率" MinWidth="0" IsChecked="True" ToolTipService.ToolTip="同期电压均值 × 电流均值"/>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <CheckBox x:Name="NShowW" Content="估算功率" MinWidth="0" IsChecked="True" ToolTipService.ToolTip="同期电压均值 × 电流均值"/>
+                                    <Button x:Name="NColorW" Click="NColorClick" Style="{StaticResource NColorChip}" ToolTipService.ToolTip="修改功率颜色" AutomationProperties.Name="功率颜色"/>
+                                </StackPanel>
                                 <TextBlock x:Name="NValueW" FontSize="22" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Grid>
@@ -1506,7 +1539,7 @@
                                 <Button x:Name="NFit" Content="全程" Tag="all" Click="NZoomClick"/>
                                 <Button x:Name="NYAxis" Content="纵轴" Click="NAxisClick" ToolTipService.ToolTip="分别设置各曲线纵轴。Ctrl + 滚轮缩放，拖动左侧刻度平移"/>
                                 <Border Width="1" Height="20" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="3,0"/>
-                                <ComboBox x:Name="NSpan" Width="93" AutomationProperties.Name="跟随视窗时长" ToolTipService.ToolTip="选择跟随最新波形的时长"/>
+                                <ComboBox x:Name="NSpan" Width="112" AutomationProperties.Name="跟随视窗时长" ToolTipService.ToolTip="选择跟随最新波形的时长"/>
                                 <ToggleButton x:Name="NFollow" Content="跟随" Click="NFollowClick" ToolTipService.ToolTip="返回最新采样，保留标记"/>
                             </StackPanel>
                         </ScrollViewer>
@@ -1530,7 +1563,13 @@
                             <StackPanel Spacing="2" Grid.Column="2"><TextBlock Text="视窗电量" Style="{StaticResource Caption}"/><TextBlock x:Name="NCharge" Text="—" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel>
                         </Grid>
                         <StackPanel x:Name="NMeasurements" Grid.Row="4" Spacing="4" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,6,0,0">
-                            <TextBlock x:Name="NInterval" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                <Border Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="5" Padding="8,3" VerticalAlignment="Center">
+                                    <TextBlock x:Name="NDelta" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                               ToolTipService.ToolTip="M1 和 M2 之间的时间间隔"/>
+                                </Border>
+                                <TextBlock Grid.Column="1" x:Name="NInterval" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </Grid>
                             <ScrollViewer VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto">
                                 <Grid x:Name="NTable" ColumnDefinitions="52,*,*,*,*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" MinWidth="594" RowSpacing="4" ColumnSpacing="3"
                                       ToolTipService.ToolTip="差值为 M2 减 M1，峰峰值为最大减最小。电压、电流采用仪器区间极值，功率按同期均值之积估算。"/>
@@ -1540,7 +1579,7 @@
                     </Grid>
                     <Grid Grid.Column="1" x:Name="NSide" Width="300" Style="{StaticResource Panel}">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel Padding="12,10,15,12" Spacing="8">
+                            <StackPanel Padding="12,10,15,12" Spacing="7">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <TextBlock Text="仪器连接" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="NIdentity" Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Center" MaxWidth="162" TextTrimming="CharacterEllipsis"/>
@@ -1574,11 +1613,12 @@
                                         ToolTipService.ToolTip="确认后先记录至少 200 ms 的有效基线，再自动开启当前通道输出"/>
                                 <TextBlock x:Name="NSourceHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-                                <Grid ColumnDefinitions="*,Auto">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                                     <TextBlock Text="采集设置" FontWeight="SemiBold"/>
-                                    <TextBlock Text="ELOG" Grid.Column="1" Style="{StaticResource Caption}"/>
+                                    <TextBlock x:Name="NStorage" Grid.Column="1" HorizontalAlignment="Right" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="DLOG"/>
                                 </Grid>
-                                <StackPanel Spacing="8">
+                                <StackPanel Spacing="6">
                                     <ComboBox x:Name="NQuantity" Header="记录量" HorizontalAlignment="Stretch"/>
                                     <ComboBox x:Name="NRange" Header="电流测量量程" HorizontalAlignment="Stretch"/>
                                     <TextBlock x:Name="NRangeHint" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
@@ -1586,6 +1626,7 @@
                                         <ComboBox x:Name="NPeriod" Header="采样间隔" HorizontalAlignment="Stretch"/>
                                         <ComboBox x:Name="NDuration" Grid.Column="1" Header="记录时长" HorizontalAlignment="Stretch"/>
                                     </Grid>
+                                    <TextBlock x:Name="NProjection" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
                                         <TextBox x:Name="NFolder" FontSize="12" IsReadOnly="True" AutomationProperties.Name="记录文件夹"/>
                                         <Button x:Name="NChooseFolder" Grid.Column="1" Style="{StaticResource LogTool}" Click="NFolderClick" ToolTipService.ToolTip="选择自动保存文件夹" AutomationProperties.Name="选择自动保存文件夹"><FontIcon Glyph="&#xE8B7;" FontSize="15"/></Button>

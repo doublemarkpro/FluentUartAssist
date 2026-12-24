@@ -22,7 +22,7 @@ public sealed class ElogHistory
         _volts = settings.Voltage;
         _amps = settings.Current;
         _width = _volts && _amps ? 6 : 3;
-        _pages = new Page[(N6705Record.Capacity(settings) + PageSize - 1) / PageSize];
+        _pages = new Page[(settings.Capacity + PageSize - 1) / PageSize];
     }
 
     internal void Append(ElogSample sample)
@@ -106,6 +106,11 @@ public readonly record struct ElogViewport(int First, int Last)
 {
     public int Span => Last - First;
     public int At(double fraction) => First + (int)Math.Round(Math.Clamp(fraction, 0, 1) * Span);
+    public static ElogViewport Latest(int count, int points) => new(Math.Max(0, count - points), count - 1);
+
+    // While recording, zoom changes the moving window's width, not its end time.
+    // Remember the requested width even if the first few batches don't fill it yet.
+    public int ZoomFollow(double factor, int capacity) => Zoom(factor, 1, capacity).Span + 1;
     public ElogViewport Move(int first, int count)
     {
         int start = Math.Clamp(first, 0, count - Span - 1);

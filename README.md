@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.25.0 更新说明](docs/发布说明-2.25.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.26.0 更新说明](docs/发布说明-2.26.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -158,6 +158,8 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 
 用「实时采集」通过网口或 USB 连接 Keysight N6705，选择通道、设定电压、正限流和采样间隔。支持无缝量程的模块默认使用电流 Auto。用「先采集再上电」记录启动瞬间，或只点「开始采集」保持现有输出状态。实时波形和已停止的记录都能用 M1、M2 测量区间，缩放时间轴并分别调整纵轴。点「分析记录」可继续查看 DLOG 和导出 CSV。[连接、量程与采集指南](docs/使用指南.md#n6705-实时采集)
 
+采集中滚轮缩放可继续跟随最新波形，点读数旁的色块可独立设置电压、电流和功率颜色。实时页显示 DLOG 大小预估和实际写入量，支持复制截图、保存 PNG 和另存 DLOG。
+
 用一段模拟传感器周期唤醒的记录，测量一次唤醒消耗的能量。下载 [sensor-cycle.dlog](docs/examples/sensor-cycle.dlog) 并拖入「电源分析仪」。这份合成记录长 6 秒，每 1 ms 采样一次，共 6,000 个采样点。
 
 1. 在右侧「曲线」保留电压和功率，取消勾选电流。「测量对象」选「槽 1 功率 (W)」。
@@ -237,7 +239,7 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.25.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.26.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

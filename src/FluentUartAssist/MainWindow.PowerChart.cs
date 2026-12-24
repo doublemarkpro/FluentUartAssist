@@ -25,7 +25,8 @@ public sealed partial class MainWindow
     {
         double width = args.NewSize.Width;
         NSide.Width = width < 750 ? 238 : width < 880 ? 265 : 300;
-        NChannel.Width = width < 650 ? 140 : 172;
+        NChannel.Width = width < 740 ? 132 : 172;
+        NCopyLabel.Visibility = ShowFlash(width >= 810);
         PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout) && width >= 640);
         PowerSide.Width = width < 670 ? 210 : width < 850 ? 245 : 285;
         PowerBar.ColumnSpacing = width < 670 ? 0 : 4;
@@ -280,12 +281,23 @@ public sealed partial class MainWindow
         var host = new Canvas { IsHitTestVisible = false };
         Shape(host, chart, -1800, 0);
         PowerChartHost.Children.Add(host);
-        var stream = new InMemoryRandomAccessStream();
         try
         {
             PowerChartHost.UpdateLayout();
+            return await RenderPowerPng(chart, token, 1500, 900);
+        }
+        finally { if (!_closed) PowerChartHost.Children.Remove(host); }
+    }
+
+    private static async Task<InMemoryRandomAccessStream> RenderPowerPng(UIElement element,
+        CancellationToken token = default, int width = 0, int height = 0)
+    {
+        var stream = new InMemoryRandomAccessStream();
+        try
+        {
             var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync(chart, 1500, 900);
+            if (width > 0) await bitmap.RenderAsync(element, width, height);
+            else await bitmap.RenderAsync(element);
             token.ThrowIfCancellationRequested();
             var pixels = await bitmap.GetPixelsAsync();
             var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
@@ -296,7 +308,122 @@ public sealed partial class MainWindow
             return stream;
         }
         catch { stream.Dispose(); throw; }
-        finally { if (!_closed) PowerChartHost.Children.Remove(host); }
+    }
+
+    private void CopyPowerPng(InMemoryRandomAccessStream image)
+    {
+        var package = new DataPackage();
+        package.SetBitmap(RandomAccessStreamReference.CreateFromStream(image));
+        Clipboard.SetContent(package);
+        Clipboard.Flush();
+        Notify("曲线截图已复制。", InfoBarSeverity.Success);
+    }
+
+    private bool _nExporting;
+
+    private async Task<InMemoryRandomAccessStream> RenderLivePng(ElogWindow frame)
+    {
+        // Use a separate bitmap. The live window may advance while WinUI renders the PNG.
+        const int width = 1100, margin = 24, inner = width - 2 * margin;
+        int height = 110 + 130 * _nVisible.Count;
+        bool dark = Root.ActualTheme == ElementTheme.Dark;
+        var graph = NChart(_nRecord!.History, frame.Period, dark, inner, height, 1.5f);
+        var page = new Canvas
+        {
+            Width = width, Background = new SolidColorBrush(ColorOf(dark ? 0x202124u : 0xFFFFFFu))
+        };
+        var ink = NReadMode.Foreground;
+        ChartText(page, $"N6705   ·   {frame.Settings.Module}", margin, 16, 390, ink, 20, TextAlignment.Left);
+        ChartText(page, $"采样间隔 {Engineering(frame.Period, "s")}    ·    {frame.Count:N0} 点    ·    {NReadMode.Text}  {NTime.Text}",
+            415, 22, width - 415 - margin, ink, 14, TextAlignment.Right);
+        var readings = new[] { NValueV, NValueI, NValueW };
+        string[] names = ["电压", "电流", "估算功率"];
+        double cell = (double)inner / _nVisible.Count;
+        for (int i = 0; i < _nVisible.Count; i++)
+        {
+            int lane = _nVisible[i];
+            ChartText(page, $"{names[lane]}   {readings[lane].Text}", margin + i * cell, 58, cell,
+                readings[lane].Foreground, 19, TextAlignment.Left);
+        }
+        Shape(page, new Image { Width = inner, Height = height, Source = graph, Stretch = Stretch.Fill }, margin, 99);
+        int y = height + 118;
+        if (_nMarkers is { M1: not null, M2: not null })
+        {
+            ChartText(page, NDelta.Text, margin, y, 200, NDelta.Foreground, 18, TextAlignment.Left);
+            ChartText(page, NInterval.Text, margin + 206, y + 3, inner - 206, ink, 15, TextAlignment.Left);
+            y += 38;
+            for (int row = 0; row < 4; row++)
+            {
+                if (row > 0 && !_nVisible.Contains(row - 1)) continue;
+                for (int col = 0; col < 8; col++)
+                {
+                    var value = _nCells[row, col];
+                    ChartText(page, value.Text, margin + col * inner / 8d, y, inner / 8d, col == 0 ? value.Foreground : ink, 15,
+                        col == 0 ? TextAlignment.Left : TextAlignment.Right);
+                }
+                y += 26;
+            }
+        }
+        else
+        {
+            ChartText(page, $"最低电压   {NMin.Text}        峰值电流   {NPeak.Text}        视窗电量   {NCharge.Text}",
+                margin, y, inner, ink, 16, TextAlignment.Left);
+            y += 28;
+        }
+        page.Height = y + 18;
+        var host = new Canvas { IsHitTestVisible = false };
+        Shape(host, page, -1800, 0);
+        NPlotPanel.Children.Add(host);
+        try
+        {
+            NPlotPanel.UpdateLayout();
+            return await RenderPowerPng(page, default, width * 3 / 2, (int)page.Height * 3 / 2);
+        }
+        finally { if (!_closed) NPlotPanel.Children.Remove(host); }
+    }
+
+    private async void NExportClick(object sender, RoutedEventArgs args)
+    {
+        if (_nExporting || _nFrame is not { Count: > 0, FilePath: string source } frame) return;
+        bool dlog = ReferenceEquals(sender, NSaveDlog);
+        _nExporting = true;
+        NCopy.IsEnabled = NExport.IsEnabled = false;
+        try
+        {
+            // Freeze the image or the committed byte count before opening the file picker.
+            using var image = dlog ? null : await RenderLivePng(frame);
+            if (_closed) return;
+            if (ReferenceEquals(sender, NCopy))
+            {
+                CopyPowerPng(image!);
+                return;
+            }
+            string extension = dlog ? ".dlog" : ".png";
+            var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(ActiveHandle))
+            {
+                SuggestedFileName = System.IO.Path.GetFileNameWithoutExtension(source) + (dlog ? "-采集数据" : "-波形"),
+                DefaultFileExtension = extension
+            };
+            picker.FileTypeChoices.Add(dlog ? "DLOG 采集数据" : "PNG 波形截图", new[] { extension });
+            if (await picker.PickSaveFileAsync() is not { Path: string path } || _closed) return;
+            if (!path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"请选择 {extension} 文件。");
+            if (dlog)
+                await frame.ExportDlogAsync(path);
+            else
+            {
+                using var input = image!.AsStreamForRead();
+                await PowerFileExport.SaveAsync(input, input.Length, path);
+            }
+            if (!_closed) Notify((dlog ? $"DLOG 已保存 · {frame.Count:N0} 点 · {RecordingPlan.Size(frame.FileBytes)}" :
+                "波形截图已保存") + "  ·  " + path, InfoBarSeverity.Success);
+        }
+        catch (Exception ex) { if (!_closed) Notify("导出失败。" + ex.Message); }
+        finally
+        {
+            _nExporting = false;
+            if (!_closed) NCopy.IsEnabled = NExport.IsEnabled = _nFrame is { Count: > 0 };
+        }
     }
 
     private async void PowerImage(object sender, RoutedEventArgs args)
@@ -307,11 +434,7 @@ public sealed partial class MainWindow
         {
             using var image = await RenderPowerImage(selected, token);
             token.ThrowIfCancellationRequested();
-            var package = new DataPackage();
-            package.SetBitmap(RandomAccessStreamReference.CreateFromStream(image));
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-            Notify("曲线截图已复制。", InfoBarSeverity.Success);
+            CopyPowerPng(image);
         });
     }
 }

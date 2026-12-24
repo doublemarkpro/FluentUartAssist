@@ -28,6 +28,8 @@ public sealed partial class MainWindow
 
     private void InitN6705()
     {
+        SetActionColors(NStartOutput, 0xAE4C08, 0x983F04, 0x7B3400);
+        NStartOutput.Style = (Style)Application.Current.Resources["DefaultButtonStyle"];
         NOptions? saved = null;
         try
         {
@@ -50,11 +52,19 @@ public sealed partial class MainWindow
             if (!_nBinding && NChannel.SelectedItem is N6705Module module && module != _nModule && !_nBusy)
                 NSelect(module);
         };
-        NQuantity.SelectionChanged += (_, _) => NRangeChanged();
+        NQuantity.SelectionChanged += (_, _) => { NRangeChanged(); NStorageChanged(); };
+        NPeriod.SelectionChanged += (_, _) => NStorageChanged();
+        NDuration.SelectionChanged += (_, _) => NStorageChanged();
         NRange.SelectionChanged += (_, _) => NRangeChanged();
         NVolts.TextChanged += (_, _) => NOutputButtons();
         NAmps.TextChanged += (_, _) => NOutputButtons();
-        NSpan.SelectionChanged += (_, _) => NFollowClick(this, new());
+        NSpan.SelectionChanged += (_, _) =>
+        {
+            if (NSpan.SelectedIndex < 0) return;
+            _nPreset = NSpan.SelectedIndex;
+            _nFollowPoints = null;
+            NFollowClick(this, new());
+        };
         NSeek.ValueChanged += (_, _) =>
         {
             if (!_nBinding && _nFrame is { Count: > 0 }) NMoveMarker(_nActive, (int)Math.Round(NSeek.Value));
@@ -402,12 +412,46 @@ public sealed partial class MainWindow
 
     private void NStart(N6705Output? confirmed)
     {
-        if (_nStop != null || _nDevice is not { } device || _nModule == null || _closed || _exiting || _projectBusy ||
-            NQuantity.SelectedIndex < 0 || NRange.SelectedIndex < 0 || NPeriod.SelectedIndex < 0 || NDuration.SelectedIndex < 0) return;
-        var settings = new ElogSettings(_nModule, _nQuantities[NQuantity.SelectedIndex], _nRanges[NRange.SelectedIndex],
-            NIntervals[NPeriod.SelectedIndex], NSeconds[NDuration.SelectedIndex], NFolder.Text);
+        if (_nStop != null || _nDevice is not { } device || _closed || _exiting || _projectBusy ||
+            NSettings() is not { } settings) return;
         NSave();
         _nDrain = NRecordAsync(device, new N6705Record(settings), confirmed);
+    }
+
+    private ElogSettings? NSettings()
+    {
+        if (_nModule == null || NQuantity.SelectedIndex < 0 || NRange.SelectedIndex < 0 ||
+            NPeriod.SelectedIndex < 0 || NDuration.SelectedIndex < 0) return null;
+        return new(_nModule, _nQuantities[NQuantity.SelectedIndex], _nRanges[NRange.SelectedIndex],
+            NIntervals[NPeriod.SelectedIndex], NSeconds[NDuration.SelectedIndex], NFolder.Text);
+    }
+
+    private void NStorageChanged()
+    {
+        bool running = _nStop != null;
+        var frame = _nFrame;
+        var plan = running ? frame?.Settings : NSettings();
+        bool saved = frame is { Count: > 0 };
+        string Size(long n) => RecordingPlan.Size(n);
+        if (plan == null)
+        {
+            NStorage.Text = saved ? "已保存 " + Size(frame!.FileBytes) : "DLOG";
+            NProjection.Text = "连接后显示 DLOG 文件大小预估。";
+            return;
+        }
+        double dt = running && frame is { Period: > 0 } ? frame.Period : plan.Period;
+        long total = running && saved ? frame!.ExpectedBytes : N6705Record.EstimateBytes(plan);
+        NStorage.Text = saved ? (running ? "已写入 " : "已保存 ") + Size(frame!.FileBytes) :
+            plan.Seconds > 0 ? "预计 " + Size(total) : "连续记录";
+        if (!saved && plan.Seconds > 0)
+        {
+            NProjection.Text = $"DLOG  ·  {plan.SampleLimit(dt):N0} 点  ·  每点 {plan.BytesPerSample} 字节";
+            return;
+        }
+        string prefix = saved && !running ? "下次" : "";
+        NProjection.Text = plan.Seconds > 0
+            ? $"{prefix}预计 {Size(total)}  ·  {plan.Seconds} 秒"
+            : $"{prefix}约 {Size((long)Math.Round(60 * plan.BytesPerSample / dt))}/分钟  ·  上限 {Size(total)}";
     }
 
     private async Task NRecordAsync(N6705 device, N6705Record record, N6705Output? confirmed)

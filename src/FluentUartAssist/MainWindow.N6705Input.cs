@@ -53,8 +53,25 @@ public sealed partial class MainWindow
     private void NZoom(double factor, double anchor)
     {
         if (_nFrame is not { Count: > 0 } frame) return;
-        _nFollowing = _nAll = false;
-        _nView = _nView.Zoom(factor, anchor, frame.Count);
+        if (_nStop != null && (_nFollowing || _nAll))
+        {
+            if (_nAll && factor > 1) return;
+            var view = _nView;
+            if (factor > 1 && !_nAll)
+                view = new(0, (_nFollowPoints ?? (int)Math.Ceiling(NSpans[_nPreset] / frame.Period)) - 1);
+            _nFollowPoints = view.ZoomFollow(factor, frame.Settings.Capacity);
+            _nFollowing = true;
+            _nAll = false;
+            double seconds = (_nFollowPoints.Value - 1) * frame.Period;
+            NSpan.PlaceholderText = seconds < 1 ? $"{seconds * 1000:0.#} ms" : seconds < 60
+                ? $"{seconds:0.##} s" : $"{seconds / 60:0.#} min";
+            NSpan.SelectedIndex = -1;
+        }
+        else
+        {
+            _nFollowing = _nAll = false;
+            _nView = _nView.Zoom(factor, anchor, frame.Count);
+        }
         NDraw();
     }
 

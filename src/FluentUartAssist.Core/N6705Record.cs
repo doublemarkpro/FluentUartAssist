@@ -14,6 +14,10 @@ public sealed record ElogSettings(N6705Module Module, ElogQuantity Quantity, Elo
 {
     public bool Voltage => Quantity != ElogQuantity.Current;
     public bool Current => Quantity != ElogQuantity.Voltage;
+    // Each measured quantity stores three big-endian floats. Power is derived.
+    public int BytesPerSample => Quantity == ElogQuantity.Both ? 24 : 12;
+    public int Capacity => 256 * 1024 * 1024 / BytesPerSample;
+    public int SampleLimit(double period) => Seconds > 0 ? Math.Min(Capacity, (int)Math.Ceiling(Seconds / period)) : Capacity;
 
     internal void Validate()
     {
@@ -41,7 +45,22 @@ public sealed record ElogWindow(ElogSettings Settings, double Period, double? Am
     int Invalid, ElogSample[] Points)
 {
     public double Time(int index) => (Count - Points.Length + index) * Period;
-    public bool Limited => Settings.Seconds == 0 && Count >= N6705Record.Capacity(Settings);
+    public bool Limited => Count >= Settings.Capacity;
+    public string? FilePath { get; internal init; }
+    public long FileBytes { get; internal init; }
+    public long ExpectedBytes => Count == 0 ? N6705Record.EstimateBytes(Settings) :
+        FileBytes + (Settings.SampleLimit(Period) - Count) * Settings.BytesPerSample;
+
+    public async Task ExportDlogAsync(string destination, CancellationToken token = default)
+    {
+        if (FilePath == null || Count == 0 || FileBytes <= 0) throw new InvalidOperationException("还没有可导出的采样点。");
+        if (string.Equals(Path.GetFullPath(destination), Path.GetFullPath(FilePath), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("请另选文件名，不能覆盖自动保存的原始记录。");
+        // The writer can continue appending. Only copy the fully flushed rows in this snapshot.
+        await using var source = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
+            65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await PowerFileExport.SaveAsync(source, FileBytes, destination, token).ConfigureAwait(false);
+    }
 }
 
 // Preserve both min/max pairs for live measurements as well as the DLOG file.
@@ -51,12 +70,14 @@ public sealed class N6705Record(ElogSettings settings)
     public ElogHistory History { get; } = new(settings);
     public const double BaselineSeconds = .2;
     private int _count, _invalid;
+    private long _fileBytes;
     private double _period;
     private double? _amperes;
     public ElogSettings Settings => settings;
     public string? Path { get; private set; }
 
-    internal static int Capacity(ElogSettings s) => 256 * 1024 * 1024 / (s.Quantity == ElogQuantity.Both ? 24 : 12);
+    public static long EstimateBytes(ElogSettings s) =>
+        Header(s, DateTime.Now, s.Period, null).Length + 8L + (long)s.SampleLimit(s.Period) * s.BytesPerSample;
 
     public ElogWindow Window(double seconds)
     {
@@ -65,16 +86,15 @@ public sealed class N6705Record(ElogSettings settings)
             int n = _count == 0 ? 0 : (int)Math.Clamp(Math.Ceiling(seconds / _period), 0, Math.Min(12000, _count));
             var data = new ElogSample[n];
             for (int i = 0; i < n; i++) data[i] = History[_count - n + i];
-            return new(settings, _period, _amperes, _count, _invalid, data);
+            return new(settings, _period, _amperes, _count, _invalid, data) { FilePath = Path, FileBytes = _fileBytes };
         }
     }
 
     internal void Record(double period, double? amperes, Func<byte[]> fetch, CancellationToken token, Action? afterBaseline = null)
     {
         lock (_gate) { _period = period; _amperes = amperes; }
-        int row = settings.Quantity == ElogQuantity.Both ? 24 : 12;
-        int limit = Capacity(settings);
-        if (settings.Seconds > 0) limit = Math.Min(limit, (int)Math.Ceiling(settings.Seconds / period));
+        int row = settings.BytesPerSample;
+        int limit = settings.SampleLimit(period);
         FileStream? file = null;
         var started = DateTime.Now;
         var last = Stopwatch.StartNew();
@@ -101,7 +121,8 @@ public sealed class N6705Record(ElogSettings settings)
                     string name = $"Power-{started:yyyyMMdd-HHmmss-fff}-CH{settings.Module.Channel}-{Guid.NewGuid():N}.dlog";
                     string path = System.IO.Path.Combine(settings.Directory, name);
                     file = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 65536);
-                    WriteHeader(file, started);
+                    file.Write(Header(settings, started, period, amperes));
+                    file.Write(new byte[8]);
                     Path = path;
                 }
                 // FETC:ELOG? returns Iavg,Imin,Imax,Vavg,Vmin,Vmax. DLOG puts voltage first.
@@ -113,6 +134,7 @@ public sealed class N6705Record(ElogSettings settings)
                 file.Flush();
                 lock (_gate)
                 {
+                    _fileBytes = file.Position;
                     for (int i = 0; i < n * row; i += row)
                     {
                         int a = i + row - 12;
@@ -146,18 +168,17 @@ public sealed class N6705Record(ElogSettings settings)
         return float.IsFinite(f) && Math.Abs(f) <= 1e6 ? f : float.NaN;
     }
 
-    private void WriteHeader(Stream stream, DateTime started)
+    private static byte[] Header(ElogSettings settings, DateTime started, double period, double? amperes)
     {
         var xml = new XElement("dlog", new XAttribute("source", "FluentBench ELOG"),
-            new XElement("frame", new XElement("tint", _period), new XElement("time", settings.Seconds),
+            new XElement("frame", new XElement("tint", period), new XElement("time", settings.Seconds),
                 new XElement("sense_minmax", 1),
                 new XElement("date", started.ToString("ddd MMM d HH:mm:ss yyyy", CultureInfo.InvariantCulture))),
             new XElement("channel", new XAttribute("id", settings.Module.Channel),
                 new XElement("ident", new XElement("model", settings.Module.Model)),
                 new XElement("sense_volt", settings.Voltage ? 1 : 0), new XElement("sense_curr", settings.Current ? 1 : 0),
-                settings.Current ? new XElement("current_range", _amperes?.ToString("R", CultureInfo.InvariantCulture) ?? "AUTO") : null));
-        stream.Write(Encoding.UTF8.GetBytes(xml.ToString(SaveOptions.DisableFormatting) + "\n"));
-        stream.Write(new byte[8]);
+                settings.Current ? new XElement("current_range", amperes?.ToString("R", CultureInfo.InvariantCulture) ?? "AUTO") : null));
+        return Encoding.UTF8.GetBytes(xml.ToString(SaveOptions.DisableFormatting) + "\n");
     }
 }
 

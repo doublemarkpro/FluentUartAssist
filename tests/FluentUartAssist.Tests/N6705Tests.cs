@@ -369,6 +369,92 @@ public class N6705Tests : IDisposable
     }
 
     [Fact]
+    public void LiveZoomContinuesSlidingAtTheNewWidth()
+    {
+        var view = ElogViewport.Latest(2400, 1200);
+        int width = view.ZoomFollow(.7, 100000);
+        Assert.True(width < 1200);
+        Assert.Equal(new ElogViewport(3000 - width, 2999), ElogViewport.Latest(3000, width));
+        int wider = ElogViewport.Latest(3000, width).ZoomFollow(1 / .7, 100000);
+        Assert.Equal(1200, wider);
+        Assert.Equal(new ElogViewport(0, 45), ElogViewport.Latest(46, wider));
+        Assert.Equal(2400, ElogViewport.Latest(3600, wider).First);
+    }
+
+    [Theory]
+    [InlineData(ElogQuantity.Both, 24)]
+    [InlineData(ElogQuantity.Current, 12)]
+    [InlineData(ElogQuantity.Voltage, 12)]
+    public void DlogEstimateUsesMeasuredPeriodAndActualHeader(ElogQuantity quantity, int bytes)
+    {
+        Directory.CreateDirectory(_folder);
+        var record = Recording(new(1, "N6781A", ""), quantity);
+        var s = record.Settings;
+        Assert.Equal(bytes, s.BytesPerSample);
+        Assert.Equal(196, s.SampleLimit(.00512));
+        long planned = N6705Record.EstimateBytes(s);
+        Assert.InRange(planned - 196 * bytes, 250, 400);
+        var continuous = s with { Seconds = 0 };
+        Assert.Equal(continuous.Capacity, continuous.SampleLimit(.00512));
+        Assert.Equal(planned + (continuous.Capacity - 196L) * bytes, N6705Record.EstimateBytes(continuous));
+        record.Record(.1024, null, () => new byte[bytes * 12], default);
+        var frame = record.Window(0);
+        Assert.Equal(10, frame.Count);
+        Assert.Equal(new FileInfo(record.Path!).Length, frame.FileBytes);
+        Assert.Equal(frame.FileBytes, frame.ExpectedBytes);
+        Assert.Equal(planned - 186 * bytes - 1, frame.FileBytes);
+    }
+
+    [Fact]
+    public async Task ExportWhileWritingTakesOnlyCommittedRowsAndPreservesSource()
+    {
+        Directory.CreateDirectory(_folder);
+        var record = Recording(new(1, "N6781A", ""));
+        var arrived = new TaskCompletionSource<ElogWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var finish = new ManualResetEventSlim();
+        int batch = 0;
+        var recording = Task.Run(() => record.Record(.1024, null, () =>
+        {
+            if (++batch == 1) return Block(.01f, 0, .1f, 3.3f, 3.2f, 3.4f)[..48];
+            if (batch == 2) arrived.SetResult(record.Window(0));
+            else if (!finish.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            return Block(0, 0, 0, 4, 4, 4)[..96];
+        }, default));
+        string export = Path.Combine(_folder, "copy.dlog");
+        try
+        {
+            var frame = await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(SpinWait.SpinUntil(() => record.History.Count > frame.Count, 3000));
+            await frame.ExportDlogAsync(export);
+            var copy = PowerLog.Open(export);
+            Assert.Equal(2, copy.Count);
+            Assert.Equal(0, copy.TrailingBytes);
+            Assert.Equal(3.3f, copy.Traces[0][1]);
+            Assert.Equal(frame.FileBytes, new FileInfo(export).Length);
+            await Assert.ThrowsAsync<IOException>(() => frame.ExportDlogAsync(frame.FilePath!));
+        }
+        finally { finish.Set(); await recording; }
+        var all = record.Window(0);
+        Assert.Equal(10, all.Count);
+        await all.ExportDlogAsync(export);
+        Assert.Equal(File.ReadAllBytes(record.Path!), File.ReadAllBytes(export));
+    }
+
+    [Fact]
+    public async Task FailedOrCancelledExportLeavesExistingFileAlone()
+    {
+        Directory.CreateDirectory(_folder);
+        string path = Path.Combine(_folder, "saved.png");
+        await File.WriteAllTextAsync(path, "keep");
+        using var stream = new MemoryStream([1, 2, 3]);
+        await Assert.ThrowsAsync<EndOfStreamException>(() => PowerFileExport.SaveAsync(stream, 4, path));
+        stream.Position = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PowerFileExport.SaveAsync(stream, 3, path, new(true)));
+        Assert.Equal("keep", await File.ReadAllTextAsync(path));
+        Assert.Single(Directory.EnumerateFiles(_folder));
+    }
+
+    [Fact]
     public async Task SocketPreservesNewlinesInsideFragmentedBinaryResponse()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
