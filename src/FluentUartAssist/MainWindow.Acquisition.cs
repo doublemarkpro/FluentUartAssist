@@ -269,6 +269,27 @@ public sealed partial class MainWindow
         catch (Exception ex) { SampleMessage(ex.Message); }
     }
 
+    private void ShowSampleFailure(int saved, string reason, string? journal)
+    {
+        SampleFailure.Title = saved > 0 ? $"采集异常 · 已保存 {saved} 段" : "采集异常";
+        SampleFailure.Message = reason;
+        SampleFailureLog.Tag = journal;
+        SampleFailureLog.Visibility = ShowFlash(File.Exists(journal));
+        SampleFailure.IsOpen = true;
+    }
+
+    private async void OpenSampleJournal(object sender, RoutedEventArgs args)
+    {
+        string? path = ReferenceEquals(sender, SampleFailureLog) ? SampleFailureLog.Tag as string : Path.ChangeExtension(_series?.Path, ".txt");
+        try
+        {
+            if (path == null || !File.Exists(path)) throw new IOException("未找到本次采集的日志文件。");
+            var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(path));
+            if (!await Windows.System.Launcher.LaunchFileAsync(file)) Notify($"请使用文本编辑器打开 {path}");
+        }
+        catch (Exception ex) { Notify("无法打开采集日志。" + ex.Message); }
+    }
+
     private void StopAcquisition(object sender, RoutedEventArgs args)
     {
         if (_sampleStop == null) { ClosePausedPreview(); return; }
@@ -311,6 +332,7 @@ public sealed partial class MainWindow
 
     private async Task RunAcquisition(DsLogic probe, LogicSampling settings, bool rolling)
     {
+        SampleFailure.IsOpen = false;
         using var stop = _sampleStop = new();
         CancelSeriesRead();
         var session = _liveSession = new LogicSession(settings, SampleFolder.Text, rolling);
@@ -346,6 +368,7 @@ public sealed partial class MainWindow
         _preview = null;
         _liveTimer.Start();
         string status = "";
+        string? failure = null;
         bool installed = false;
         try
         {
@@ -365,15 +388,14 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) when (session.StoppedCapture != null || session.SeriesFile != null && session.Saved > 0)
             {
-                status = "采集异常，保留已收到的波形 · " + ex.Message;
-                if (!_exiting && !_closed) Notify(status, InfoBarSeverity.Error);
+                failure = ex.Message;
             }
             if (!_exiting && !_closed && session.SeriesFile is string index && session.Saved > 0)
             {
                 _liveTimer.Stop();
                 var view = _shownStrip is { FullHistory: false } strip ? strip.StoppedView(strip.End) : (LogicViewport?)null;
                 await OpenSeries(index, CancellationToken.None, view);
-                if (stop.IsCancellationRequested) status = $"已手动停止 · 保存 {session.Saved} 段";
+                if (failure == null && stop.IsCancellationRequested) status = $"已手动停止 · 保存 {session.Saved} 段";
                 lastFooter = LogicFooter.Text;
                 installed = true;
             }
@@ -398,8 +420,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            status = $"采集异常 · 已保存 {session.Saved} 段 · " + ex.Message;
-            if (!_closed && !_exiting) Notify(status);
+            failure = failure == null ? ex.Message : failure + " 读取已保存波形失败。" + ex.Message;
             if (!_exiting && !_closed) Notify(status, InfoBarSeverity.Error);
         }
         finally
@@ -421,6 +442,11 @@ public sealed partial class MainWindow
                 SetLogicToolsEnabled(true);
                 ReloadStorage();
                 UpdateRecordingEstimate(EnabledPins().Count());
+                if (failure != null)
+                {
+                    ShowSampleFailure(session.Saved, failure, session.Journal);
+                    status = SampleFailure.Title + " · " + failure;
+                }
                 SampleMessage(status);
                 if ((session.HistoryOverflow || !installed) && session.PausedPreview() is { } paused)
                 {

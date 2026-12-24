@@ -2028,11 +2028,18 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
-                <Grid Grid.Row="2" Grid.ColumnSpan="2" x:Name="LogicProgress" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto" Padding="8,3" ColumnSpacing="10">
-                    <ProgressRing Width="22" Height="22" IsActive="True"/>
-                    <TextBlock Grid.Column="1" x:Name="LogicBusy" VerticalAlignment="Center"/>
-                    <Button Grid.Column="2" Content="取消" Click="CancelLogic"/>
-                </Grid>
+                <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
+                    <InfoBar x:Name="SampleFailure" Severity="Error" IsOpen="False" IsClosable="True">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="SampleFailureLog" Content="查看采集日志" Click="OpenSampleJournal"/>
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                    <Grid x:Name="LogicProgress" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto" Padding="8,3" ColumnSpacing="10">
+                        <ProgressRing Width="22" Height="22" IsActive="True"/>
+                        <TextBlock Grid.Column="1" x:Name="LogicBusy" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" Content="取消" Click="CancelLogic"/>
+                    </Grid>
+                </StackPanel>
             </Grid>
             <Grid x:Name="WireLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="Auto,4*,2*" RowSpacing="8">
                 <Grid Style="{StaticResource Panel}" Padding="12" RowDefinitions="Auto,Auto" RowSpacing="8">

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace FluentUartAssist.Core;
 
-// A zero target is open-ended. Only the segment is allocated in memory.
+// A zero target is open-ended. Memory use is bounded independently of the duration.
 public readonly record struct RecordingPlan(long Rate, int Channels, long Samples)
 {
     public const long ReferenceDepth = 1L << 34;
@@ -25,6 +25,18 @@ public readonly record struct RecordingPlan(long Rate, int Channels, long Sample
     public static int SegmentDepth(long rate) => (int)Math.Clamp(rate * 30 / LogicSeries.Step * LogicSeries.Step, 1 << 20, SampleTiming.MaxDepth);
     public int Depth => SegmentDepth(Rate);
     public long Segments => (Samples + Depth - 1) / Depth;
+
+    // Stream cannot pause the USB producer. Size the backlog in seconds of input,
+    // retaining the old minimum budget on memory-constrained machines. The channel
+    // only holds references, so extra frames are allocated only when writes stall.
+    internal int QueueCapacity(long memoryBudget)
+    {
+        int bytes = Depth / 8 * Channels;
+        int limit = (int)(Math.Clamp(memoryBudget, 64L << 20, 384L << 20) / bytes);
+        int tenSeconds = (int)((Rate * 10 + Depth - 1) / Depth);
+        return Math.Clamp(Math.Max(tenSeconds, (64 << 20) / bytes), 1, Math.Min(limit, 32));
+    }
+
     public long EstimatedBytes => checked((Samples + 7) / 8 * Channels +
         Segments * (Depth / LogicSeries.FineStep * sizeof(uint) + 16384));
     public double BytesPerSecond => Rate * (Channels / 8d + 4d / LogicSeries.FineStep + 16384d / Depth);

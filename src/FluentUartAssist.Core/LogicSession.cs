@@ -62,6 +62,13 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
 
     public void TriggerNow() => Interlocked.Exchange(ref _immediate, 1);
 
+    private static long StreamMemoryBudget()
+    {
+        var memory = GC.GetGCMemoryInfo();
+        long headroom = memory.HighMemoryLoadThresholdBytes - memory.MemoryLoadBytes;
+        return Math.Min(memory.TotalAvailableMemoryBytes / 16, headroom / 4);
+    }
+
     public async Task RunAsync(Action<LogicSampler, Action<LogicWindow>, Action<LogicSampler>, CancellationToken> source,
         Action<SamplingView> preview, CancellationToken stop)
     {
@@ -84,8 +91,10 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
         using var log = new StreamWriter(new FileStream(journal, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
         int windowBytes = ((settings.Depth + 63) / 64) * 8 * settings.Pins.Length;
-        int capacity = Math.Clamp(64 * 1024 * 1024 / windowBytes, 1, 32);
+        int capacity = Plan?.QueueCapacity(StreamMemoryBudget()) ?? Math.Clamp((64 << 20) / windowBytes, 1, 32);
         var queue = Channel.CreateBounded<LogicWindow>(new BoundedChannelOptions(capacity) { SingleReader = true });
+        int peakQueued = 0, slowestSegment = 0;
+        TimeSpan slowest = TimeSpan.Zero;
         string status = "已完成";
         int wholeFileCount = 0;
         var timer = Stopwatch.StartNew();
@@ -95,6 +104,7 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
             {
                 await foreach (var frame in queue.Reader.ReadAllAsync())
                 {
+                    long start = Stopwatch.GetTimestamp();
                     string path = $"{prefix}-{Saved + 1:D5}.dsl";
                     if (index != null)
                     {
@@ -110,6 +120,8 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                     LastTrigger = frame.Trigger;
                     Interlocked.Increment(ref _saved);
                     log.WriteLine($"{Path.GetFileName(path)}\t{frame.First}\t{frame.Count}\t{frame.Trigger?.ToString() ?? "-"}");
+                    var elapsed = Stopwatch.GetElapsedTime(start);
+                    if (elapsed > slowest) (slowest, slowestSegment) = (elapsed, Saved);
                 }
             }
             catch (Exception ex) { queue.Writer.TryComplete(ex); cancel.Cancel(); throw; }
@@ -119,9 +131,20 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
             log.WriteLine($"采样率 {settings.Rate} Hz · 通道 {string.Join(",", settings.Pins.Select(p => p.Id))}\n文件\t首样点\t样点数\t段内触发点");
             await Task.Run(async () =>
             {
+                LogicWindow? pending = null;
                 void Offer(LogicWindow frame)
                 {
-                    if (!queue.Writer.TryWrite(frame)) throw new IOException("记录队列已满，无法继续无损保存，已停止采集。");
+                    if (queue.Writer.TryWrite(frame))
+                    {
+                        peakQueued = Math.Max(peakQueued, queue.Reader.Count);
+                        return;
+                    }
+                    if (index == null) throw new IOException("记录队列已满，无法继续无损保存，已停止采集。");
+                    // The sampler has already advanced past this complete segment.
+                    // Release USB before waiting for disk, then append it in order.
+                    pending = frame;
+                    if (sampler.Done) return;
+                    throw new IOException($"写入跟不上采集，记录队列已满（{capacity} 段）。已停止采集，请换用写入更稳定的磁盘，或降低采样率、减少通道。");
                 }
                 void Tick(LogicSampler current)
                 {
@@ -143,8 +166,7 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                 catch when (index != null && !cancel.IsCancellationRequested)
                 {
                     // Keep a contiguous partial tail after USB disconnect, never bridge a missing frame.
-                    if (sampler.Tail(settings.Depth, true) is { } partial)
-                        await queue.Writer.WriteAsync(partial);
+                    pending ??= sampler.Tail(settings.Depth, true);
                     throw;
                 }
                 finally
@@ -158,6 +180,7 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
                         HistoryOverflow = stopped;
                     }
                     else if (stopped) StoppedCapture = sampler.Freeze();
+                    if (pending != null) await queue.Writer.WriteAsync(pending);
                 }
                 if (stopped && (stop.IsCancellationRequested || LimitReached))
                 {
@@ -193,6 +216,8 @@ public sealed class LogicSession(LogicSampling settings, string directory, bool 
             catch (Exception e) { status = "记录失败 · " + e.Message; throw; }
             finally
             {
+                if (index != null && slowestSegment > 0)
+                    log.WriteLine($"写入队列峰值 {peakQueued}/{capacity} 段 · 最慢第 {slowestSegment} 段 · 保存耗时 {slowest.TotalMilliseconds:F1} ms");
                 log.WriteLine($"{status} · 已接收 {sampler.Received} · 已保存 {Saved} 段" +
                     (sampler.PartialPacket ? " · 末尾不足 64 样点的通道组未保存" : ""));
             }

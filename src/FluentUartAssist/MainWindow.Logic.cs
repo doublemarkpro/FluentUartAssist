@@ -148,6 +148,7 @@ public sealed partial class MainWindow
     private void InstallCapture(string path, LogicCapture cap, LogicReport report, LogicPresentation? view = null,
         LogicSeries? series = null, LiveStrip? overview = null)
     {
+        SampleFailure.IsOpen = false;
         CloseSeries();
         ClosePausedPreview();
         EndChannelMove(false);

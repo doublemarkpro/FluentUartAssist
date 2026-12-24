@@ -31,6 +31,7 @@ public sealed partial class MainWindow
                 Item("导出选区为 DSL…", (_, _) => SaveLogicDsl("选区", new(_a, _b)));
             if (_series != null)
             {
+                Item("查看采集日志", OpenSampleJournal, File.Exists(Path.ChangeExtension(_series.Path, ".txt")));
                 Item("关闭长时记录", (_, _) =>
                 {
                     if (AnalysisBusy || _series == null) return;

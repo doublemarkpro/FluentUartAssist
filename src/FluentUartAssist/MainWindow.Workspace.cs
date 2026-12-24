@@ -144,6 +144,7 @@ public sealed partial class MainWindow
 
     private void ClearLogicSource()
     {
+        SampleFailure.IsOpen = false;
         _logicFilterJob?.Cancel();
         CancelLogicClick();
         CloseSeries();

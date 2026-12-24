@@ -336,6 +336,68 @@ public sealed class LongRecordingTests : IDisposable
     }
 
     [Fact]
+    public void StreamQueueAbsorbsTenSecondsAtHighRatesWithinItsMemoryBudget()
+    {
+        var plan = new RecordingPlan(50_000_000, 6, 30_000_000_000);
+        Assert.Equal(15, plan.QueueCapacity(1L << 30));
+        Assert.Equal(2, plan.QueueCapacity(0));
+        Assert.Equal(5, plan.QueueCapacity(120L << 20));
+        foreach (var (rate, channels) in new[] { (20_000_000, 16), (25_000_000, 12), (50_000_000, 6), (100_000_000, 3) })
+        {
+            var stream = new RecordingPlan(rate, channels, 0);
+            int n = stream.QueueCapacity(long.MaxValue);
+            Assert.InRange((long)n * stream.Depth * channels / 8, 1, 384L << 20);
+            Assert.True((long)n * stream.Depth >= rate * 10L);
+        }
+    }
+
+    [Theory]
+    [InlineData(34)] // The rejected frame was the final one: drain and report completion.
+    [InlineData(35)] // Further input would be lost: stop USB immediately and preserve all 34.
+    public async Task SaturatedWriterDrainsTheLastReceivedSegmentAfterSourceStops(int target)
+    {
+        int depth = Config().Depth, checks = 0;
+        using var busy = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var session = new LogicSession(Config((long)depth * target), _dir)
+        {
+            Disk = _ =>
+            {
+                if (Interlocked.Increment(ref checks) == 2)
+                {
+                    busy.Set();
+                    Assert.True(release.Wait(TimeSpan.FromSeconds(10)));
+                }
+                return new(1L << 35, 1L << 34);
+            }
+        };
+        var run = session.RunAsync((s, send, _, _) =>
+        {
+            try
+            {
+                var bytes = Payload(depth);
+                s.Feed(bytes, send);
+                Assert.True(busy.Wait(TimeSpan.FromSeconds(10)));
+                for (int i = 0; i < 32; i++) s.Feed(bytes, send);
+                s.Feed(Payload(depth, 9, depth - 2), send);
+            }
+            finally { release.Set(); }
+        }, _ => { }, default);
+        if (target == 34) await run;
+        else Assert.Contains("记录队列已满", (await Assert.ThrowsAsync<IOException>(() => run)).Message);
+        using var series = LogicSeries.Open(session.SeriesFile!);
+        Assert.Equal(34, session.Saved);
+        Assert.Equal(34L * depth, series.Count);
+        Assert.Equal(target > 34, series.Incomplete);
+        var tail = series.Window(new(series.Count - depth, series.Count)).Wave();
+        Assert.Equal(new long[] { 9, 10, depth - 2, depth - 1 }, tail.Channel(3).Edges);
+        string log = File.ReadAllText(session.Journal!);
+        Assert.Contains("写入队列峰值 32/32 段", log);
+        Assert.Contains(target == 34 ? "已完成" : "未完成", log);
+        Assert.Equal(34, Assert.Single(LogicRecording.Scan(_dir)).Parts);
+    }
+
+    [Fact]
     public async Task LowSpacePreflightBlocksUsbAndMidstreamFailureKeepsCommittedSegments()
     {
         int depth = Config().Depth, calls = 0;
