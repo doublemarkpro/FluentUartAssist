@@ -23,9 +23,14 @@ public sealed partial class MainWindow
         if (logic)
         {
             Item("打开波形或长时记录…", OpenCapture);
+            bool ready = _capture != null && _liveSession == null;
+            Item("另存为 DSL…", (_, _) => SaveLogicDsl("全程", new(0, _capture!.Count)), ready);
+            if (ready && CurrentView.Width < _capture!.Count)
+                Item("导出当前视窗为 DSL…", (_, _) => SaveLogicDsl("视窗", CurrentView));
+            if (ready && HasLogicSelection)
+                Item("导出选区为 DSL…", (_, _) => SaveLogicDsl("选区", new(_a, _b)));
             if (_series != null)
             {
-                Item("导出当前视窗为 DSL…", ExportSeriesWindow, CurrentView.Width <= SampleTiming.MaxDepth);
                 Item("关闭长时记录", (_, _) =>
                 {
                     if (AnalysisBusy || _series == null) return;

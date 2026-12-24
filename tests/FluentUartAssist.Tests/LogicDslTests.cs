@@ -1,0 +1,132 @@
+using System.IO.Compression;
+using FluentUartAssist.Core;
+using Xunit;
+
+namespace FluentUartAssist.Tests;
+
+public sealed class LogicDslTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("fb-dsl-").FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+    private string FileAt(string name) => Path.Combine(_dir, name);
+
+    [Theory]
+    [InlineData(0, 188)]
+    [InlineData(1, 65)]
+    [InlineData(17, 18)]
+    [InlineData(17, 112)]
+    [InlineData(18, 147)]
+    [InlineData(63, 129)]
+    public void ExactSamplesAndTriggerInRange(int start, int end)
+    {
+        var wave = new LogicCapture(2_500_000, 188, [
+            new(0, "时钟", false, [1, 2, 4, 6, 7, 8, 9, 17, 63, 64, 65, 128, 129, 141, 187]),
+            new(3, "RX", true, [1, 17, 18, 84, 112, 147, 158]),
+            new(9, "", false, []), new(15, "", true, [])], []) { TriggerSample = 17 };
+        string file = FileAt("波形.dsl");
+        long edges = LogicDsl.Save(file, wave, new(start, end));
+        var copy = LogicCapture.Open(file);
+        Assert.Equal(end - start, copy.Count);
+        Assert.Equal(wave.Rate, copy.Rate);
+        Assert.Equal(start <= 17 && end > 17 ? 17L - start : null, copy.TriggerSample);
+        Assert.Equal("时钟", copy.Channel(0).Name);
+        Assert.Equal("RX", copy.Channel(3).Name);
+        Assert.Equal(wave.Channels.Select(c => c.Id), copy.Channels.Select(c => c.Id));
+        Assert.Equal(edges, copy.Channels.Sum(c => c.Edges.Length));
+
+        using var zip = ZipFile.OpenRead(file);
+        using var header = new StreamReader(zip.GetEntry("header")!.Open());
+        var text = header.ReadToEnd();
+        Assert.Contains("version = 3\n", text);
+        Assert.Contains("capturefile = data\n", text);
+        Assert.Contains("samplerate = 2500000 Hz\n", text);
+        Assert.Equal(5, zip.Entries.Count);
+        foreach (var channel in wave.Channels)
+        {
+            var stored = zip.GetEntry($"L-{channel.Id}/0")!;
+            var bytes = new byte[((end - start + 63) / 64) * 8];
+            Assert.Equal(bytes.Length, stored.Length);
+            using var stream = stored.Open();
+            stream.ReadExactly(bytes);
+            for (int i = 0; i < bytes.Length * 8; i++)
+            {
+                bool expected = start + i < end && channel.High(start + i);
+                Assert.Equal(expected, (bytes[i / 8] & (1 << (i % 8))) != 0);
+                if (start + i < end) Assert.Equal(expected, copy.Channel(channel.Id).High(i));
+            }
+        }
+    }
+
+    [Fact]
+    public void OlderSnapshotAndLongSeriesUseTheSameBlockLayout()
+    {
+        const int block = 1 << 24, depth = 1 << 25, count = depth + 123;
+        var wave = new LogicCapture(2_000_000, count, [
+            new(5, "", false, [3, block + 3, depth - 1, depth + 1, depth + 3, count - 1]),
+            new(11, "", true, [])], []);
+        LogicSnapshot.Save(FileAt("stop.fbwave"), wave);
+        var snapshot = LogicCapture.Open(FileAt("stop.fbwave"));
+        var config = new LogicSampling(wave.Rate, depth, [new(5), new(11)], Repeat: 0) { RecordingSamples = count };
+        using (var index = LogicSeries.Create(FileAt("stream.fbseries"), config))
+        {
+            var data = new byte[depth / 8];
+            Array.Fill(data, (byte)255, 0, block / 8);
+            data[0] = 0xf8;
+            data[block / 8] = 7;
+            data[^1] = 128;
+            var high = Enumerable.Repeat((byte)255, data.Length).ToArray();
+            LogicSeries.Append(index, FileAt("stream-00001.dsl"), new(wave.Rate, [5, 11], [data, high], depth, 0, null), depth);
+            var tail = Enumerable.Repeat((byte)255, 16).ToArray();
+            tail[0] = 0xf9;
+            tail[^1] = 3;
+            LogicSeries.Append(index, FileAt("stream-00002.dsl"), new(wave.Rate, [5, 11], [tail, high[..16]], count - depth, depth, null), depth);
+        }
+        using var series = LogicSeries.Open(FileAt("stream.fbseries"));
+        foreach (var view in new LogicViewport[] { new(0, count), new(3, count - 2), new(depth - 1, depth + 3) })
+        {
+            var saved = FileAt("stream-全程.dsl");
+            long n = LogicDsl.Save(saved, series, view, overwrite: true);
+            var other = FileAt("snapshot.dsl");
+            Assert.Equal(n, LogicDsl.Save(other, snapshot, view, overwrite: true));
+            foreach (var path in new[] { saved, other })
+            {
+                var copy = LogicCapture.Open(path);
+                Assert.Equal(view.Width, copy.Count);
+                Assert.Equal(wave.Rate, copy.Rate);
+                Assert.Equal(wave.Channel(5).High(view.Left), copy.Channel(5).Initial);
+                Assert.Equal(wave.Channel(5).Edges.Where(x => x > view.Left && x < view.Right).Select(x => x - view.Left), copy.Channel(5).Edges);
+                Assert.True(copy.Channel(11).Initial);
+                Assert.Empty(copy.Channel(11).Edges);
+                Assert.Equal(copy.Channel(5).Edges.Length, n);
+                using var zip = ZipFile.OpenRead(path);
+                Assert.Equal(view.Width > depth ? 7 : 3, zip.Entries.Count);
+            }
+        }
+        Assert.Throws<IOException>(() => LogicDsl.Save(FileAt("stream-00001.dsl"), series, new(0, count), true));
+        File.Delete(FileAt("stream-00002.dsl"));
+        Assert.Throws<InvalidDataException>(() => LogicDsl.Save(FileAt("snapshot.dsl"), series, new(0, count), true));
+        Assert.Equal(4, LogicCapture.Open(FileAt("snapshot.dsl")).Count);
+        Assert.Empty(Directory.GetFiles(_dir, "*.part"));
+    }
+
+    private sealed class CancelProgress(CancellationTokenSource stop) : IProgress<int>
+    {
+        public void Report(int value) => stop.Cancel();
+    }
+
+    [Fact]
+    public void FailedExportPreservesDestinationAndCleansUp()
+    {
+        string path = FileAt("keep.dsl");
+        File.WriteAllText(path, "original");
+        using var cancel = new CancellationTokenSource();
+        var wave = new LogicCapture(1_000_000, 100_000_000_000, [new(7, "", true, [])], []);
+        Assert.Throws<InvalidDataException>(() => LogicDsl.Save(path, wave, new(0, wave.Count), true));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LogicDsl.Save(path, wave, new(10, 10), true));
+        Assert.Throws<IOException>(() => LogicDsl.Save(path, wave, new(0, 50)));
+        Assert.Throws<OperationCanceledException>(() => LogicDsl.Save(path, wave, new(0, 20_000_000),
+            true, new CancelProgress(cancel), cancel.Token));
+        Assert.Equal("original", File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(_dir, "*.part"));
+    }
+}

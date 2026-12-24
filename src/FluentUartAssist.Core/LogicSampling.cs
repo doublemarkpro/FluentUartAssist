@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Numerics;
-using System.Text;
 
 namespace FluentUartAssist.Core;
 
@@ -60,40 +59,28 @@ public sealed record LogicWindow(long Rate, int[] Pins, byte[][] Data, int Count
             }
             channels.Add(new(Pins[i], "", (bytes[0] & 1) != 0, edges.ToArray()));
         }
-        return new(Rate, Count, channels.ToArray(), []);
+        return new(Rate, Count, channels.ToArray(), []) { TriggerSample = Trigger };
     }
 
     public void Save(string file, bool overwrite = false) => SaveFile(file, null, overwrite);
 
     internal void SaveFile(string file, uint[]? levels, bool overwrite = false)
     {
-        var temp = file + "." + Guid.NewGuid().ToString("N") + ".part";
-        try
+        LogicDsl.Write(file, overwrite, default, zip =>
         {
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            LogicDsl.Header(zip, Rate, Count, First, Trigger, 1, Pins.Select(id => (id, "")));
+            // Keep acquisition segments uncompressed for fast recording and random access.
+            for (int i = 0; i < Pins.Length; i++)
             {
-                var header = new StringBuilder("[version]\nversion = 3\n[header]\ndevice mode = 0\ntotal blocks = 1\n");
-                header.AppendLine($"total probes = {Pins.Length}\ntotal samples = {Count}\nsamplerate = {Rate} Hz");
-                header.AppendLine($"first sample = {First}");
-                if (Trigger is int t) header.AppendLine($"trigger pos = {t}\nbench trigger = {t}");
-                for (int i = 0; i < Pins.Length; i++)
-                {
-                    header.AppendLine($"probe{Pins[i]} = {Pins[i]}");
-                    using var block = zip.CreateEntry($"L-{Pins[i]}/0", CompressionLevel.NoCompression).Open();
-                    block.Write(Data[i]);
-                }
-                if (levels != null)
-                {
-                    using var summary = zip.CreateEntry("bench-levels", CompressionLevel.NoCompression).Open();
-                    summary.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(levels.AsSpan()));
-                }
-                using var meta = zip.CreateEntry("header").Open();
-                meta.Write(Encoding.UTF8.GetBytes(header.ToString()));
+                using var block = zip.CreateEntry($"L-{Pins[i]}/0", CompressionLevel.NoCompression).Open();
+                block.Write(Data[i]);
             }
-            File.Move(temp, file, overwrite);
-        }
-        finally { File.Delete(temp); }
+            if (levels != null)
+            {
+                using var summary = zip.CreateEntry("bench-levels", CompressionLevel.NoCompression).Open();
+                summary.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(levels.AsSpan()));
+            }
+        });
     }
 }
 

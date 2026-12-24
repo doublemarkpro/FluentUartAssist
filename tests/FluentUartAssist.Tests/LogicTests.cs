@@ -27,6 +27,7 @@ public class LogicTests
                 total probes = 1
                 total blocks = 2
                 samplerate = 2.5 MHz
+                trigger pos = 16
                 probe3 = Serial
                 """));
             Part("decoders", """[{"id":"1:uart","channel":[{"rxtx":3}],"options":{"baudrate":9600}}]"""u8.ToArray());
@@ -45,6 +46,7 @@ public class LogicTests
         using var zip = Archive(version: version);
         var cap = LogicCapture.Read(zip, default);
         Assert.Equal(2500000, cap.Rate);
+        Assert.Equal(16, cap.TriggerSample);
         Assert.Equal(9600, Assert.Single(cap.Buses).Baud);
         var ch = cap.Channel(3);
         Assert.Equal(new long[] { 1, 16, 17, 18 }, ch.Edges);

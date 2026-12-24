@@ -68,8 +68,8 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
             throw new InvalidDataException("请选择 DSView v2/v3 分块数字逻辑采集文件，不支持示波器或旧版交织数据。");
         long count = Number("total samples"), blocks = Number("total blocks"), probes = Number("total probes");
         long rate = Frequency(fields.GetValueOrDefault("samplerate") ?? "");
-        if (count is <= 0 or > 64_000_000_000 || blocks is <= 0 or > 8192 ||
-            probes is <= 0 or > 64 || count * probes > 64_000_000_000)
+        if (count is <= 0 or > LogicDsl.MaxBits || blocks is <= 0 or > 8192 ||
+            probes is <= 0 or > 64 || count * probes > LogicDsl.MaxBits)
             throw new InvalidDataException("采集参数无效或解压量超过 8 GB。");
 
         var channels = new List<LogicChannel>();
@@ -140,6 +140,7 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
             }
         }
         long trigger = Number("bench trigger");
+        if (trigger < 0 && Number("trigger pos") > 0) trigger = Number("trigger pos");
         return new(rate, count, channels.ToArray(), hints.ToArray())
         {
             TriggerSample = trigger >= 0 && trigger < count ? trigger : null

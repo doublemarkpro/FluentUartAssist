@@ -1670,7 +1670,7 @@
                         <ToggleButton x:Name="LogicMeasure" Click="ToggleLogicPane" AutomationProperties.Name="测量" IsEnabled="False">
                             <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Width="14" Height="14" Data="M0,0 H1 V14 H0 Z M13,0 H14 V14 H13 Z M2,7 L5,4 L5.7,4.7 L3.9,6.5 H10.1 L8.3,4.7 L9,4 L12,7 L9,10 L8.3,9.3 L10.1,7.5 H3.9 L5.7,9.3 L5,10 Z"/><TextBlock Text="测量"/></StackPanel>
                         </ToggleButton>
-                        <Button x:Name="LogicProject" Click="ShowProjects" AutomationProperties.Name="文件" ToolTipService.ToolTip="打开波形、采集文件夹与分析工程">
+                        <Button x:Name="LogicProject" Click="ShowProjects" AutomationProperties.Name="文件" ToolTipService.ToolTip="打开波形、另存为 DSL、采集文件夹与分析工程">
                             <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="14"/><TextBlock Text="文件"/></StackPanel>
                         </Button>
                     </StackPanel>

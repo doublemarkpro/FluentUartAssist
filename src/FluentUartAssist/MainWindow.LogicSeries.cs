@@ -170,17 +170,37 @@ public sealed partial class MainWindow
         });
     }
 
-    private async void ExportSeriesWindow(object sender, RoutedEventArgs args)
+    private async void SaveLogicDsl(string scope, LogicViewport view)
     {
-        if (_series is not { } series || AnalysisBusy || CurrentView.Width > SampleTiming.MaxDepth) return;
-        var view = CurrentView;
-        await LogicWork("导出视窗", async token =>
+        if (_capture is not { } capture || AnalysisBusy || _liveSession != null) return;
+        var series = _series;
+        string source = series?.Path ?? _logicPath;
+        string name = source.Length == 0 ? $"Logic-{DateTime.Now:yyyyMMdd-HHmmss}" : Path.GetFileNameWithoutExtension(source);
+        await LogicWork($"保存{scope}波形", async token =>
         {
-            if (await PickSave("Wave", ".dsl", "逻辑波形") is not { } path || _closed) return;
-            if (Path.GetFullPath(path).StartsWith(series.Path[..^LogicSeries.Extension.Length] + "-", StringComparison.OrdinalIgnoreCase))
-                throw new IOException("请使用其他文件名，不能覆盖原始分段。");
-            await Task.Run(() => series.Window(view, token).Save(path, overwrite: true), token);
-            Notify("视窗已保存。", InfoBarSeverity.Success);
+            // Ask for a path only. The destination must remain untouched until the entire ZIP is ready.
+            var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(ActiveHandle))
+            {
+                SuggestedFileName = $"{name}-{scope}",
+                DefaultFileExtension = ".dsl"
+            };
+            picker.FileTypeChoices.Add("DSView 逻辑波形", new[] { ".dsl" });
+            if (await picker.PickSaveFileAsync() is not { Path: string path } || _closed) return;
+            if (source.Length > 0 && string.Equals(Path.GetFullPath(path), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("不能覆盖当前波形，请更换文件名。");
+            var progress = new Progress<int>(percent =>
+            {
+                if (!_closed && _logicJob?.Token == token)
+                    LogicBusy.Text = $"保存{scope}波形 · {percent}%";
+            });
+            long edges = await Task.Run(() => series != null
+                ? LogicDsl.Save(path, series, view, true, progress, token)
+                : LogicDsl.Save(path, capture, view, true, progress, token), token);
+            if (_closed) return;
+            string saved = $"已保存{scope}波形 · {capture.Channels.Length} 通道 · {view.Width:N0} 样点 · {Path.GetFileName(path)}";
+            if (edges > LogicCapture.EdgeLimit)
+                Notify(saved + "。跳变超过 1600 万次，建议用 DSView 打开，或缩小范围后再导出供 FluentBench 查看。", InfoBarSeverity.Warning);
+            else Notify(saved, InfoBarSeverity.Success);
         });
     }
 }
