@@ -7,8 +7,17 @@ namespace FluentUartAssist.Core;
 
 public static class LogicDsl
 {
-    internal const long MaxBits = 64_000_000_000;
-    private const int BlockSamples = 1 << 24;
+    internal const int BlockSamples = 1 << 24;
+    internal const int MaxBlocks = 8192;
+    internal const long MaxExportBits = 64L * 1024 * 1024 * 1024 * 8;
+
+    internal static int BlockCount(long count, int channels)
+    {
+        if (count <= 0 || channels is < 1 or > 64 || count > MaxExportBits / channels ||
+            count > (long)MaxBlocks * BlockSamples)
+            throw new InvalidDataException("单个 DSL 最多支持 64 GiB 原始数据、每通道 128 GiSa。请缩小时间范围后导出当前视窗或选区。");
+        return (int)((count + BlockSamples - 1) / BlockSamples);
+    }
 
     // Return the edge count so a dense recording can be shared with DSView even
     // when it would exceed the in-memory edge budget of our ordinary DSL reader.
@@ -30,8 +39,7 @@ public static class LogicDsl
         if (channels.Length is < 1 or > 64 || channels.Any(c => c.Id is < 0 or >= 64) ||
             channels.DistinctBy(c => c.Id).Count() != channels.Length || capture.Rate is <= 0 or > 100_000_000_000)
             throw new InvalidDataException("波形通道或采样率无效。");
-        if (view.Width > MaxBits / channels.Length)
-            throw new InvalidDataException("波形展开后超过 8 GB，请缩小时间范围后导出当前视窗或选区。");
+        int blocks = BlockCount(view.Width, channels.Length);
         path = Path.GetFullPath(path);
         if (!path.EndsWith(".dsl", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("请使用 .dsl 扩展名。");
@@ -42,11 +50,11 @@ public static class LogicDsl
                 throw new IOException("不能覆盖原始记录分段，请更换文件名。");
         }
 
-        int blocks = (int)((view.Width + BlockSamples - 1) / BlockSamples);
         long? trigger = capture.TriggerSample - view.Left;
         if (trigger < 0 || trigger >= view.Width) trigger = null;
         long edges = 0;
         var previous = new ulong[channels.Length];
+        progress?.Report(0);
         Write(path, overwrite, token, zip =>
         {
             Header(zip, capture.Rate, view.Width, view.Left, trigger, blocks, channels.Select(c => (c.Id, c.Name)));
@@ -75,10 +83,11 @@ public static class LogicDsl
                     using var output = zip.CreateEntry($"L-{channel.Id}/{block}", CompressionLevel.Fastest).Open();
                     output.Write(data);
                 }
-                int done = (int)((part.Right - view.Left) * 100 / view.Width);
+                int done = (int)((part.Right - view.Left) * 99 / view.Width);
                 if (done != percent) progress?.Report(percent = done);
             }
         });
+        progress?.Report(100);
         return edges;
     }
 

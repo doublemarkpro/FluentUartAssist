@@ -109,9 +109,57 @@ public sealed class LogicDslTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir, "*.part"));
     }
 
-    private sealed class CancelProgress(CancellationTokenSource stop) : IProgress<int>
+    [Fact]
+    public void SixLaneStreamSupportsLongRecordingsBeyondEightGigabytes()
     {
-        public void Report(int value) => stop.Cancel();
+        Assert.Equal(1076, LogicDsl.BlockCount(18_040_051_008, 6));
+        Assert.Equal(1789, LogicDsl.BlockCount(50_000_000L * 600, 6));
+        Assert.Equal(8192, LogicDsl.BlockCount(1L << 37, 4));
+        Assert.Throws<InvalidDataException>(() => LogicDsl.BlockCount((1L << 37) + 1, 1));
+        Assert.Throws<InvalidDataException>(() => LogicDsl.BlockCount(1L << 37, 5));
+        Assert.Throws<InvalidDataException>(() => LogicDsl.BlockCount(long.MaxValue, 64));
+    }
+
+    [Fact]
+    public void LargeArchiveRejectsUnexpectedBlockSizesBeforeInflating()
+    {
+        string file = FileAt("bad.dsl");
+        using (var zip = ZipFile.Open(file, ZipArchiveMode.Create))
+        {
+            using (var header = new StreamWriter(zip.CreateEntry("header").Open()))
+                header.Write("version = 3\ndevice mode = 0\ntotal samples = 18040051008\ntotal blocks = 1076\ntotal probes = 6\nsamplerate = 50 MHz\n");
+            using var data = zip.CreateEntry("L-0/0").Open();
+            data.WriteByte(42);
+        }
+        Assert.Contains("数据块 0", Assert.Throws<InvalidDataException>(() => LogicCapture.Open(file)).Message);
+    }
+
+    private sealed class ProgressLog(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    [Fact]
+    public void ExportOnlyReportsCompletionOnceTheDestinationIsReadable()
+    {
+        var wave = new LogicCapture(50_000_000, 20_000_000, [new(4, "", true, [10, 123])], []);
+        var file = FileAt("test.dsl");
+        var values = new List<int>();
+        var progress = new ProgressLog(value =>
+        {
+            values.Add(value);
+            Assert.Equal(value == 100, File.Exists(file));
+            if (value == 100) Assert.Equal(wave.Count, LogicCapture.Open(file).Count);
+        });
+        Assert.Equal(2, LogicDsl.Save(file, wave, new(0, wave.Count), progress: progress));
+        Assert.Equal(0, values[0]);
+        Assert.Equal(100, values[^1]);
+        Assert.Contains(values, v => v is > 0 and < 100);
+        Assert.Equal(values.Distinct().Order(), values);
+        values.Clear();
+        LogicCapture.Open(file, progress: new ProgressLog(values.Add));
+        Assert.Equal(100, values[^1]);
+        Assert.Contains(values, v => v is > 0 and < 100);
     }
 
     [Fact]
@@ -120,12 +168,17 @@ public sealed class LogicDslTests : IDisposable
         string path = FileAt("keep.dsl");
         File.WriteAllText(path, "original");
         using var cancel = new CancellationTokenSource();
-        var wave = new LogicCapture(1_000_000, 100_000_000_000, [new(7, "", true, [])], []);
+        var wave = new LogicCapture(1_000_000, 200_000_000_000, [new(7, "", true, [])], []);
         Assert.Throws<InvalidDataException>(() => LogicDsl.Save(path, wave, new(0, wave.Count), true));
         Assert.Throws<ArgumentOutOfRangeException>(() => LogicDsl.Save(path, wave, new(10, 10), true));
         Assert.Throws<IOException>(() => LogicDsl.Save(path, wave, new(0, 50)));
+        var progress = new ProgressLog(value =>
+        {
+            Assert.NotEqual(100, value);
+            if (value > 0) cancel.Cancel();
+        });
         Assert.Throws<OperationCanceledException>(() => LogicDsl.Save(path, wave, new(0, 20_000_000),
-            true, new CancelProgress(cancel), cancel.Token));
+            true, progress, cancel.Token));
         Assert.Equal("original", File.ReadAllText(path));
         Assert.Empty(Directory.GetFiles(_dir, "*.part"));
     }

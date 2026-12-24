@@ -35,13 +35,13 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
     public LogicChannel Channel(int id) => Channels.FirstOrDefault(c => c.Id == id)
         ?? throw new ArgumentException($"未找到 CH{id}。");
 
-    public static LogicCapture Open(string path, CancellationToken token = default)
+    public static LogicCapture Open(string path, CancellationToken token = default, IProgress<int>? progress = null)
     {
         using var file = File.OpenRead(path);
         if (path.EndsWith(LogicSnapshot.Extension, StringComparison.OrdinalIgnoreCase))
             return LogicSnapshot.Read(file, token);
         using var zip = new ZipArchive(file, ZipArchiveMode.Read);
-        return Read(zip, token);
+        return Read(zip, token, progress);
     }
 
     private static byte[] Metadata(ZipArchiveEntry entry)
@@ -53,7 +53,7 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
         return bytes;
     }
 
-    internal static LogicCapture Read(ZipArchive zip, CancellationToken token)
+    internal static LogicCapture Read(ZipArchive zip, CancellationToken token, IProgress<int>? progress = null)
     {
         token.ThrowIfCancellationRequested();
         var header = zip.GetEntry("header") ?? throw new InvalidDataException("未找到 DSL 文件头。");
@@ -68,16 +68,38 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
             throw new InvalidDataException("请选择 DSView v2/v3 分块数字逻辑采集文件，不支持示波器或旧版交织数据。");
         long count = Number("total samples"), blocks = Number("total blocks"), probes = Number("total probes");
         long rate = Frequency(fields.GetValueOrDefault("samplerate") ?? "");
-        if (count is <= 0 or > LogicDsl.MaxBits || blocks is <= 0 or > 8192 ||
-            probes is <= 0 or > 64 || count * probes > LogicDsl.MaxBits)
-            throw new InvalidDataException("采集参数无效或解压量超过 8 GB。");
+        if (count <= 0 || blocks is <= 0 or > LogicDsl.MaxBlocks || probes is <= 0 or > 64)
+            throw new InvalidDataException("DSL 采集参数无效。");
+        int expected = LogicDsl.BlockCount(count, (int)probes);
+        // Above the legacy expansion limit, require the exact bounded block layout
+        // before inflating anything. Small files may use variable-size v2/v3 blocks.
+        if (count * probes > 64_000_000_000)
+        {
+            if (blocks != expected) throw new InvalidDataException("大型 DSL 的分块数量与样点数不符。");
+            int lanes = 0;
+            for (int id = 0; id < 64; id++)
+            {
+                if (zip.GetEntry($"L-{id}/0") == null) continue;
+                if (++lanes > probes) throw new InvalidDataException("DSL 通道数超出文件头声明。");
+                for (int b = 0; b < blocks; b++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    long samples = Math.Min(LogicDsl.BlockSamples, count - (long)b * LogicDsl.BlockSamples);
+                    if (zip.GetEntry($"L-{id}/{b}")?.Length != (samples + 63) / 64 * 8)
+                        throw new InvalidDataException($"CH{id} 数据块 {b} 缺失或长度异常。");
+                }
+            }
+            if (lanes != probes) throw new InvalidDataException("DSL 通道数量与数据块不符。");
+        }
 
         var channels = new List<LogicChannel>();
         var buffer = new byte[128 * 1024];
         int budget = EdgeLimit;
+        int percent = 0;
         for (int index = 0; index < 64; index++)
         {
             if (zip.GetEntry($"L-{index}/0") == null) continue;
+            if (channels.Count >= probes) throw new InvalidDataException("DSL 通道数超出文件头声明。");
             bool initial = false, state = false;
             var edges = new List<long>();
             long pos = 0;
@@ -115,6 +137,8 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
                     }
                     left -= n;
                 }
+                int done = (int)((channels.Count * count + Math.Min(count, pos)) * 100 / (count * probes));
+                if (done != percent) progress?.Report(percent = done);
             }
             if (pos < count) throw new InvalidDataException($"CH{index} 数据不完整。");
             string name = fields.GetValueOrDefault($"probe{index}") ?? "";

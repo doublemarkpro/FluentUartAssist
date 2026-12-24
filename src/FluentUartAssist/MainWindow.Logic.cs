@@ -115,6 +115,7 @@ public sealed partial class MainWindow
                 LogicOpen.IsEnabled = LogicBody.IsHitTestVisible = true;
                 SetLogicToolsEnabled(true);
                 LogicProgress.Visibility = Visibility.Collapsed;
+                DslProgress.Visibility = Visibility.Collapsed;
             }
         }
     }
@@ -138,7 +139,9 @@ public sealed partial class MainWindow
                 await OpenSeries(path, token);
                 return;
             }
-            var cap = await Task.Run(() => LogicCapture.Open(path, token), token);
+            var progress = path.EndsWith(".dsl", StringComparison.OrdinalIgnoreCase)
+                ? BeginDslProgress("读取波形", path, token) : null;
+            var cap = await Task.Run(() => LogicCapture.Open(path, token, progress), token);
             token.ThrowIfCancellationRequested();
             SetTimeline(null);
             InstallCapture(path, cap, LogicReport.Prepare(cap));
@@ -149,6 +152,7 @@ public sealed partial class MainWindow
         LogicSeries? series = null, LiveStrip? overview = null)
     {
         SampleFailure.IsOpen = false;
+        DslResult.IsOpen = false;
         CloseSeries();
         ClosePausedPreview();
         EndChannelMove(false);

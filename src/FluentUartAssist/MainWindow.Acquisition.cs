@@ -333,6 +333,7 @@ public sealed partial class MainWindow
     private async Task RunAcquisition(DsLogic probe, LogicSampling settings, bool rolling)
     {
         SampleFailure.IsOpen = false;
+        DslResult.IsOpen = false;
         using var stop = _sampleStop = new();
         CancelSeriesRead();
         var session = _liveSession = new LogicSession(settings, SampleFolder.Text, rolling);

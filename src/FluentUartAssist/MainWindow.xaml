@@ -2034,10 +2034,16 @@
                             <Button x:Name="SampleFailureLog" Content="查看采集日志" Click="OpenSampleJournal"/>
                         </InfoBar.ActionButton>
                     </InfoBar>
-                    <Grid x:Name="LogicProgress" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto" Padding="8,3" ColumnSpacing="10">
+                    <InfoBar x:Name="DslResult" IsOpen="False" IsClosable="True">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="DslShowFile" Content="打开所在文件夹" Click="ShowSavedDsl"/>
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                    <Grid x:Name="LogicProgress" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" Padding="8,3" ColumnSpacing="10">
                         <ProgressRing Width="22" Height="22" IsActive="True"/>
-                        <TextBlock Grid.Column="1" x:Name="LogicBusy" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" x:Name="LogicBusy" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         <Button Grid.Column="2" Content="取消" Click="CancelLogic"/>
+                        <ProgressBar x:Name="DslProgress" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,5,0,3" Minimum="0" Maximum="100"/>
                     </Grid>
                 </StackPanel>
             </Grid>
