@@ -12,12 +12,26 @@ public enum ElogRange { Auto, Maximum, Micro10, Milli1, Milli100 }
 public sealed record ElogSettings(N6705Module Module, ElogQuantity Quantity, ElogRange Range,
     double Period, int Seconds, string Directory)
 {
+    public const int DefaultDelayMs = 200;
+    public const int MaxDelayMs = 86_400_000;
+    public int OutputDelayMs { get; init; } = DefaultDelayMs;
     public bool Voltage => Quantity != ElogQuantity.Current;
     public bool Current => Quantity != ElogQuantity.Voltage;
     // Each measured quantity stores three big-endian floats. Power is derived.
     public int BytesPerSample => Quantity == ElogQuantity.Both ? 24 : 12;
     public int Capacity => 256 * 1024 * 1024 / BytesPerSample;
     public int SampleLimit(double period) => Seconds > 0 ? Math.Min(Capacity, (int)Math.Ceiling(Seconds / period)) : Capacity;
+
+    // Reserve room for post-start samples within both the timed and single-file limits.
+    public int DelayLimitMs(double period) =>
+        (int)Math.Min(MaxDelayMs, Math.Floor((SampleLimit(period) - 1) * period * 1000));
+
+    internal void ValidateDelay(double period)
+    {
+        int max = DelayLimitMs(period);
+        if (OutputDelayMs < 1 || OutputDelayMs > max)
+            throw new ArgumentException($"上电延时应为 1 至 {max} ms，请缩短延时或延长记录时长。");
+    }
 
     internal void Validate()
     {
@@ -68,7 +82,6 @@ public sealed class N6705Record(ElogSettings settings)
 {
     private readonly Lock _gate = new();
     public ElogHistory History { get; } = new(settings);
-    public const double BaselineSeconds = .2;
     private int _count, _invalid;
     private long _fileBytes;
     private double _period;
@@ -151,9 +164,12 @@ public sealed class N6705Record(ElogSettings settings)
                         _count++;
                     }
                 }
-                if (afterBaseline != null && _count * period >= BaselineSeconds && _count < limit && !token.IsCancellationRequested)
+                if (afterBaseline != null && !token.IsCancellationRequested)
                 {
                     if (_invalid != 0) throw new InvalidOperationException("基线含超量程或无效读数，已取消上电。");
+                    if (_count >= limit) throw new InvalidOperationException("记录已结束，未开启输出。请延长记录时长或缩短延时。");
+                    // Keep draining ELOG while waiting. Only credit complete samples already written to disk.
+                    if (_count * period < settings.OutputDelayMs / 1000d) continue;
                     afterBaseline();
                     afterBaseline = null;
                 }
@@ -201,6 +217,7 @@ public sealed partial class N6705
     {
         var s = record.Settings;
         s.Validate();
+        if (confirmed != null) s.ValidateDelay(s.Period);
         if (!LoggerAvailable) throw new InvalidOperationException("本机选件 055 未提供 ELOG。");
         Directory.CreateDirectory(s.Directory);
         lock (_gate)
@@ -224,6 +241,7 @@ public sealed partial class N6705
                 _io.Write("FORM:BORD NORM");
                 Check("设置二进制传输");
                 var result = Configure(s, ch);
+                if (confirmed != null) s.ValidateDelay(result.Period);
                 token.ThrowIfCancellationRequested();
                 _io.Write($"TRIG:ELOG:SOUR IMM,{ch}");
                 Check("配置立即触发");

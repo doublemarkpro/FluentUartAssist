@@ -1446,12 +1446,16 @@
             </Grid>
             <Grid x:Name="PowerLayout" Grid.Row="2" Visibility="Collapsed" RowDefinitions="52,*,Auto" Background="Transparent"
                   SizeChanged="PowerResized">
-                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="5">
+                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="5">
                     <TextBlock x:Name="PowerHeading" Text="电源分析仪" Style="{StaticResource PageHeading}" Margin="0,0,4,0"/>
-                    <ToggleButton x:Name="NMode" Grid.Column="1" Click="NModeClick" VerticalAlignment="Center" ToolTipService.ToolTip="在 N6705 实时采集和 DLOG 文件分析之间切换">
+                    <Button x:Name="PowerOpen" Grid.Column="1" Click="PickPower" ToolTipService.ToolTip="打开 DLOG 电源记录，也可以直接拖入文件" AutomationProperties.Name="打开 DLOG">
+                        <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock x:Name="PowerOpenLabel" Text="打开 DLOG"/></StackPanel>
+                    </Button>
+                    <Button x:Name="NMode" Grid.Column="2" Visibility="Collapsed" Click="NModeClick" VerticalAlignment="Center" ToolTipService.ToolTip="切换实时采集与已打开的 DLOG 记录">
                         <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon x:Name="NModeIcon" Glyph="&#xE945;" FontSize="15"/><TextBlock x:Name="NModeLabel" Text="实时采集"/></StackPanel>
-                    </ToggleButton>
-                    <Grid Grid.Column="2" x:Name="NToolbar" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6" Visibility="Collapsed">
+                    </Button>
+                    <Button Grid.Column="4" x:Name="PowerProject" Style="{StaticResource LogTool}" Click="ShowProjects" ToolTipService.ToolTip="分析工程" AutomationProperties.Name="分析工程"><FontIcon Glyph="&#xE8B7;" FontSize="15"/></Button>
+                    <Grid Grid.Column="3" x:Name="NToolbar" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6" Visibility="Collapsed" SizeChanged="NToolbarResized">
                         <ComboBox x:Name="NChannel" Width="172" VerticalAlignment="Center" PlaceholderText="通道与模块" AutomationProperties.Name="选择仪器通道"/>
                         <TextBlock x:Name="NStatus" Grid.Column="1" TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}"/>
                         <Button x:Name="NCopy" Grid.Column="2" Click="NExportClick" ToolTipService.ToolTip="复制当前波形和测量截图" AutomationProperties.Name="复制截图">
@@ -1470,15 +1474,11 @@
                         <Button x:Name="NReview" Grid.Column="4" Content="分析记录" Click="NReviewClick"/>
                         <Button x:Name="NRun" Grid.Column="5" MinWidth="92" Content="开始采集" Click="NRunClick"/>
                     </Grid>
-                    <Grid Grid.Column="2" x:Name="PowerFileBar" ColumnDefinitions="0,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
-                    <Button x:Name="PowerOpen" Grid.Column="1" Click="PickPower">
-                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="15"/><TextBlock Text="打开 DLOG"/></StackPanel>
-                    </Button>
-                    <TextBlock Grid.Column="2" x:Name="PowerFilename" Text="Keysight N6705" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-                    <Button Grid.Column="3" x:Name="PowerLink" Content="联动" Click="ConfigureLink" ToolTipService.ToolTip="与逻辑分析仪对时并查看联合波形"/>
-                    <Button Grid.Column="4" x:Name="PowerCopy" IsEnabled="False" Content="复制测量" Click="CopyPowerMeasurement"/>
-                    <Button Grid.Column="6" x:Name="PowerProject" Style="{StaticResource LogTool}" Click="ShowProjects" ToolTipService.ToolTip="分析工程" AutomationProperties.Name="分析工程"><FontIcon Glyph="&#xE8B7;" FontSize="15"/></Button>
-                    <DropDownButton Grid.Column="5" x:Name="PowerExport" IsEnabled="False" Content="导出">
+                    <Grid Grid.Column="3" x:Name="PowerFileBar" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="5" Visibility="Collapsed">
+                    <TextBlock x:Name="PowerFilename" Text="Keysight N6705" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="1" x:Name="PowerLink" Content="联动" Click="ConfigureLink" ToolTipService.ToolTip="与逻辑分析仪对时并查看联合波形"/>
+                    <Button Grid.Column="2" x:Name="PowerCopy" IsEnabled="False" Content="复制测量" Click="CopyPowerMeasurement"/>
+                    <DropDownButton Grid.Column="3" x:Name="PowerExport" IsEnabled="False" Content="导出">
                         <DropDownButton.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                 <MenuFlyoutItem Text="导出选区或可见范围 CSV…" Click="ExportPower"/>
@@ -1549,7 +1549,7 @@
                             <StackPanel x:Name="NBlank" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsHitTestVisible="False">
                                 <ContentControl Style="{StaticResource WorkspaceArt}" Template="{StaticResource PowerArt}"/>
                                 <TextBlock x:Name="NPrompt" Text="连接 N6705 以查看实时波形" TextAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <TextBlock Text="「开始采集」保持输出状态。记录启动过程可选「先采集再上电」。" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="NPromptHint" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Grid>
                         <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -1609,8 +1609,15 @@
                                     <Button x:Name="NApply" Content="应用设定" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="NApplyClick"/>
                                     <Button x:Name="NEnable" Content="开启输出" Grid.Column="1" HorizontalAlignment="Stretch" Click="NEnableClick"/>
                                 </Grid>
-                                <Button x:Name="NStartOutput" Content="先采集再上电…" HorizontalAlignment="Stretch" Click="NEnableClick"
-                                        ToolTipService.ToolTip="确认后先记录至少 200 ms 的有效基线，再自动开启当前通道输出"/>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                                        <TextBox x:Name="NDelay" InputScope="Number" TextAlignment="Right"
+                                                 AutomationProperties.Name="上电延时（毫秒）" ToolTipService.ToolTip="先采集指定毫秒数的有效数据，再开启输出"/>
+                                        <TextBlock Grid.Column="1" Text="ms" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
+                                    </Grid>
+                                    <Button x:Name="NStartOutput" Grid.Column="1" Content="延时上电" HorizontalAlignment="Stretch" Click="NEnableClick"
+                                            ToolTipService.ToolTip="确认后开始采集，达到左侧设定的有效采样时长后再开启输出"/>
+                                </Grid>
                                 <TextBlock x:Name="NSourceHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
@@ -1636,13 +1643,6 @@
                         </ScrollViewer>
                     </Grid>
                 </Grid>
-                <StackPanel x:Name="PowerEmpty" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="11">
-                    <ContentControl Style="{StaticResource WorkspaceArt}" Template="{StaticResource PowerArt}"/>
-                    <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="18" Text="N6705 电源分析"/>
-                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource Caption}" Text="点击「实时采集」，通过 USB 或网口连接仪器"/>
-                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource Caption}" Text="打开或拖入 .dlog 文件，查看电流、电压和功率"/>
-                    <TextBlock HorizontalAlignment="Center" Style="{StaticResource Caption}" Text="双光标测量   ·   采样峰值   ·   电量与能量   ·   导出 CSV"/>
-                </StackPanel>
                 <Grid Grid.Row="1" x:Name="PowerBody" ColumnDefinitions="*,Auto" Visibility="Collapsed" ColumnSpacing="8">
                     <Grid RowDefinitions="Auto,*,Auto,Auto" Style="{StaticResource Panel}" Background="{ThemeResource Paper}">
                         <Grid x:Name="PowerBar" Padding="8,5" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="4">

@@ -25,14 +25,20 @@ public sealed partial class MainWindow
     {
         double width = args.NewSize.Width;
         NSide.Width = width < 750 ? 238 : width < 880 ? 265 : 300;
-        NChannel.Width = width < 740 ? 132 : 172;
-        NCopyLabel.Visibility = ShowFlash(width >= 810);
-        PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout) && width >= 640);
+        PowerOpenLabel.Visibility = ShowFlash(width >= 630);
+        PowerHeading.Visibility = ShowFlash(!_floating.ContainsKey(PowerLayout) && width >= 860);
         PowerSide.Width = width < 670 ? 210 : width < 850 ? 245 : 285;
         PowerBar.ColumnSpacing = width < 670 ? 0 : 4;
         PowerBar.Padding = new Thickness(width < 670 ? 2 : 8, 5, width < 670 ? 2 : 8, 5);
         PowerFilename.Visibility = width < 620 ? Visibility.Collapsed : Visibility.Visible;
         QueuePowerDraw();
+    }
+
+    private void NToolbarResized(object sender, SizeChangedEventArgs args)
+    {
+        // The DLOG return button also takes space when a file is open.
+        NChannel.Width = args.NewSize.Width < 595 ? 144 : 172;
+        NCopyLabel.Visibility = ShowFlash(args.NewSize.Width >= 620);
     }
 
     private void PowerChartResized(object sender, SizeChangedEventArgs args) => QueuePowerDraw();

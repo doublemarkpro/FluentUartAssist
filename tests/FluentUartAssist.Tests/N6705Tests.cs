@@ -265,19 +265,24 @@ public class N6705Tests : IDisposable
         Assert.False(device.Switch(m, false, enabled).Enabled);
     }
 
-    [Fact]
-    public void ConfirmedStartCommitsBaselineBeforeOutputAndKeepsLogging()
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData(1, 1)]
+    [InlineData(450, 5)]
+    [InlineData(900, 9)]
+    public void ConfirmedStartCommitsBaselineBeforeOutputAndKeepsLogging(int? delayMs, int expectedSamples)
     {
         var io = new Instrument { Bytes = Block(0, 0, 0, 0, 0, 0)[..24] };
         using var device = new N6705(io);
         var module = device.Channels[0];
-        var record = Recording(module);
+        var settings = Recording(module).Settings;
+        var record = new N6705Record(delayMs == null ? settings : settings with { OutputDelayMs = delayMs.Value });
         int changes = 0;
         io.OnSend = cmd =>
         {
             if (cmd != "OUTP ON,(@1)") return;
             Assert.True(File.Exists(record.Path));
-            Assert.Equal(2, record.History.Count);
+            Assert.Equal(expectedSamples, record.History.Count);
             Assert.True(new FileInfo(record.Path!).Length > 48);
             io.Bytes = Block(.1f, .01f, .2f, 3.3f, 3.1f, 3.4f);
         };
@@ -291,10 +296,51 @@ public class N6705Tests : IDisposable
         Assert.Equal("ON", io.Responses["OUTP"]);
         var log = PowerLog.Open(record.Path!);
         Assert.Equal(10, log.Count);
-        Assert.Equal(0, log.Traces[0][1]);
-        Assert.Equal(3.3f, log.Traces[0][2]);
-        Assert.Equal(.01f, record.History.Measure(1, 8, 2).Minimum);
+        Assert.Equal(0, log.Traces[0][expectedSamples - 1]);
+        Assert.Equal(3.3f, log.Traces[0][expectedSamples]);
+        Assert.Equal(.01f, record.History.Measure(1, 9, expectedSamples).Minimum);
         Assert.Equal(3.4f, record.History.Measure(0, 0, 9).Maximum);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(999)]
+    [InlineData(1000)]
+    [InlineData(950)] // Fits the request, but not the coarser 102.4 ms interval read back.
+    public void RejectsUnusableDelaysBeforeTrigger(int delayMs)
+    {
+        var io = new Instrument();
+        using var device = new N6705(io);
+        var module = device.Channels[0];
+        var settings = Recording(module).Settings with { OutputDelayMs = delayMs };
+        var record = new N6705Record(settings);
+        Assert.Throws<ArgumentException>(() => device.CaptureWithOutput(record, device.Output(module), _ => Assert.Fail(), default));
+        Assert.DoesNotContain(io.Commands, c => c.StartsWith("INIT:ELOG") || c.StartsWith("OUTP "));
+        Assert.Null(record.Path);
+    }
+
+    [Fact]
+    public void NoLateOutputWhenFinalBatchAlreadyFinishedTimedCapture()
+    {
+        var io = new Instrument { Bytes = Block(0, 0, 0, 0, 0, 0) };
+        using var device = new N6705(io);
+        var module = device.Channels[0];
+        var record = Recording(module);
+        Assert.Throws<InvalidOperationException>(() => device.CaptureWithOutput(record, device.Output(module), _ => Assert.Fail(), default));
+        Assert.DoesNotContain(io.Commands, c => c.StartsWith("OUTP "));
+        Assert.Equal(10, PowerLog.Open(record.Path!).Count);
+    }
+
+    [Fact]
+    public void OrdinaryCaptureIgnoresDelayEvenWhenItExceedsDuration()
+    {
+        var io = new Instrument { Bytes = Block(0, 0, 0, 0, 0, 0) };
+        using var device = new N6705(io);
+        var record = new N6705Record(Recording(device.Channels[0]).Settings with { OutputDelayMs = 5000 });
+        device.Capture(record, default);
+        Assert.Equal(10, record.History.Count);
+        Assert.DoesNotContain(io.Commands, c => c.StartsWith("OUTP "));
     }
 
     [Theory]

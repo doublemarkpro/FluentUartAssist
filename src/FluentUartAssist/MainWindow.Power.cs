@@ -35,6 +35,7 @@ public sealed partial class MainWindow
         NavPower.IsChecked = true;
         SyncRail();
         EnsurePower();
+        if (_power == null && NLive.Visibility != Visibility.Visible) NView(true, true);
         RefreshPowerTheme();
     }
 
@@ -114,6 +115,7 @@ public sealed partial class MainWindow
         Notice.IsOpen = false;
         PowerProgress.Visibility = Visibility.Visible;
         PowerOpen.IsEnabled = PowerCopy.IsEnabled = PowerExport.IsEnabled = PowerBody.IsHitTestVisible = false;
+        NLive.IsHitTestVisible = NToolbar.IsHitTestVisible = NMode.IsEnabled = false;
         try { await action(job.Token); }
         catch (OperationCanceledException) when (job.IsCancellationRequested) { }
         catch (Exception ex) { Notify(text + "失败。" + ex.Message); }
@@ -123,6 +125,7 @@ public sealed partial class MainWindow
             if (!_closed)
             {
                 PowerBody.IsHitTestVisible = PowerOpen.IsEnabled = true;
+                NLive.IsHitTestVisible = NToolbar.IsHitTestVisible = NMode.IsEnabled = true;
                 PowerExport.IsEnabled = _power != null;
                 PowerCopy.IsEnabled = _power != null && HasMarkers;
                 PowerProgress.Visibility = Visibility.Collapsed;
@@ -142,8 +145,8 @@ public sealed partial class MainWindow
 
     private void InstallPower(string path, PowerLog log)
     {
-        if (NLive.Visibility == Visibility.Visible) NView(false, true);
         _power = log;
+        NView(false, true);
         _powerPath = path;
         _powerFile = System.IO.Path.GetFileName(path);
         PowerFilename.Text = _powerFile;
@@ -156,8 +159,6 @@ public sealed partial class MainWindow
         PowerSupplyRow.Visibility = log.NeedsVoltage ? Visibility.Visible : Visibility.Collapsed;
         PowerPeaks.IsEnabled = log.HasPeaks;
         PowerPeaks.IsChecked = false;
-        PowerEmpty.Visibility = Visibility.Collapsed;
-        PowerBody.Visibility = Visibility.Visible;
         string metadata = $"N6705   ·   {log.Count:N0} 点   ·   实际 {log.Duration:G8} s" +
             (log.PlannedSeconds is double plan ? $" / 计划 {plan:G8} s" : "") + $"   ·   间隔 {Engineering(log.Interval, "s")}" +
             (log.InstrumentDate == "" ? "" : "   ·   " + log.InstrumentDate) + (log.HasPeaks ? "   ·   含 min/max" : "") +

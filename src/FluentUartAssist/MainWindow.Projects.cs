@@ -132,7 +132,8 @@ public sealed partial class MainWindow
         if (_closed || AnalysisBusy || _benchRecording || _changingReplay) return;
         using var job = _projectJob = new();
         var token = job.Token;
-        LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
+        NMode.IsEnabled = NLive.IsHitTestVisible = NToolbar.IsHitTestVisible =
+            LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
             PowerLink.IsEnabled = LogicLink.IsEnabled = false;
         SetLogicToolsEnabled(false);
         PowerProgress.Visibility = LogicProgress.Visibility = Visibility.Visible;
@@ -216,7 +217,8 @@ public sealed partial class MainWindow
             if (!_closed)
             {
                 PowerProgress.Visibility = LogicProgress.Visibility = Visibility.Collapsed;
-                LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
+                NMode.IsEnabled = NLive.IsHitTestVisible = NToolbar.IsHitTestVisible =
+                    LogicBody.IsHitTestVisible = PowerBody.IsHitTestVisible = LogicOpen.IsEnabled = PowerOpen.IsEnabled =
                     PowerLink.IsEnabled = LogicLink.IsEnabled = true;
                 SetLogicToolsEnabled(true);
                 PowerExport.IsEnabled = _power != null;

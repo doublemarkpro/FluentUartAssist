@@ -13,7 +13,8 @@ public sealed partial class MainWindow
     private static readonly int[] NSeconds = [0, 5, 30, 60, 300, 1800];
     private static readonly double[] NSpans = [.5, 2, 6, 12];
     private static string NPreferences => LocalFiles.PathFor("n6705.json");
-    private sealed record NOptions(string Host, string Folder, int Bus, int Period, int Duration);
+    private sealed record NOptions(string Host, string Folder, int Bus, int Period, int Duration, int DelayMs = ElogSettings.DefaultDelayMs);
+    private int _nSavedDelay;
     private N6705? _nDevice;
     private N6705Module? _nModule;
     private N6705Output? _nOutput;
@@ -44,6 +45,10 @@ public sealed partial class MainWindow
         NPeriod.SelectedIndex = Math.Clamp(saved?.Period ?? 1, 0, NIntervals.Length - 1);
         NDuration.ItemsSource = new[] { "连续", "5 秒", "30 秒", "1 分钟", "5 分钟", "30 分钟" };
         NDuration.SelectedIndex = Math.Clamp(saved?.Duration ?? 0, 0, NSeconds.Length - 1);
+        _nSavedDelay = saved is { DelayMs: >= 1 and <= ElogSettings.MaxDelayMs } ? saved.DelayMs : ElogSettings.DefaultDelayMs;
+        NDelay.Text = _nSavedDelay.ToString(CultureInfo.InvariantCulture);
+        NDelay.TextChanged += (_, _) => NOutputButtons();
+        NDelay.LostFocus += (_, _) => { if (NDelayMs is int ms && ms != _nSavedDelay) NSave(); };
         NSpan.ItemsSource = new[] { "500 ms", "2 s", "6 s", "12 s" };
         NSpan.SelectedIndex = 2;
         NBus.SelectionChanged += (_, _) => { NBusChanged(); if (NBus.SelectedIndex == 1) NFind(this, new()); };
@@ -52,9 +57,9 @@ public sealed partial class MainWindow
             if (!_nBinding && NChannel.SelectedItem is N6705Module module && module != _nModule && !_nBusy)
                 NSelect(module);
         };
-        NQuantity.SelectionChanged += (_, _) => { NRangeChanged(); NStorageChanged(); };
-        NPeriod.SelectionChanged += (_, _) => NStorageChanged();
-        NDuration.SelectionChanged += (_, _) => NStorageChanged();
+        NQuantity.SelectionChanged += (_, _) => { NRangeChanged(); NStorageChanged(); NOutputButtons(); };
+        NPeriod.SelectionChanged += (_, _) => { NStorageChanged(); NOutputButtons(); };
+        NDuration.SelectionChanged += (_, _) => { NStorageChanged(); NOutputButtons(); };
         NRange.SelectionChanged += (_, _) => NRangeChanged();
         NVolts.TextChanged += (_, _) => NOutputButtons();
         NAmps.TextChanged += (_, _) => NOutputButtons();
@@ -86,31 +91,41 @@ public sealed partial class MainWindow
 
     private void NSave()
     {
-        try { LocalFiles.Save(NPreferences, new NOptions(NHost.Text.Trim(), NFolder.Text, NBus.SelectedIndex, NPeriod.SelectedIndex, NDuration.SelectedIndex)); }
+        try
+        {
+            int delay = NDelayMs ?? _nSavedDelay;
+            LocalFiles.Save(NPreferences, new NOptions(NHost.Text.Trim(), NFolder.Text, NBus.SelectedIndex, NPeriod.SelectedIndex, NDuration.SelectedIndex, delay));
+            _nSavedDelay = delay;
+        }
         catch (Exception ex) { Notify("保存电源采集配置失败。" + ex.Message); }
     }
 
-    private void NModeClick(object sender, RoutedEventArgs e) => NView(NMode.IsChecked == true);
+    private int? NDelayMs => int.TryParse(NDelay.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int ms)
+        && ms is >= 1 and <= ElogSettings.MaxDelayMs ? ms : null;
+
+    private void NModeClick(object sender, RoutedEventArgs e) => NView(NLive.Visibility != Visibility.Visible);
 
     private void NView(bool live, bool loading = false)
     {
-        if (!loading && (_nStop != null || _nBusy || _projectBusy || _powerJob != null))
-        {
-            NMode.IsChecked = NLive.Visibility == Visibility.Visible;
-            return;
-        }
+        if (!loading && (_nStop != null || _nBusy || _projectBusy || _powerJob != null)) return;
+        if (!live && _power == null) return;
         if (live && NLive.Visibility == Visibility.Collapsed) _nFileFooter = PowerFooter.Text;
-        NMode.IsChecked = live;
+        NMode.Visibility = ShowFlash(_power != null);
         NModeLabel.Text = live ? "返回 DLOG" : "实时采集";
         NModeIcon.Glyph = live ? "\uE72B" : "\uE945";
         NLive.Visibility = NToolbar.Visibility = ShowFlash(live);
         PowerFileBar.Visibility = ShowFlash(!live);
-        PowerEmpty.Visibility = ShowFlash(!live && _power == null);
-        PowerBody.Visibility = ShowFlash(!live && _power != null);
+        PowerBody.Visibility = ShowFlash(!live);
         if (live)
         {
             NDraw();
-            if (NBus.SelectedIndex == 1 && _nDevice == null && NUsb.Items.Count == 0) NFind(this, new());
+            // A file drop or project may open the page and start loading a DLOG in the same turn.
+            if (NBus.SelectedIndex == 1) DispatcherQueue.TryEnqueue(() =>
+            {
+                if (PowerLayout.Visibility == Visibility.Visible && NLive.Visibility == Visibility.Visible &&
+                    _powerJob == null && !_projectBusy && NBus.SelectedIndex == 1 && _nDevice == null && NUsb.Items.Count == 0)
+                    NFind(this, new());
+            });
         }
         else
         {
@@ -130,7 +145,7 @@ public sealed partial class MainWindow
 
     private async Task NWork(Func<Task> action)
     {
-        if (_nBusy || _closed || _exiting) return;
+        if (_nBusy || _closed || _exiting || _projectBusy || _powerJob != null) return;
         _nBusy = true;
         NControls();
         try { await action(); }
@@ -254,18 +269,16 @@ public sealed partial class MainWindow
     private void NControls()
     {
         bool connected = _nDevice != null, running = _nStop != null;
-        NMode.IsEnabled = !running && !_nBusy;
-        if (NLive.Visibility == Visibility.Visible)
-        {
-            NModeLabel.Text = running ? "实时采集" : "返回 DLOG";
-            NModeIcon.Glyph = running ? "\uE945" : "\uE72B";
-        }
+        PowerOpen.IsEnabled = NMode.IsEnabled = !running && !_nBusy && !_projectBusy && _powerJob == null;
+        NMode.Visibility = ShowFlash(_power != null && !running);
+        PowerProject.IsEnabled = !running && !_nBusy;
         NBus.IsEnabled = NUsb.IsEnabled = NHost.IsEnabled = NScan.IsEnabled = !connected && !_nBusy;
         NUsbDownload.Visibility = ShowFlash(NBus.SelectedIndex == 1 && !connected);
         NChannel.IsEnabled = connected && !running && !_nBusy;
         NIdentity.Text = _nDevice is { } device ? $"{device.Model} · {device.Serial}" : "未连接";
         ToolTipService.SetToolTip(NIdentity, NIdentity.Text);
         NConnect.Content = connected ? "断开连接" : "连接仪器";
+        SetConnectionStyle(NConnect, connected);
         NConnect.IsEnabled = !running && !_nBusy;
         NPeriod.IsEnabled = NDuration.IsEnabled = NChooseFolder.IsEnabled = !running && !_nBusy;
         NQuantity.IsEnabled = connected && NPeriod.IsEnabled;
@@ -276,11 +289,7 @@ public sealed partial class MainWindow
         NEnable.Content = _nOutput?.Enabled == true ? "关闭输出" : "开启输出";
         SetConnectionStyle(NEnable, _nOutput?.Enabled == true);
         NVolts.IsEnabled = NAmps.IsEnabled = !_nBusy && !_nArmed && _nOutput is { Enabled: false, Editable: true };
-        NSourceHint.Text = !connected ? "连接后读取仪器设定。" :
-            _nOutput is not { Editable: true } ? "仅测量。电源模块请在仪器上选择电压优先模式。" :
-            _nOutput.Enabled ? "停止采集或断开连接都不会关断输出。" :
-            _nArmed ? "正在记录上电前基线，停止采集可取消待执行的上电。" :
-            running ? "采集期间可单独确认开启输出。" : "普通采集保持输出状态。抓上电过程请选择「先采集再上电」。";
+        NDelay.IsEnabled = !running && !_nBusy && _nOutput is not { Enabled: true };
         NRun.Content = running ? "停止采集" : "开始采集";
         SetConnectionStyle(NRun, running);
         NRun.IsEnabled = running ? !_nStop!.IsCancellationRequested :
@@ -301,7 +310,16 @@ public sealed partial class MainWindow
         NEnable.IsEnabled = !_nBusy && !_nArmed && _nModule?.CanSource == true && _nOutput is { } o &&
             (o.Enabled || o is { Voltage: >= 0, Limit: > 0 } && NInput(NVolts) == o.Voltage && NInput(NAmps) == o.Limit &&
             (_nStop == null || !_nStop.IsCancellationRequested && _nRecord?.History.Count > 0));
-        NStartOutput.IsEnabled = _nStop == null && NRun.IsEnabled && NEnable.IsEnabled && _nOutput?.Enabled == false;
+        int max = NSettings() is { } s ? s.DelayLimitMs(s.Period) : ElogSettings.MaxDelayMs;
+        bool valid = NDelayMs is int ms && ms <= max;
+        NStartOutput.IsEnabled = valid && _nStop == null && NRun.IsEnabled && NEnable.IsEnabled && _nOutput?.Enabled == false;
+        NSourceHint.Text = _nOutput?.Enabled == true ? "停止采集或断开连接都不会关断输出。" :
+            _nArmed ? "正在采集，停止采集可取消上电。" :
+            _nStop != null ? "采集期间可单独确认开启输出。" :
+            !valid ? $"上电延时请填 1 至 {max} 之间的整数（ms）。" :
+            _nDevice == null ? "连接后读取仪器设定。" :
+            _nOutput is not { Editable: true } ? "仅测量。电源模块请在仪器上选择电压优先模式。" :
+            "延时上电会先采集，再开启输出。";
     }
 
     private async void NReadClick(object sender, RoutedEventArgs e) => await NWork(async () =>
@@ -329,7 +347,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private ContentDialog NOutputDialog(N6705 d, N6705Module m, N6705Output o, bool capture)
+    private ContentDialog NOutputDialog(N6705 d, N6705Module m, N6705Output o, int? delayMs)
     {
         bool dark = Root.ActualTheme == ElementTheme.Dark;
         Border Card(string name, double? value, string unit, uint color)
@@ -359,14 +377,14 @@ public sealed partial class MainWindow
         var body = new StackPanel { Spacing = 12, Width = 386 };
         body.Children.Add(new TextBlock { Text = $"{d.Model} · {d.Serial} · {m.Model}", TextWrapping = TextWrapping.Wrap });
         body.Children.Add(cards);
-        if (capture) body.Children.Add(new TextBlock
+        if (delayMs != null) body.Children.Add(new TextBlock
         {
-            Text = $"先启动采集，保存至少 {N6705Record.BaselineSeconds * 1000:G} ms 有效基线后自动开启输出。", TextWrapping = TextWrapping.Wrap,
+            Text = $"先启动采集，保存至少 {delayMs} ms 有效数据后自动开启输出。等待期间可停止采集来取消上电。", TextWrapping = TextWrapping.Wrap,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         });
         body.Children.Add(new TextBlock { Text = "请确认接线、极性、保护设置和负载额定值。停止采集不会关闭输出。", TextWrapping = TextWrapping.Wrap });
-        var dialog = Dialog(capture ? $"先采集再开启 CH{m.Channel} 输出？" : $"开启 CH{m.Channel} 输出？",
-            body, capture ? "确认采集并上电" : "确认开启", NLive);
+        var dialog = Dialog(delayMs != null ? $"CH{m.Channel} 延时上电？" : $"开启 CH{m.Channel} 输出？",
+            body, delayMs != null ? "确认采集并上电" : "确认开启", NLive);
         dialog.DefaultButton = ContentDialogButton.Close;
         return dialog;
     }
@@ -378,11 +396,12 @@ public sealed partial class MainWindow
         bool capture = ReferenceEquals(sender, NStartOutput);
         if (!o.Enabled)
         {
-            if (await NOutputDialog(d, m, o, capture).ShowAsync() != ContentDialogResult.Primary ||
+            int? delay = capture ? NDelayMs ?? throw new ArgumentException("请检查上电延时。") : null;
+            if (await NOutputDialog(d, m, o, delay).ShowAsync() != ContentDialogResult.Primary ||
                 _closed || _exiting || d != _nDevice || m != _nModule || o != _nOutput) return;
             if (current != _nStop || current?.IsCancellationRequested == true)
                 throw new InvalidOperationException("采集已结束，未开启输出。");
-            if (capture) { NStart(o); return; }
+            if (capture) { NStart(o, delay); return; }
         }
         if (capture) return;
         var token = !o.Enabled && current != null ? current.Token : default;
@@ -398,7 +417,6 @@ public sealed partial class MainWindow
     private async void NReviewClick(object sender, RoutedEventArgs e)
     {
         if (_nRecord?.Path is not { } path || _nStop != null || _nBusy) return;
-        NView(false);
         await LoadPowerAsync(path);
         if (!_closed && _powerPath == path && _power is { } log && log.Count == _nFrame?.Count && _nMarkers != default)
             ChangePowerMarkers(_nMarkers);
@@ -410,10 +428,12 @@ public sealed partial class MainWindow
         if (!_nBusy) NStart(null);
     }
 
-    private void NStart(N6705Output? confirmed)
+    private void NStart(N6705Output? confirmed, int? delayMs = null)
     {
-        if (_nStop != null || _nDevice is not { } device || _closed || _exiting || _projectBusy ||
+        if (_nStop != null || _nDevice is not { } device || _closed || _exiting || _projectBusy || _powerJob != null ||
             NSettings() is not { } settings) return;
+        if (confirmed != null)
+            settings = settings with { OutputDelayMs = delayMs ?? throw new ArgumentException("请确认上电延时。") };
         NSave();
         _nDrain = NRecordAsync(device, new N6705Record(settings), confirmed);
     }

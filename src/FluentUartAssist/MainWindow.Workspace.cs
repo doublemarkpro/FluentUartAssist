@@ -182,14 +182,11 @@ public sealed partial class MainWindow
         if (!logic) ClearLogicSource();
         if (!power)
         {
-            if (NLive.Visibility == Visibility.Visible) NView(false, true);
             _power = null;
             _measuring = null;
             _m1 = _m2 = null;
             _powerPath = _powerFile = PowerFilename.Text = "";
-            PowerBody.Visibility = Visibility.Collapsed;
-            PowerEmpty.Visibility = Visibility.Visible;
-            PowerFooter.Text = "Keysight N6705  ·  离线分析";
+            if (_powerReady) NView(true, true);
         }
     }
 

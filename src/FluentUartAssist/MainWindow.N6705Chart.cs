@@ -104,6 +104,9 @@ public sealed partial class MainWindow
         NGraph.Visibility = ShowFlash(points);
         NPrompt.Text = _nStop != null ? "正在等待第一组采样…" :
             _nDevice == null ? "连接 N6705 以查看实时波形" : "选择通道，开始采集";
+        NPromptHint.Text = _nStop != null ? "收到数据后将自动保存 DLOG。" :
+            _nDevice == null ? "在右侧选择网口或 USB，也可以直接拖入 DLOG 文件。" :
+            "「开始采集」保持输出状态。记录启动过程可选「延时上电」。";
         NSeek.IsEnabled = NMark1.IsEnabled = NMark2.IsEnabled = NZoomIn.IsEnabled = NZoomOut.IsEnabled =
             NFit.IsEnabled = NFollow.IsEnabled = NYAxis.IsEnabled = points;
         NClearMarks.IsEnabled = _nMarkers != default;
@@ -135,7 +138,7 @@ public sealed partial class MainWindow
             if (values[i].Foreground is not SolidColorBrush brush || brush.Color != ColorOf(_nTones[i]))
                 values[i].Foreground = new SolidColorBrush(ColorOf(_nTones[i]));
             chips[i].Background = values[i].Foreground;
-            chips[i].IsEnabled = module != null;
+            chips[i].Visibility = ShowFlash(module != null);
             bool available = data == null || i switch
             {
                 0 => data.Settings.Voltage, 1 => data.Settings.Current, _ => data.Settings.Quantity == ElogQuantity.Both
@@ -155,6 +158,11 @@ public sealed partial class MainWindow
             NMin.Text = NPeak.Text = NCharge.Text = NValueV.Text = NValueI.Text = NValueW.Text = "—";
             NTime.Text = "0.000 s";
             return;
+        }
+        if (_nArmed && _nStop is { IsCancellationRequested: false })
+        {
+            double remaining = data.Settings.OutputDelayMs / 1000d - data.Count * data.Period;
+            NMessage.Text = remaining > 0 ? $"距上电约 {remaining:0.00} 秒" : "正在核对仪器设定…";
         }
         if (firstFrame && _nStop != null && !_nArmed && !_nBusy)
         {
