@@ -299,6 +299,7 @@ public sealed partial class MainWindow
         string Value(double n) => Engineering(n, trace.Unit);
         var rows = new List<(string, string)> {
             ("Δt", Engineering(m.Delta, "s")), ("1 / Δt", Engineering(1 / m.Delta, "Hz")),
+            ("M2 − M1", Value(trace[m.M2] - trace[m.M1])),
             ("有效 / 总点数", $"{s.Valid:N0} / {m.Count:N0}"),
             ("平均", Value(s.Mean)), ("有效值", Value(s.Rms)), ("标准差", Value(s.Deviation)),
             ("均值线最小", Value(s.Min)), ("均值线最大", Value(s.Max)), ("峰峰值", Value(s.Max - s.Min))

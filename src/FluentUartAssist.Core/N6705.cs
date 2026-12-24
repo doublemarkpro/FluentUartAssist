@@ -134,7 +134,7 @@ public sealed partial class N6705 : IDisposable
         return ReadOutput(module, ch);
     });
 
-    public N6705Output Switch(N6705Module module, bool enable, N6705Output expected) => Access(module, ch =>
+    public N6705Output Switch(N6705Module module, bool enable, N6705Output expected, CancellationToken token = default) => Access(module, ch =>
     {
         if (!module.CanSource) throw new InvalidOperationException("该模块仅供测量。");
         if (enable)
@@ -150,6 +150,7 @@ public sealed partial class N6705 : IDisposable
         if (coupled.Any(s => !int.TryParse(s, out int id) || id == module.Channel))
             throw new InvalidOperationException("检测到通道联动或无法确认联动状态，请在仪器上操作输出。");
         Check("检查输出联动");
+        token.ThrowIfCancellationRequested();
         _io.Write($"OUTP {(enable ? "ON" : "OFF")},{ch}");
         Check("切换输出");
         var result = ReadOutput(module, ch);

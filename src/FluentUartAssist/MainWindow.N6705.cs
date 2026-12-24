@@ -3,6 +3,7 @@ using System.Text.Json;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace FluentUartAssist;
 
@@ -19,7 +20,7 @@ public sealed partial class MainWindow
     private N6705Record? _nRecord;
     private ElogQuantity[] _nQuantities = [];
     private ElogRange[] _nRanges = [];
-    private bool _nBusy, _nBinding;
+    private bool _nBusy, _nBinding, _nArmed;
     private string _nFileFooter = "";
     private CancellationTokenSource? _nStop;
     private Task _nDrain = Task.CompletedTask;
@@ -53,8 +54,12 @@ public sealed partial class MainWindow
         NRange.SelectionChanged += (_, _) => NRangeChanged();
         NVolts.TextChanged += (_, _) => NOutputButtons();
         NAmps.TextChanged += (_, _) => NOutputButtons();
-        NSpan.SelectionChanged += (_, _) => { NCursor.IsChecked = false; NDraw(); };
-        NSeek.ValueChanged += (_, _) => { if (!_nBinding && _nFrame != null) { NCursor.IsChecked = true; NDraw(); } };
+        NSpan.SelectionChanged += (_, _) => NFollowClick(this, new());
+        NSeek.ValueChanged += (_, _) =>
+        {
+            if (!_nBinding && _nFrame is { Count: > 0 }) NMoveMarker(_nActive, (int)Math.Round(NSeek.Value));
+        };
+        NBuildTable();
         foreach (var box in new[] { NShowV, NShowI, NShowW })
             box.Click += (_, _) =>
             {
@@ -189,8 +194,7 @@ public sealed partial class MainWindow
         _nModule = module;
         _nOutput = null;
         _nRecord = null;
-        _nFrame = null;
-        NCursor.IsChecked = false;
+        NResetPlot();
         NInfo.Visibility = Visibility.Collapsed;
         _nQuantities = module.Simultaneous ? [ElogQuantity.Both, ElogQuantity.Current, ElogQuantity.Voltage]
             : [ElogQuantity.Current, ElogQuantity.Voltage];
@@ -257,20 +261,21 @@ public sealed partial class MainWindow
         NQuantity.IsEnabled = connected && NPeriod.IsEnabled;
         NRange.IsEnabled = false;
         NRangeChanged();
-        NRead.IsEnabled = connected && !_nBusy;
+        NRead.IsEnabled = connected && !_nBusy && !_nArmed;
         NOn.Text = _nOutput is null ? "—" : _nOutput.Enabled ? "输出已开" : "输出已关";
         NEnable.Content = _nOutput?.Enabled == true ? "关闭输出" : "开启输出";
         SetConnectionStyle(NEnable, _nOutput?.Enabled == true);
-        NVolts.IsEnabled = NAmps.IsEnabled = !_nBusy && _nOutput is { Enabled: false, Editable: true };
-        NOutputButtons();
+        NVolts.IsEnabled = NAmps.IsEnabled = !_nBusy && !_nArmed && _nOutput is { Enabled: false, Editable: true };
         NSourceHint.Text = !connected ? "连接后读取仪器设定。" :
             _nOutput is not { Editable: true } ? "仅测量。电源模块请在仪器上选择电压优先模式。" :
             _nOutput.Enabled ? "停止采集或断开连接都不会关断输出。" :
-            "应用设定后，需单独确认开启输出。";
+            _nArmed ? "正在记录上电前基线，停止采集可取消待执行的上电。" :
+            running ? "采集期间可单独确认开启输出。" : "普通采集保持输出状态。抓上电过程请选择「先采集再上电」。";
         NRun.Content = running ? "停止采集" : "开始采集";
         SetConnectionStyle(NRun, running);
         NRun.IsEnabled = running ? !_nStop!.IsCancellationRequested :
             !_nBusy && _nDevice?.LoggerAvailable == true && _nModule != null && NRange.SelectedIndex >= 0 && NQuantity.SelectedIndex >= 0;
+        NOutputButtons();
         NReview.IsEnabled = !running && !_nBusy && _nRecord?.Path != null;
         NReview.Visibility = ShowFlash(_nRecord?.Path != null && !running);
         ToolTipService.SetToolTip(NReview, _nRecord?.Path ?? "");
@@ -283,8 +288,10 @@ public sealed partial class MainWindow
     private void NOutputButtons()
     {
         NApply.IsEnabled = NVolts.IsEnabled;
-        NEnable.IsEnabled = !_nBusy && _nModule?.CanSource == true && _nOutput is { } o &&
-            (o.Enabled || o is { Voltage: >= 0, Limit: > 0 } && NInput(NVolts) == o.Voltage && NInput(NAmps) == o.Limit);
+        NEnable.IsEnabled = !_nBusy && !_nArmed && _nModule?.CanSource == true && _nOutput is { } o &&
+            (o.Enabled || o is { Voltage: >= 0, Limit: > 0 } && NInput(NVolts) == o.Voltage && NInput(NAmps) == o.Limit &&
+            (_nStop == null || !_nStop.IsCancellationRequested && _nRecord?.History.Count > 0));
+        NStartOutput.IsEnabled = _nStop == null && NRun.IsEnabled && NEnable.IsEnabled && _nOutput?.Enabled == false;
     }
 
     private async void NReadClick(object sender, RoutedEventArgs e) => await NWork(async () =>
@@ -312,18 +319,64 @@ public sealed partial class MainWindow
         }
     }
 
+    private ContentDialog NOutputDialog(N6705 d, N6705Module m, N6705Output o, bool capture)
+    {
+        bool dark = Root.ActualTheme == ElementTheme.Dark;
+        Border Card(string name, double? value, string unit, uint color)
+        {
+            var stack = new StackPanel { Spacing = 4 };
+            stack.Children.Add(new TextBlock { Text = name, FontSize = 13 });
+            stack.Children.Add(new Viewbox
+            {
+                Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left,
+                Child = new TextBlock { Text = $"{value:G12} {unit}", FontSize = 30, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(ColorOf(color)) }
+            });
+            return new Border
+            {
+                CornerRadius = new CornerRadius(9), Padding = new Thickness(14, 10, 14, 12), Child = stack,
+                BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(ColorOf(color, 65)),
+                Background = new SolidColorBrush(ColorOf(color, dark ? (byte)32 : (byte)17))
+            };
+        }
+        var cards = new Grid { ColumnSpacing = 10 };
+        cards.ColumnDefinitions.Add(new ColumnDefinition());
+        cards.ColumnDefinitions.Add(new ColumnDefinition());
+        cards.Children.Add(Card("设定电压", o.Voltage, "V", dark ? 0x85C3FFu : 0x125DC1u));
+        var limit = Card("正向限流", o.Limit, "A", dark ? 0x66E5C6u : 0x00735Cu);
+        Grid.SetColumn(limit, 1);
+        cards.Children.Add(limit);
+        var body = new StackPanel { Spacing = 12, Width = 386 };
+        body.Children.Add(new TextBlock { Text = $"{d.Model} · {d.Serial} · {m.Model}", TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(cards);
+        if (capture) body.Children.Add(new TextBlock
+        {
+            Text = $"先启动采集，保存至少 {N6705Record.BaselineSeconds * 1000:G} ms 有效基线后自动开启输出。", TextWrapping = TextWrapping.Wrap,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        });
+        body.Children.Add(new TextBlock { Text = "请确认接线、极性、保护设置和负载额定值。停止采集不会关闭输出。", TextWrapping = TextWrapping.Wrap });
+        var dialog = Dialog(capture ? $"先采集再开启 CH{m.Channel} 输出？" : $"开启 CH{m.Channel} 输出？",
+            body, capture ? "确认采集并上电" : "确认开启", NLive);
+        dialog.DefaultButton = ContentDialogButton.Close;
+        return dialog;
+    }
+
     private async void NEnableClick(object sender, RoutedEventArgs e) => await NWork(async () =>
     {
-        if (_nDevice is not { } d || _nModule is not { } m || _nOutput is not { } o) return;
+        if (_nArmed || _nDevice is not { } d || _nModule is not { } m || _nOutput is not { } o) return;
+        var current = _nStop;
+        bool capture = ReferenceEquals(sender, NStartOutput);
         if (!o.Enabled)
         {
-            var dialog = Dialog($"开启 CH{m.Channel} 输出？",
-                $"{d.Model} · {d.Serial} · {m.Model}\n设定电压 {o.Voltage:G9} V，正限流 {o.Limit:G9} A。\n请确认接线、极性、保护设置和负载额定值。停止采集不会关闭输出。",
-                "确认开启", NLive);
-            dialog.DefaultButton = ContentDialogButton.Close;
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary || _closed || _exiting || d != _nDevice) return;
+            if (await NOutputDialog(d, m, o, capture).ShowAsync() != ContentDialogResult.Primary ||
+                _closed || _exiting || d != _nDevice || m != _nModule || o != _nOutput) return;
+            if (current != _nStop || current?.IsCancellationRequested == true)
+                throw new InvalidOperationException("采集已结束，未开启输出。");
+            if (capture) { NStart(o); return; }
         }
-        await NChange(d, m, () => d.Switch(m, !o.Enabled, o));
+        if (capture) return;
+        var token = !o.Enabled && current != null ? current.Token : default;
+        await NChange(d, m, () => d.Switch(m, !o.Enabled, o, token));
         NMessage.Text = $"{m} · 输出已{(o.Enabled ? "关" : "开")}。";
     });
 
@@ -337,33 +390,60 @@ public sealed partial class MainWindow
         if (_nRecord?.Path is not { } path || _nStop != null || _nBusy) return;
         NView(false);
         await LoadPowerAsync(path);
+        if (!_closed && _powerPath == path && _power is { } log && log.Count == _nFrame?.Count && _nMarkers != default)
+            ChangePowerMarkers(_nMarkers);
     }
 
     private void NRunClick(object sender, RoutedEventArgs e)
     {
         if (_nStop != null) { _nStop.Cancel(); NRun.IsEnabled = false; return; }
-        if (_nDevice is not { } device || _nModule == null || _nBusy || _closed || _exiting || _projectBusy ||
+        if (!_nBusy) NStart(null);
+    }
+
+    private void NStart(N6705Output? confirmed)
+    {
+        if (_nStop != null || _nDevice is not { } device || _nModule == null || _closed || _exiting || _projectBusy ||
             NQuantity.SelectedIndex < 0 || NRange.SelectedIndex < 0 || NPeriod.SelectedIndex < 0 || NDuration.SelectedIndex < 0) return;
         var settings = new ElogSettings(_nModule, _nQuantities[NQuantity.SelectedIndex], _nRanges[NRange.SelectedIndex],
             NIntervals[NPeriod.SelectedIndex], NSeconds[NDuration.SelectedIndex], NFolder.Text);
         NSave();
-        _nDrain = NRecordAsync(device, new N6705Record(settings));
+        _nDrain = NRecordAsync(device, new N6705Record(settings), confirmed);
     }
 
-    private async Task NRecordAsync(N6705 device, N6705Record record)
+    private async Task NRecordAsync(N6705 device, N6705Record record, N6705Output? confirmed)
     {
         using var stop = _nStop = new();
         _nRecord = record;
-        _nFrame = null;
-        NCursor.IsChecked = false;
+        NResetPlot();
+        _nArmed = confirmed != null;
+        NMessage.Text = _nArmed ? "正在启动 ELOG，等待基线…" : "正在启动 ELOG…";
         NInfo.Visibility = Visibility.Collapsed;
         NControls();
         NDraw();
         _nRefresh.Start();
+        N6705Output? enabled = null;
         try
         {
-            await Task.Run(() => device.Capture(record, stop.Token));
-            NMessage.Text = record.Path == null ? "停止时还没有完整的采样点。" :
+            if (confirmed == null) await Task.Run(() => device.Capture(record, stop.Token));
+            else
+            {
+                var queue = DispatcherQueue;
+                await Task.Run(() => device.CaptureWithOutput(record, confirmed, state =>
+                {
+                    enabled = state;
+                    queue.TryEnqueue(() =>
+                    {
+                        if (_closed || device != _nDevice || _nStop != stop) return;
+                        _nArmed = false;
+                        NSetOutput(state);
+                        NControls();
+                        NMessage.Text = "已保存上电前基线，输出已开启。";
+                    });
+                }, stop.Token));
+                if (_nArmed && enabled != null && !_closed && device == _nDevice) NSetOutput(enabled);
+            }
+            NMessage.Text = confirmed != null && enabled == null ? "采集已停止，未执行上电。" :
+                record.Path == null ? "停止时还没有完整的采样点。" :
                 (record.Window(0).Limited ? "已达单文件大小上限。" : "采集结束。") + "已保存，可分析完整记录。";
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { NMessage.Text = "采集已取消。"; }
@@ -374,6 +454,12 @@ public sealed partial class MainWindow
                 NDrop();
                 NMessage.Text = "采集异常，请在仪器上确认输出与记录状态。";
             }
+            else if (_nArmed && _nDevice == device && !_closed)
+            {
+                try { NSetOutput(await Task.Run(() => device.Output(record.Settings.Module))); }
+                catch { NDrop(); }
+                NMessage.Text = "采集或上电未完成，请核对仪器输出状态。";
+            }
             NInfo.Text = ex.Message + (record.Path != null ? " 已保留收到的数据。" : "");
             NInfo.Visibility = Visibility.Visible;
             Notify("N6705 · " + NInfo.Text);
@@ -381,7 +467,14 @@ public sealed partial class MainWindow
         finally
         {
             _nRefresh.Stop();
+            _nArmed = false;
             _nStop = null;
+            if (confirmed != null && _nFollowing)
+            {
+                // Keep the start-up transient in view unless the operator has navigated elsewhere.
+                _nFollowing = false;
+                _nAll = true;
+            }
             if (!_closed && !_exiting) { NControls(); NDraw(); }
         }
     }

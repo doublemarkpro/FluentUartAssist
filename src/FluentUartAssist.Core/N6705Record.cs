@@ -30,9 +30,11 @@ public sealed record ElogSettings(N6705Module Module, ElogQuantity Quantity, Elo
     }
 }
 
-public readonly record struct ElogSample(float Voltage, float Current, float MinimumVoltage, float PeakCurrent)
+public readonly record struct ElogSample(float Voltage, float Current, float MinimumVoltage, float PeakCurrent,
+    float MaximumVoltage = float.NaN, float MinimumCurrent = float.NaN)
 {
     public float Power => Voltage * Current;
+    public float Value(int lane) => lane switch { 0 => Voltage, 1 => Current, 2 => Power, _ => throw new ArgumentOutOfRangeException(nameof(lane)) };
 }
 
 public sealed record ElogWindow(ElogSettings Settings, double Period, double? Amperes, int Count,
@@ -42,12 +44,12 @@ public sealed record ElogWindow(ElogSettings Settings, double Period, double? Am
     public bool Limited => Settings.Seconds == 0 && Count >= N6705Record.Capacity(Settings);
 }
 
-// Keep only the longest live view in memory. Write every interval including both
-// min/max pairs in the same order as PowerLog.Read, so history and CSV use one path.
+// Preserve both min/max pairs for live measurements as well as the DLOG file.
 public sealed class N6705Record(ElogSettings settings)
 {
     private readonly Lock _gate = new();
-    private readonly ElogSample[] _ring = new ElogSample[12000];
+    public ElogHistory History { get; } = new(settings);
+    public const double BaselineSeconds = .2;
     private int _count, _invalid;
     private double _period;
     private double? _amperes;
@@ -60,17 +62,14 @@ public sealed class N6705Record(ElogSettings settings)
     {
         lock (_gate)
         {
-            int n = _count == 0 ? 0 : Math.Min(Math.Min(_count, _ring.Length), (int)Math.Ceiling(seconds / _period));
+            int n = _count == 0 ? 0 : (int)Math.Clamp(Math.Ceiling(seconds / _period), 0, Math.Min(12000, _count));
             var data = new ElogSample[n];
-            int start = (_count - n) % _ring.Length;
-            int first = Math.Min(n, _ring.Length - start);
-            Array.Copy(_ring, start, data, 0, first);
-            Array.Copy(_ring, 0, data, first, n - first);
+            for (int i = 0; i < n; i++) data[i] = History[_count - n + i];
             return new(settings, _period, _amperes, _count, _invalid, data);
         }
     }
 
-    internal void Record(double period, double? amperes, Func<byte[]> fetch, CancellationToken token)
+    internal void Record(double period, double? amperes, Func<byte[]> fetch, CancellationToken token, Action? afterBaseline = null)
     {
         lock (_gate) { _period = period; _amperes = amperes; }
         int row = settings.Quantity == ElogQuantity.Both ? 24 : 12;
@@ -121,11 +120,20 @@ public sealed class N6705Record(ElogSettings settings)
                         float c = settings.Current ? Read(block, a) : float.NaN;
                         float min = settings.Voltage ? Read(block, i + 4) : float.NaN;
                         float peak = settings.Current ? Read(block, a + 8) : float.NaN;
-                        if (settings.Voltage && !(float.IsFinite(v) && float.IsFinite(min) && float.IsFinite(Read(block, i + 8))) ||
-                            settings.Current && !(float.IsFinite(c) && float.IsFinite(peak) && float.IsFinite(Read(block, a + 4))))
+                        float max = settings.Voltage ? Read(block, i + 8) : float.NaN;
+                        float low = settings.Current ? Read(block, a + 4) : float.NaN;
+                        if (settings.Voltage && !(float.IsFinite(v) && float.IsFinite(min) && float.IsFinite(max)) ||
+                            settings.Current && !(float.IsFinite(c) && float.IsFinite(peak) && float.IsFinite(low)))
                             _invalid++;
-                        _ring[_count++ % _ring.Length] = new(v, c, min, peak);
+                        History.Append(new(v, c, min, peak, max, low));
+                        _count++;
                     }
+                }
+                if (afterBaseline != null && _count * period >= BaselineSeconds && _count < limit && !token.IsCancellationRequested)
+                {
+                    if (_invalid != 0) throw new InvalidOperationException("基线含超量程或无效读数，已取消上电。");
+                    afterBaseline();
+                    afterBaseline = null;
                 }
             }
         }
@@ -157,7 +165,18 @@ public sealed partial class N6705
 {
     private bool _logging;
 
-    public void Capture(N6705Record record, CancellationToken token)
+    public void Capture(N6705Record record, CancellationToken token) => Capture(record, token, null, null);
+
+    public void CaptureWithOutput(N6705Record record, N6705Output confirmed, Action<N6705Output> onEnabled,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(onEnabled);
+        if (confirmed is not { Enabled: false, Voltage: >= 0, Limit: > 0 } || !record.Settings.Module.CanSource)
+            throw new InvalidOperationException("请先关闭输出并核对设定电压与限流。");
+        Capture(record, token, confirmed, onEnabled);
+    }
+
+    private void Capture(N6705Record record, CancellationToken token, N6705Output? confirmed, Action<N6705Output>? onEnabled)
     {
         var s = record.Settings;
         s.Validate();
@@ -176,6 +195,8 @@ public sealed partial class N6705
             {
                 token.ThrowIfCancellationRequested();
                 Check("启动前检查");
+                if (confirmed != null && ReadOutput(s.Module, ch) != confirmed)
+                    throw new InvalidOperationException("输出状态或设定已变化，已取消采集与上电。");
                 format = Ask("FORM?").StartsWith("ASC", StringComparison.OrdinalIgnoreCase) ? "ASC" : "REAL";
                 order = Ask("FORM:BORD?").StartsWith("SWAP", StringComparison.OrdinalIgnoreCase) ? "SWAP" : "NORM";
                 _io.Write("FORM REAL");
@@ -195,7 +216,12 @@ public sealed partial class N6705
                 var block = _io.Block($"FETC:ELOG? 1000,{ch}");
                 Check("读取 ELOG");
                 return block;
-            }), token);
+            }), token, confirmed == null ? null : () =>
+            {
+                token.ThrowIfCancellationRequested();
+                var output = Switch(s.Module, true, confirmed, token);
+                onEnabled!(output);
+            });
         }
         finally
         {

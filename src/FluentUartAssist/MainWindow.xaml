@@ -1494,29 +1494,48 @@
                                 <TextBlock x:Name="NValueW" FontSize="22" FontWeight="SemiBold" Text="—" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                            <TextBlock x:Name="NReadMode" Text="实时读数" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="视窗" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-                            <ComboBox Grid.Column="2" x:Name="NSpan" Width="100" AutomationProperties.Name="波形视窗"/>
-                        </Grid>
-                        <Grid x:Name="NPlot" Grid.Row="2" Background="Transparent" SizeChanged="NPlotResized" PointerPressed="NPlotPressed">
+                        <ScrollViewer Grid.Row="1" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <ToggleButton x:Name="NMark1" Content="M1" Tag="1" Click="NMarkClick" ToolTipService.ToolTip="放置或选中 M1，拖动标记线微调"/>
+                                <ToggleButton x:Name="NMark2" Content="M2" Tag="2" Click="NMarkClick" ToolTipService.ToolTip="放置或选中 M2，拖动标记线微调"/>
+                                <Button x:Name="NClearMarks" Content="清除" Click="NClearClick" ToolTipService.ToolTip="清除标记"/>
+                                <Button x:Name="NFocus" Content="区间" Tag="range" Click="NZoomClick" ToolTipService.ToolTip="放大 M1 与 M2 之间的波形"/>
+                                <Border Width="1" Height="20" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="3,0"/>
+                                <Button x:Name="NZoomOut" Tag="out" Click="NZoomClick" Style="{StaticResource LogTool}" ToolTipService.ToolTip="缩小时间轴" AutomationProperties.Name="缩小时间轴"><FontIcon Glyph="&#xE71F;" FontSize="14"/></Button>
+                                <Button x:Name="NZoomIn" Tag="in" Click="NZoomClick" Style="{StaticResource LogTool}" ToolTipService.ToolTip="放大时间轴" AutomationProperties.Name="放大时间轴"><FontIcon Glyph="&#xE8A3;" FontSize="14"/></Button>
+                                <Button x:Name="NFit" Content="全程" Tag="all" Click="NZoomClick"/>
+                                <Button x:Name="NYAxis" Content="纵轴" Click="NAxisClick" ToolTipService.ToolTip="分别设置各曲线纵轴。Ctrl + 滚轮缩放，拖动左侧刻度平移"/>
+                                <Border Width="1" Height="20" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="3,0"/>
+                                <ComboBox x:Name="NSpan" Width="93" AutomationProperties.Name="跟随视窗时长" ToolTipService.ToolTip="选择跟随最新波形的时长"/>
+                                <ToggleButton x:Name="NFollow" Content="跟随" Click="NFollowClick" ToolTipService.ToolTip="返回最新采样，保留标记"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <Grid x:Name="NPlot" Grid.Row="2" Background="Transparent" SizeChanged="NPlotResized" PointerPressed="NPlotPressed"
+                              PointerMoved="NPlotMoved" PointerReleased="NPlotReleased" PointerCaptureLost="NPlotLost" PointerWheelChanged="NPlotWheel">
                             <Image x:Name="NGraph" Stretch="Fill" IsHitTestVisible="False"/>
                             <StackPanel x:Name="NBlank" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" IsHitTestVisible="False">
                                 <ContentControl Style="{StaticResource WorkspaceArt}" Template="{StaticResource PowerArt}"/>
                                 <TextBlock x:Name="NPrompt" Text="连接 N6705 以查看实时波形" TextAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <TextBlock Text="启动采集不会开启输出" Style="{StaticResource Caption}" TextAlignment="Center" HorizontalAlignment="Center"/>
+                                <TextBlock Text="「开始采集」保持输出状态。记录启动过程可选「先采集再上电」。" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Grid>
                         <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                            <ToggleButton x:Name="NCursor" Content="游标" ToolTipService.ToolTip="锁定当前视窗，后台继续采集" Click="NInspect"/>
-                            <Slider x:Name="NSeek" Grid.Column="1" Minimum="0" Maximum="1" VerticalAlignment="Center" AutomationProperties.Name="定位采样点" IsThumbToolTipEnabled="False"/>
-                            <TextBlock x:Name="NTime" Grid.Column="2" Width="94" FontFamily="Consolas" FontSize="13" TextAlignment="Right" VerticalAlignment="Center" Text="0.000 s"/>
+                            <TextBlock x:Name="NReadMode" Text="实时读数" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                            <Slider x:Name="NSeek" Grid.Column="1" Minimum="0" Maximum="1" VerticalAlignment="Center" AutomationProperties.Name="在全程移动选中的标记" IsThumbToolTipEnabled="False"/>
+                            <TextBlock x:Name="NTime" Grid.Column="2" FontFamily="Consolas" FontSize="12" TextAlignment="Right" VerticalAlignment="Center" Text="0.000 s"/>
                         </Grid>
-                        <Grid Grid.Row="4" ColumnDefinitions="*,*,*" ColumnSpacing="6" Padding="0,8,0,2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                        <Grid x:Name="NOverview" Grid.Row="4" ColumnDefinitions="*,*,*" ColumnSpacing="6" Padding="0,8,0,2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                             <StackPanel Spacing="2"><TextBlock Text="最低电压" Style="{StaticResource Caption}"/><TextBlock x:Name="NMin" Text="—" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel>
                             <StackPanel Spacing="2" Grid.Column="1"><TextBlock Text="峰值电流" Style="{StaticResource Caption}"/><TextBlock x:Name="NPeak" Text="—" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel>
                             <StackPanel Spacing="2" Grid.Column="2"><TextBlock Text="视窗电量" Style="{StaticResource Caption}"/><TextBlock x:Name="NCharge" Text="—" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel>
                         </Grid>
+                        <StackPanel x:Name="NMeasurements" Grid.Row="4" Spacing="4" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,6,0,0">
+                            <TextBlock x:Name="NInterval" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <ScrollViewer VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Auto">
+                                <Grid x:Name="NTable" ColumnDefinitions="52,*,*,*,*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" MinWidth="594" RowSpacing="4" ColumnSpacing="3"
+                                      ToolTipService.ToolTip="差值为 M2 减 M1，峰峰值为最大减最小。电压、电流采用仪器区间极值，功率按同期均值之积估算。"/>
+                            </ScrollViewer>
+                        </StackPanel>
                         <TextBlock Grid.Row="5" x:Name="NInfo" Style="{StaticResource Caption}" TextWrapping="Wrap" Visibility="Collapsed"/>
                     </Grid>
                     <Grid Grid.Column="1" x:Name="NSide" Width="300" Style="{StaticResource Panel}">
@@ -1551,6 +1570,8 @@
                                     <Button x:Name="NApply" Content="应用设定" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="NApplyClick"/>
                                     <Button x:Name="NEnable" Content="开启输出" Grid.Column="1" HorizontalAlignment="Stretch" Click="NEnableClick"/>
                                 </Grid>
+                                <Button x:Name="NStartOutput" Content="先采集再上电…" HorizontalAlignment="Stretch" Click="NEnableClick"
+                                        ToolTipService.ToolTip="确认后先记录至少 200 ms 的有效基线，再自动开启当前通道输出"/>
                                 <TextBlock x:Name="NSourceHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                                 <Grid ColumnDefinitions="*,Auto">

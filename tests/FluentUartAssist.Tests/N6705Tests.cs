@@ -28,6 +28,7 @@ public class N6705Tests : IDisposable
             ["CURR:MODE"] = "FIX", ["OUTP:COUP:CHAN"] = "0", ["FORM"] = "ASC", ["FORM:BORD"] = "SWAP"
         };
         public bool Eom, Closed, RejectAuto, Disconnect;
+        public Action<string>? OnSend;
         public byte[] Bytes = [];
         private byte[] _response = [];
         public override void Dispose() => Closed = true;
@@ -38,6 +39,7 @@ public class N6705Tests : IDisposable
             Assert.Equal((byte)10, data[^1]);
             var cmd = Encoding.ASCII.GetString(data).TrimEnd();
             Commands.Add(cmd);
+            OnSend?.Invoke(cmd);
             string key = cmd.Split(' ')[0].TrimEnd('?');
             if (key == "FETC:ELOG")
             {
@@ -261,6 +263,109 @@ public class N6705Tests : IDisposable
         Assert.True(enabled.Enabled);
         Assert.Throws<InvalidOperationException>(() => device.Apply(m, 2, 2));
         Assert.False(device.Switch(m, false, enabled).Enabled);
+    }
+
+    [Fact]
+    public void ConfirmedStartCommitsBaselineBeforeOutputAndKeepsLogging()
+    {
+        var io = new Instrument { Bytes = Block(0, 0, 0, 0, 0, 0)[..24] };
+        using var device = new N6705(io);
+        var module = device.Channels[0];
+        var record = Recording(module);
+        int changes = 0;
+        io.OnSend = cmd =>
+        {
+            if (cmd != "OUTP ON,(@1)") return;
+            Assert.True(File.Exists(record.Path));
+            Assert.Equal(2, record.History.Count);
+            Assert.True(new FileInfo(record.Path!).Length > 48);
+            io.Bytes = Block(.1f, .01f, .2f, 3.3f, 3.1f, 3.4f);
+        };
+        device.CaptureWithOutput(record, device.Output(module), state =>
+        {
+            changes++;
+            Assert.True(state.Enabled);
+        }, default);
+        Assert.Equal(1, changes);
+        Assert.Single(io.Commands, c => c.StartsWith("OUTP "));
+        Assert.Equal("ON", io.Responses["OUTP"]);
+        var log = PowerLog.Open(record.Path!);
+        Assert.Equal(10, log.Count);
+        Assert.Equal(0, log.Traces[0][1]);
+        Assert.Equal(3.3f, log.Traces[0][2]);
+        Assert.Equal(.01f, record.History.Measure(1, 8, 2).Minimum);
+        Assert.Equal(3.4f, record.History.Measure(0, 0, 9).Maximum);
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("coupled")]
+    [InlineData("overload")]
+    [InlineData("cancel")]
+    [InlineData("disconnect")]
+    public void InterruptedOrUnsafeStartupNeverSendsEnable(string reason)
+    {
+        var io = new Instrument { Bytes = Block(0, 0, 0, 0, 0, 0)[..48] };
+        using var stop = new CancellationTokenSource();
+        using var device = new N6705(io);
+        var module = device.Channels[0];
+        var record = Recording(module);
+        io.OnSend = cmd =>
+        {
+            if (cmd != "FETC:ELOG? 1000,(@1)") return;
+            switch (reason)
+            {
+                case "changed": io.Responses["VOLT"] = "4.2"; break;
+                case "coupled": io.Responses["OUTP:COUP:CHAN"] = "1,2"; break;
+                case "overload": io.Bytes = Block(9.91e37f, 0, 0, 0, 0, 0)[..48]; break;
+                case "cancel": stop.Cancel(); break;
+                case "disconnect": io.Disconnect = true; break;
+            }
+        };
+        void Run() => device.CaptureWithOutput(record, device.Output(module), _ => Assert.Fail(), stop.Token);
+        if (reason == "cancel") Run();
+        else if (reason == "disconnect") Assert.Throws<IOException>(Run);
+        else Assert.Throws<InvalidOperationException>(Run);
+        Assert.DoesNotContain(io.Commands, c => c.StartsWith("OUTP "));
+    }
+
+    [Fact]
+    public void MarkerRangesCrossPagesAndKeepBothExtremaAndSignedDifference()
+    {
+        var history = Recording(new(1, "N6781A", "")).History;
+        for (int i = 0; i < 25000; i++)
+            history.Append(new(i, i == 4097 ? float.NaN : -i, i - 1, i == 4111 ? 5000 : -i + 1, i + 2, -i - 2));
+        var volts = history.Measure(0, 24000, 40);
+        Assert.Equal(23961, volts.Stats.Valid);
+        Assert.Equal(12020, volts.Stats.Mean, 7);
+        Assert.Equal(39, volts.Minimum);
+        Assert.Equal(24002, volts.Maximum);
+        Assert.Equal(23963, volts.PeakToPeak);
+        Assert.Equal(-23960, volts.Delta);
+        var amps = history.Measure(1, 40, 24000);
+        Assert.Equal(23960, amps.Stats.Valid);
+        Assert.Equal(-24002, amps.Minimum);
+        Assert.Equal(5000, amps.Maximum);
+        Assert.Equal(-1600, history.Measure(2, 40, 40).Stats.Mean);
+        Assert.True(double.IsNaN(history.Measure(2, 4097, 4097).Stats.Mean));
+        Assert.Equal(24000, volts.Stats.MaxAt);
+    }
+
+    [Fact]
+    public void ZoomAndPanKeepAnchorAndStayInRecordedTime()
+    {
+        var view = new ElogViewport(1000, 2000);
+        var close = view.Zoom(.5, .3, 3000);
+        Assert.Equal(view.At(.3), close.At(.3));
+        Assert.Equal(new ElogViewport(0, 500), close.Move(-20, 3000));
+        Assert.Equal(new ElogViewport(2499, 2999), close.Move(5000, 3000));
+        Assert.Equal(new ElogViewport(0, 2999), close.Zoom(100, .5, 3000));
+        Assert.Equal(new ElogViewport(0, 0), new ElogViewport(0, 0).Zoom(.5, .2, 1));
+        Assert.Equal(2, new ElogViewport(1, 2).Zoom(1 / .7, .5, 10).Span);
+        Assert.Equal(1, new ElogViewport(1, 3).Zoom(.7, .5, 10).Span);
+        Assert.True(new ElogScale(1000, 1000.0000000000001).Zoom(.5, 0).Span > 0);
+        Assert.Equal(new ElogScale(1, 3), new ElogScale(0, 4).Zoom(.5, .5));
+        Assert.Equal(new ElogScale(-1, 1), new ElogScale(0, 2).Shift(-.5));
     }
 
     [Fact]
