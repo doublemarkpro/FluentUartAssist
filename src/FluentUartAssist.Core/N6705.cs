@@ -17,6 +17,20 @@ public sealed record N6705Module(int Channel, string Model, string Options)
 public sealed record N6705Output(bool Enabled, double? Voltage, double? Limit)
 {
     public bool Editable => Voltage.HasValue && Limit.HasValue;
+
+    public static bool ValidSetpoints(double volts, double amps) =>
+        double.IsFinite(volts) && volts >= 0 && double.IsFinite(amps) && amps > 0;
+
+    // The editor is compared with the instrument readback before enabling output.
+    // Pad ordinary values, but never round away a smaller limit or an extra digit.
+    public static string FormatSetpoint(double? value)
+    {
+        if (value is not double n || !double.IsFinite(n)) return "";
+        var culture = CultureInfo.CurrentCulture;
+        string text = n.ToString("0.000######", culture);
+        return double.TryParse(text, NumberStyles.Float, culture, out double parsed) && n == parsed
+            ? text : n.ToString("G", culture);
+    }
 }
 
 public sealed partial class N6705 : IDisposable
@@ -111,7 +125,7 @@ public sealed partial class N6705 : IDisposable
 
     public N6705Output Apply(N6705Module module, double volts, double amps) => Access(module, ch =>
     {
-        if (!double.IsFinite(volts) || volts < 0 || !double.IsFinite(amps) || amps <= 0)
+        if (!N6705Output.ValidSetpoints(volts, amps))
             throw new ArgumentException("电压须非负，限流须大于零。");
         var current = ReadOutput(module, ch);
         if (!current.Editable || current.Enabled) throw new InvalidOperationException("请先关闭输出，并确认模块处于电压优先模式。");

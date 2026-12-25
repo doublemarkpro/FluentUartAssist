@@ -61,8 +61,27 @@ public sealed partial class MainWindow
         NPeriod.SelectionChanged += (_, _) => { NStorageChanged(); NOutputButtons(); };
         NDuration.SelectionChanged += (_, _) => { NStorageChanged(); NOutputButtons(); };
         NRange.SelectionChanged += (_, _) => NRangeChanged();
-        NVolts.TextChanged += (_, _) => NOutputButtons();
-        NAmps.TextChanged += (_, _) => NOutputButtons();
+        foreach (var box in new[] { NVolts, NAmps })
+        {
+            box.SizeChanged += (_, _) => NFitSetpoint(box);
+            box.TextChanged += (_, _) => { NFitSetpoint(box); NOutputButtons(); };
+            box.GotFocus += (_, _) => box.SelectAll();
+            box.KeyDown += (_, e) =>
+            {
+                if (e.Key == Windows.System.VirtualKey.Escape && _nOutput is { } output)
+                {
+                    box.Text = N6705Output.FormatSetpoint(box == NVolts ? output.Voltage : output.Limit);
+                    box.SelectAll();
+                    e.Handled = true;
+                }
+                else if (e.Key == Windows.System.VirtualKey.Enter)
+                {
+                    e.Handled = true;
+                    if (box == NVolts) NAmps.Focus(FocusState.Keyboard);
+                    else if (NApply.IsEnabled) NApply.Focus(FocusState.Keyboard);
+                }
+            };
+        }
         NSpan.SelectionChanged += (_, _) =>
         {
             if (NSpan.SelectedIndex < 0) return;
@@ -262,8 +281,19 @@ public sealed partial class MainWindow
     private void NSetOutput(N6705Output state)
     {
         _nOutput = state;
-        NVolts.Text = state.Voltage?.ToString("G12") ?? "";
-        NAmps.Text = state.Limit?.ToString("G12") ?? "";
+        NVolts.Text = N6705Output.FormatSetpoint(state.Voltage);
+        NAmps.Text = N6705Output.FormatSetpoint(state.Limit);
+    }
+
+    private static void NFitSetpoint(TextBox box)
+    {
+        if (box.ActualWidth <= 0) return;
+        var sample = new TextBlock { Text = box.Text, FontFamily = box.FontFamily, FontWeight = box.FontWeight, FontSize = 27 };
+        sample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Reserve the template padding, unit and caret. Longer edits still scroll horizontally.
+        double available = box.ActualWidth - 39;
+        box.FontSize = Math.Clamp(Math.Floor(27 * available / Math.Max(1, sample.DesiredSize.Width)), 14, 27);
+        ToolTipService.SetToolTip(box, box.Text.Length == 0 ? null : $"{box.Text} {box.Tag}");
     }
 
     private void NControls()
@@ -275,8 +305,14 @@ public sealed partial class MainWindow
         NBus.IsEnabled = NUsb.IsEnabled = NHost.IsEnabled = NScan.IsEnabled = !connected && !_nBusy;
         NUsbDownload.Visibility = ShowFlash(NBus.SelectedIndex == 1 && !connected);
         NChannel.IsEnabled = connected && !running && !_nBusy;
-        NIdentity.Text = _nDevice is { } device ? $"{device.Model} · {device.Serial}" : "未连接";
-        ToolTipService.SetToolTip(NIdentity, NIdentity.Text);
+        NDisconnected.Visibility = NAddress.Visibility = ShowFlash(!connected);
+        NConnected.Visibility = ShowFlash(connected);
+        NIdentity.Text = _nDevice?.Model ?? "";
+        NModuleName.Text = _nModule?.ToString() ?? "";
+        ToolTipService.SetToolTip(NConnected, _nDevice is { } device
+            ? $"{device.Model} · {device.Serial}\n{(NBus.SelectedIndex == 1 ? NUsb.SelectedItem : NHost.Text)}" : null);
+        Grid.SetColumn(NConnect, connected ? 1 : 0);
+        Grid.SetColumnSpan(NConnect, connected ? 1 : 2);
         NConnect.Content = connected ? "断开连接" : "连接仪器";
         SetConnectionStyle(NConnect, connected);
         NConnect.IsEnabled = !running && !_nBusy;
@@ -285,9 +321,12 @@ public sealed partial class MainWindow
         NRange.IsEnabled = false;
         NRangeChanged();
         NRead.IsEnabled = connected && !_nBusy && !_nArmed;
-        NOn.Text = _nOutput is null ? "—" : _nOutput.Enabled ? "输出已开" : "输出已关";
-        NEnable.Content = _nOutput?.Enabled == true ? "关闭输出" : "开启输出";
-        SetConnectionStyle(NEnable, _nOutput?.Enabled == true);
+        bool on = _nOutput?.Enabled == true;
+        NOn.Text = _nOutput is null ? "—" : on ? "输出已开" : _nArmed ? "等待上电" : "输出已关";
+        NEnableLabel.Text = on ? "关闭输出" : "开启输出";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NEnable, NEnableLabel.Text);
+        if (on) SetConnectionStyle(NEnable, true);
+        else NEnable.Style = (Style)NSide.Resources["NOpenStyle"];
         NVolts.IsEnabled = NAmps.IsEnabled = !_nBusy && !_nArmed && _nOutput is { Enabled: false, Editable: true };
         NDelay.IsEnabled = !running && !_nBusy && _nOutput is not { Enabled: true };
         NRun.Content = running ? "停止采集" : "开始采集";
@@ -306,20 +345,31 @@ public sealed partial class MainWindow
 
     private void NOutputButtons()
     {
-        NApply.IsEnabled = NVolts.IsEnabled;
+        double volts = NInput(NVolts), amps = NInput(NAmps);
+        bool validSetpoints = N6705Output.ValidSetpoints(volts, amps);
+        bool changed = _nOutput is { Editable: true } state && (volts != state.Voltage || amps != state.Limit);
+        bool invalid = _nOutput is { Editable: true, Enabled: false } && !validSetpoints;
+        NApply.IsEnabled = NVolts.IsEnabled && validSetpoints;
         NEnable.IsEnabled = !_nBusy && !_nArmed && _nModule?.CanSource == true && _nOutput is { } o &&
-            (o.Enabled || o is { Voltage: >= 0, Limit: > 0 } && NInput(NVolts) == o.Voltage && NInput(NAmps) == o.Limit &&
+            (o.Enabled || o.Editable && validSetpoints && !changed &&
             (_nStop == null || !_nStop.IsCancellationRequested && _nRecord?.History.Count > 0));
+        NReadbackRow.Visibility = ShowFlash(_nOutput is { Editable: true });
+        NEditState.Text = invalid ? "请检查" : changed ? "待应用" : "已应用";
+        NEditState.Style = changed || invalid ? (Style)NSide.Resources["NPending"] : (Style)Root.Resources["Caption"];
+        NReadback.Text = _nOutput is { Voltage: double v, Limit: double a }
+            ? (changed ? "当前  " : "") + $"{v:G} V  ·  {Engineering(a, "A")}" : "";
         int max = NSettings() is { } s ? s.DelayLimitMs(s.Period) : ElogSettings.MaxDelayMs;
         bool valid = NDelayMs is int ms && ms <= max;
         NStartOutput.IsEnabled = valid && _nStop == null && NRun.IsEnabled && NEnable.IsEnabled && _nOutput?.Enabled == false;
         NSourceHint.Text = _nOutput?.Enabled == true ? "停止采集或断开连接都不会关断输出。" :
             _nArmed ? "正在采集，停止采集可取消上电。" :
+            invalid ? "电压须为非负数，正向限流须大于零。" :
             _nStop != null ? "采集期间可单独确认开启输出。" :
             !valid ? $"上电延时请填 1 至 {max} 之间的整数（ms）。" :
             _nDevice == null ? "连接后读取仪器设定。" :
             _nOutput is not { Editable: true } ? "仅测量。电源模块请在仪器上选择电压优先模式。" :
-            "延时上电会先采集，再开启输出。";
+            "";
+        NSourceHint.Visibility = ShowFlash(NSourceHint.Text.Length > 0);
     }
 
     private async void NReadClick(object sender, RoutedEventArgs e) => await NWork(async () =>
@@ -334,7 +384,7 @@ public sealed partial class MainWindow
         if (_nDevice is not { } d || _nModule is not { } m) return;
         double volts = NInput(NVolts), amps = NInput(NAmps);
         await NChange(d, m, () => d.Apply(m, volts, amps));
-        NMessage.Text = $"回读设定  {_nOutput!.Voltage:G7} V · {_nOutput.Limit:G7} A";
+        NMessage.Text = $"{m} · 已回读仪器设定。";
     });
 
     private async Task NChange(N6705 device, N6705Module module, Func<N6705Output> operation)

@@ -1578,19 +1578,90 @@
                         <TextBlock Grid.Row="5" x:Name="NInfo" Style="{StaticResource Caption}" TextWrapping="Wrap" Visibility="Collapsed"/>
                     </Grid>
                     <Grid Grid.Column="1" x:Name="NSide" Width="300" Style="{StaticResource Panel}">
+                        <Grid.Resources>
+                            <!-- Put the unit outside the editable text. Keep the full width available while editing. -->
+                            <Style x:Key="NSetpoint" TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
+                                <Setter Property="FontSize" Value="27"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="MinWidth" Value="0"/>
+                                <Setter Property="MaxLength" Value="24"/>
+                                <Setter Property="PlaceholderText" Value="—"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="TextBox">
+                                            <Grid Background="{TemplateBinding Background}" CornerRadius="10">
+                                                <VisualStateManager.VisualStateGroups>
+                                                    <VisualStateGroup x:Name="CommonStates">
+                                                        <VisualState x:Name="Normal"/>
+                                                        <VisualState x:Name="PointerOver">
+                                                            <VisualState.Setters><Setter Target="Frame.Opacity" Value="0.8"/></VisualState.Setters>
+                                                        </VisualState>
+                                                        <VisualState x:Name="Focused">
+                                                            <VisualState.Setters>
+                                                                <Setter Target="Frame.Opacity" Value="1"/>
+                                                                <Setter Target="Frame.BorderThickness" Value="2"/>
+                                                            </VisualState.Setters>
+                                                        </VisualState>
+                                                        <VisualState x:Name="Disabled">
+                                                            <VisualState.Setters>
+                                                                <Setter Target="EditIcon.Visibility" Value="Collapsed"/>
+                                                                <Setter Target="Frame.Opacity" Value="0.18"/>
+                                                            </VisualState.Setters>
+                                                        </VisualState>
+                                                    </VisualStateGroup>
+                                                </VisualStateManager.VisualStateGroups>
+                                                <Border x:Name="Frame" BorderBrush="{TemplateBinding Foreground}" CornerRadius="10" BorderThickness="1" Opacity="0.38"/>
+                                                <Grid Margin="10,8,10,7" RowDefinitions="Auto,Auto" RowSpacing="2" ColumnDefinitions="*,Auto" ColumnSpacing="3">
+                                                    <ContentPresenter Content="{TemplateBinding Header}" FontSize="12" FontWeight="Normal" Foreground="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
+                                                    <FontIcon x:Name="EditIcon" Grid.Column="1" Glyph="&#xE70F;" FontSize="12" Foreground="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
+                                                    <Grid Grid.Row="1" MinHeight="36">
+                                                        <ScrollViewer x:Name="ContentElement" VerticalAlignment="Center" IsTabStop="False" ZoomMode="Disabled"
+                                                                      Foreground="{TemplateBinding Foreground}" AutomationProperties.AccessibilityView="Raw"
+                                                                      HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+                                                        <TextBlock x:Name="PlaceholderTextContentPresenter" Text="{TemplateBinding PlaceholderText}"
+                                                                   VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorDisabledBrush}" IsHitTestVisible="False"/>
+                                                    </Grid>
+                                                    <ContentPresenter Grid.Row="1" Grid.Column="1" Content="{TemplateBinding Tag}" FontSize="15" FontWeight="SemiBold"
+                                                                      Foreground="{TemplateBinding Foreground}" VerticalAlignment="Bottom" Margin="0,0,0,4" IsHitTestVisible="False"/>
+                                                </Grid>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                            <Style x:Key="NPending" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Style>
+                            <Style x:Key="NOpenStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorSecondaryBrush}"/>
+                                <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}"/>
+                            </Style>
+                        </Grid.Resources>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel Padding="12,10,15,12" Spacing="7">
-                                <Grid ColumnDefinitions="*,Auto">
+                                <Grid x:Name="NDisconnected" ColumnDefinitions="*,Auto">
                                     <TextBlock Text="仪器连接" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="NIdentity" Grid.Column="1" Style="{StaticResource Caption}" VerticalAlignment="Center" MaxWidth="162" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="未连接" Grid.Column="1" Style="{StaticResource Caption}"/>
                                 </Grid>
-                                <Grid ColumnDefinitions="88,*,Auto" ColumnSpacing="5">
+                                <Grid x:Name="NAddress" ColumnDefinitions="88,*,Auto" ColumnSpacing="5">
                                     <ComboBox x:Name="NBus" HorizontalAlignment="Stretch" AutomationProperties.Name="连接方式"/>
                                     <TextBox Grid.Column="1" Grid.ColumnSpan="2" x:Name="NHost" PlaceholderText="IP 或主机名" MaxLength="253" AutomationProperties.Name="网口地址" ToolTipService.ToolTip="SCPI · TCP 5025"/>
                                     <ComboBox Grid.Column="1" x:Name="NUsb" Visibility="Collapsed" HorizontalAlignment="Stretch" PlaceholderText="选择设备" AutomationProperties.Name="USB VISA 地址"/>
                                     <Button Grid.Column="2" x:Name="NScan" Visibility="Collapsed" Style="{StaticResource LogTool}" AutomationProperties.Name="查找 USB 仪器" ToolTipService.ToolTip="刷新 USB VISA 设备" Click="NFind"><FontIcon FontSize="14" Glyph="&#xE72C;"/></Button>
                                 </Grid>
-                                <Button x:Name="NConnect" Content="连接仪器" HorizontalAlignment="Stretch" Click="NConnectClick"/>
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel x:Name="NConnected" Visibility="Collapsed" Spacing="2" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Ellipse Width="7" Height="7" Fill="{ThemeResource SystemFillColorSuccessBrush}"/>
+                                            <TextBlock x:Name="NIdentity" FontWeight="SemiBold"/>
+                                            <TextBlock Text="已连接" Style="{StaticResource Caption}"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="NModuleName" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <Button x:Name="NConnect" Grid.Column="1" Content="连接仪器" HorizontalAlignment="Stretch" VerticalAlignment="Center" Click="NConnectClick"/>
+                                </Grid>
                                 <TextBlock x:Name="NMessage" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                                 <HyperlinkButton x:Name="NUsbDownload" Visibility="Collapsed" Content="下载 Keysight IO Libraries Suite ↗"
                                                  Padding="0,3" FontSize="13" ToolTipService.ToolTip="打开是德科技官方下载页，安装 64 位 VISA 和 USBTMC 驱动"
@@ -1598,25 +1669,40 @@
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
                                     <TextBlock Text="输出设置" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="NOn" Grid.Column="1" VerticalAlignment="Center" FontSize="13"/>
+                                    <Border Grid.Column="1" VerticalAlignment="Center" Padding="8,3" CornerRadius="5" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                        <TextBlock x:Name="NOn" FontSize="12"/>
+                                    </Border>
                                     <Button Grid.Column="2" x:Name="NRead" Style="{StaticResource LogTool}" Click="NReadClick" ToolTipService.ToolTip="从仪器重新读取设定及输出状态" AutomationProperties.Name="刷新通道状态"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
                                 </Grid>
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                                    <TextBox x:Name="NVolts" Header="电压 (V)" MaxLength="16" PlaceholderText="—"/>
-                                    <TextBox x:Name="NAmps" Grid.Column="1" Header="正限流 (A)" MaxLength="16" PlaceholderText="—"/>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <TextBox x:Name="NVolts" Header="设定电压" Tag="V" Style="{StaticResource NSetpoint}" InputScope="Number"
+                                             Foreground="{ThemeResource BootInk}" Background="{ThemeResource BootTint}" AutomationProperties.Name="设定电压（伏）"/>
+                                    <TextBox x:Name="NAmps" Grid.Column="1" Header="正向限流" Tag="A" Style="{StaticResource NSetpoint}" InputScope="Number"
+                                             Foreground="{ThemeResource AppInk}" Background="{ThemeResource AppTint}" AutomationProperties.Name="正向限流（安）"/>
                                 </Grid>
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                                    <Button x:Name="NApply" Content="应用设定" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="NApplyClick"/>
-                                    <Button x:Name="NEnable" Content="开启输出" Grid.Column="1" HorizontalAlignment="Stretch" Click="NEnableClick"/>
+                                <Grid x:Name="NReadbackRow" ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                    <TextBlock x:Name="NEditState" FontSize="12" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="NReadback" Grid.Column="1" Style="{StaticResource Caption}" TextWrapping="Wrap" TextAlignment="Right"/>
                                 </Grid>
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
-                                        <TextBox x:Name="NDelay" InputScope="Number" TextAlignment="Right"
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <Button x:Name="NApply" Style="{StaticResource AccentButtonStyle}" MinHeight="32" Padding="4" HorizontalAlignment="Stretch" Click="NApplyClick" AutomationProperties.Name="应用设定">
+                                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE73E;" FontSize="14"/><TextBlock Text="应用设定"/></StackPanel>
+                                    </Button>
+                                    <Button x:Name="NEnable" Grid.Column="1" MinHeight="32" Padding="4" HorizontalAlignment="Stretch" Click="NEnableClick">
+                                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE7E8;" FontSize="14"/><TextBlock x:Name="NEnableLabel" Text="开启输出"/></StackPanel>
+                                    </Button>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="4">
+                                        <TextBlock Text="延时" Style="{StaticResource Caption}"/>
+                                        <TextBox x:Name="NDelay" Grid.Column="1" MinWidth="0" InputScope="Number" TextAlignment="Right" Padding="4,4"
                                                  AutomationProperties.Name="上电延时（毫秒）" ToolTipService.ToolTip="先采集指定毫秒数的有效数据，再开启输出"/>
-                                        <TextBlock Grid.Column="1" Text="ms" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
+                                        <TextBlock Grid.Column="2" Text="ms" VerticalAlignment="Center" Style="{StaticResource Caption}"/>
                                     </Grid>
-                                    <Button x:Name="NStartOutput" Grid.Column="1" Content="延时上电" HorizontalAlignment="Stretch" Click="NEnableClick"
-                                            ToolTipService.ToolTip="确认后开始采集，达到左侧设定的有效采样时长后再开启输出"/>
+                                    <Button x:Name="NStartOutput" Grid.Column="1" MinHeight="32" Padding="4" HorizontalAlignment="Stretch" Click="NEnableClick" AutomationProperties.Name="延时上电"
+                                            ToolTipService.ToolTip="确认后开始采集，达到左侧设定的有效采样时长后再开启输出">
+                                        <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE916;" FontSize="14"/><TextBlock Text="延时上电"/></StackPanel>
+                                    </Button>
                                 </Grid>
                                 <TextBlock x:Name="NSourceHint" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
                                 <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>

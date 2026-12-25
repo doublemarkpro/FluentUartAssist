@@ -241,6 +241,34 @@ public class N6705Tests : IDisposable
     }
 
     [Fact]
+    public void SetpointTextPadsCommonValuesAndPreservesInstrumentPrecision()
+    {
+        Assert.Equal(3.3.ToString("F3"), N6705Output.FormatSetpoint(3.3));
+        Assert.Equal(1d.ToString("F3"), N6705Output.FormatSetpoint(1));
+        Assert.Equal(0.0000125.ToString("F7"), N6705Output.FormatSetpoint(.0000125));
+        Assert.Equal("", N6705Output.FormatSetpoint(null));
+        Assert.Equal("", N6705Output.FormatSetpoint(double.NaN));
+        foreach (double value in new[] { 0, 3.3, 1, .00001, .00012345678, 3.3000123456789 })
+            Assert.Equal(value, double.Parse(N6705Output.FormatSetpoint(value)));
+    }
+
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(3.3, 0)]
+    [InlineData(3.3, -1)]
+    [InlineData(double.NaN, 1)]
+    [InlineData(3.3, double.PositiveInfinity)]
+    public void InvalidSetpointsAreRejectedBeforeInstrumentIo(double volts, double amps)
+    {
+        var io = new Instrument();
+        using var device = new N6705(io);
+        int count = io.Commands.Count;
+        Assert.False(N6705Output.ValidSetpoints(volts, amps));
+        Assert.Throws<ArgumentException>(() => device.Apply(device.Channels[0], volts, amps));
+        Assert.Equal(count, io.Commands.Count);
+    }
+
+    [Fact]
     public void ExplicitOutputCommandRechecksSettingsPriorityAndCoupling()
     {
         var io = new Instrument();
