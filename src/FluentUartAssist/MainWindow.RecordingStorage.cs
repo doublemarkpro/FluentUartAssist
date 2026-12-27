@@ -139,14 +139,15 @@ public sealed partial class MainWindow
         using var scan = _storageScan = new CancellationTokenSource();
         _stored = _filtered = [];
         StorageRecords.ItemsSource = null;
+        StorageTable.Visibility = Visibility.Collapsed;
         UpdateStorageSelection();
         StorageDetails.Text = "正在统计采集记录…";
         try
         {
             string logic = _storageLogic = defaults ? LocalFiles.PathFor("Captures") : SampleFolder.Text;
             string power = _storagePower = defaults ? NRecordFolder(null) : PowerFolder;
-            StorageLocation.Text = "逻辑　" + logic;
-            StoragePower.Text = "电源　" + power;
+            StorageLocation.Text = logic;
+            StoragePower.Text = power;
             ToolTipService.SetToolTip(StorageLocation, logic);
             ToolTipService.SetToolTip(StoragePower, power);
             RefreshCapacity();
@@ -171,7 +172,7 @@ public sealed partial class MainWindow
             (idle.Length == _stored.Length ? "" : $"　使用中 {_stored.Length - idle.Length} 组已隐藏") +
             (_filtered.Any(e => e.Interrupted) ? $"　异常中断 {_filtered.Count(e => e.Interrupted)} 组" : "");
         StorageRecords.ItemsSource = _filtered;
-        StorageRecords.Visibility = ShowFlash(_filtered.Length > 0);
+        StorageTable.Visibility = ShowFlash(_filtered.Length > 0);
         UpdateStorageSelection();
     }
 

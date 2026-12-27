@@ -2744,14 +2744,16 @@
                             <Button Grid.Column="2" Content="设置自动清理…" Click="ConfigureRetention"/>
                         </Grid>
                         <Border Grid.Row="1" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-                        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                        <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
                             <ComboBox x:Name="StorageScope" Grid.RowSpan="2" VerticalAlignment="Center" SelectedIndex="0" AutomationProperties.Name="扫描位置">
                                 <ComboBoxItem Content="当前目录"/><ComboBoxItem Content="默认目录"/>
                             </ComboBox>
-                            <TextBlock Grid.Column="1" x:Name="StorageLocation" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
-                            <TextBlock Grid.Column="1" Grid.Row="1" x:Name="StoragePower" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
-                            <Button Grid.Column="2" Grid.RowSpan="2" VerticalAlignment="Center" x:Name="StorageChoose" Content="更改逻辑目录…" Click="PickSampleFolder"/>
-                            <Button Grid.Column="3" Grid.RowSpan="2" VerticalAlignment="Center" Style="{StaticResource LogTool}" Click="RefreshStorage" AutomationProperties.Name="刷新空间" ToolTipService.ToolTip="刷新空间与记录列表"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
+                            <TextBlock Grid.Column="1" Text="逻辑" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="1" Grid.Row="1" Text="电源" Style="{StaticResource Caption}"/>
+                            <TextBlock Grid.Column="2" x:Name="StorageLocation" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                            <TextBlock Grid.Column="2" Grid.Row="1" x:Name="StoragePower" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                            <Button Grid.Column="3" Grid.RowSpan="2" VerticalAlignment="Center" x:Name="StorageChoose" Content="更改逻辑目录…" Click="PickSampleFolder"/>
+                            <Button Grid.Column="4" Grid.RowSpan="2" VerticalAlignment="Center" Style="{StaticResource LogTool}" Click="RefreshStorage" AutomationProperties.Name="刷新空间" ToolTipService.ToolTip="刷新空间与记录列表"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
                         </Grid>
                         <StackPanel Grid.Row="3" Spacing="6">
                             <TextBlock x:Name="StorageCapacity" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
@@ -2764,24 +2766,42 @@
                             <ComboBox x:Name="StorageSort" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="排序"/>
                         </Grid>
                         <TextBlock Grid.Row="5" x:Name="StorageDetails" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                        <ListView Grid.Row="6" MaxHeight="224" x:Name="StorageRecords" SelectionMode="Multiple" SelectionChanged="StorageSelectionChanged">
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="core:CaptureEntry">
-                                    <Grid ColumnDefinitions="1.5*,*,Auto,*" ColumnSpacing="8" Padding="0,6,4,6" ToolTipService.ToolTip="{x:Bind PathName}">
-                                        <TextBlock Text="{x:Bind DateLabel}" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"/>
-                                        <TextBlock Grid.Column="1" Text="{x:Bind Kind}" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"/>
-                                        <TextBlock Grid.Column="2" Text="{x:Bind Status}" VerticalAlignment="Center" FontSize="12"/>
-                                        <TextBlock Grid.Column="3" Text="{x:Bind SizeLabel}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
+                        <Grid Grid.Row="6" RowDefinitions="Auto,Auto" x:Name="StorageTable" Visibility="Collapsed">
+                            <!-- Match the multi-select check area and item padding. Keep the heading visible while scrolling. -->
+                            <Grid x:Name="StorageColumns" ColumnDefinitions="1.65*,1.15*,*,0.9*" ColumnSpacing="8" Padding="44,6,16,6"
+                                  Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4">
+                                <TextBlock Text="采集时间" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="1" Text="记录类型" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="2" Text="状态" Style="{StaticResource Caption}"/>
+                                <TextBlock Grid.Column="3" Text="占用空间" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <ListView Grid.Row="1" MaxHeight="224" x:Name="StorageRecords" SelectionMode="Multiple" SelectionChanged="StorageSelectionChanged">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="VerticalContentAlignment" Value="Center"/>
+                                        <Setter Property="Padding" Value="16,0"/>
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate x:DataType="core:CaptureEntry">
+                                        <Grid ColumnDefinitions="1.65*,1.15*,*,0.9*" ColumnSpacing="8" Padding="0,6" ToolTipService.ToolTip="{x:Bind PathName}">
+                                            <TextBlock Text="{x:Bind DateLabel}" FontSize="13" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"/>
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Kind}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Status}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            <TextBlock Grid.Column="3" Text="{x:Bind SizeLabel}" FontSize="13" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
+                                                       FontWeight="SemiBold" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Grid>
                         <Grid Grid.Row="7" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
                             <Button Content="全选" Click="SelectStorage"/>
                             <TextBlock Grid.Column="1" x:Name="StorageSelected" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                             <Button Grid.Column="2" Content="打开目录" Click="BrowseStorage"/>
                             <Button Grid.Column="3" x:Name="ReviewStorage" Content="查看波形" Click="ReviewRecording" IsEnabled="False"/>
-                            <Button Grid.Column="4" x:Name="DeleteStorage" Content="清理筛选结果…" Click="CleanRecordings" IsEnabled="False"/>
+                            <Button Grid.Column="4" x:Name="DeleteStorage" MinWidth="120" Content="清理筛选结果…" Click="CleanRecordings" IsEnabled="False"/>
                         </Grid>
                     </Grid>
                     <TextBlock Text="串口连续记录" Style="{StaticResource SubtitleTextBlockStyle}"/>
