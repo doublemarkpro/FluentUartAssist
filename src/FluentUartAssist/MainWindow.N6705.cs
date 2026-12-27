@@ -27,18 +27,21 @@ public sealed partial class MainWindow
     private Task _nDrain = Task.CompletedTask;
     private readonly DispatcherTimer _nRefresh = new() { Interval = TimeSpan.FromMilliseconds(125) };
 
+    private static NOptions? ReadNOptions() =>
+        File.Exists(NPreferences) ? JsonSerializer.Deserialize<NOptions>(File.ReadAllBytes(NPreferences)) : null;
+
+    private static string NRecordFolder(NOptions? options) =>
+        string.IsNullOrWhiteSpace(options?.Folder) ? LocalFiles.PathFor(@"Captures\Power") : options.Folder;
+
     private void InitN6705()
     {
         SetActionColors(NStartOutput, 0xAE4C08, 0x983F04, 0x7B3400);
         NStartOutput.Style = (Style)Application.Current.Resources["DefaultButtonStyle"];
         NOptions? saved = null;
-        try
-        {
-            if (File.Exists(NPreferences)) saved = JsonSerializer.Deserialize<NOptions>(File.ReadAllBytes(NPreferences));
-        }
+        try { saved = ReadNOptions(); }
         catch (Exception ex) { Notify("读取电源采集配置失败。" + ex.Message); }
         NHost.Text = saved?.Host ?? "";
-        NFolder.Text = string.IsNullOrWhiteSpace(saved?.Folder) ? LocalFiles.PathFor(@"Captures\Power") : saved.Folder;
+        NFolder.Text = NRecordFolder(saved);
         NBus.ItemsSource = new[] { "网口", "USB" };
         NBus.SelectedIndex = saved?.Bus == 1 ? 1 : 0;
         NPeriod.ItemsSource = new[] { "1.024 ms", "5.12 ms", "20.48 ms", "102.4 ms" };

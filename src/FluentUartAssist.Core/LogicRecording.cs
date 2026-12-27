@@ -12,6 +12,11 @@ public sealed class LogicRecording
     private readonly string _journal;
     private readonly string _prefix;
     private readonly bool _ownFolder;
+    public string Journal => _journal;
+    public DateTime Started { get; }
+    public DateTime LastWriteUtc => _files.Max(f => f.Modified);
+    public bool Interrupted { get; private set; }
+    public bool Stopped { get; private set; }
     public string Label { get; }
     public string? Wave { get; private set; }
     public long Bytes { get; private set; }
@@ -23,6 +28,7 @@ public sealed class LogicRecording
         _journal = journal;
         _prefix = journal[..^4];
         _ownFolder = ownFolder;
+        Started = date;
         Label = $"{date:yyyy-MM-dd HH:mm:ss.fff}   {(ownFolder ? "长时记录" : "采集")}";
     }
 
@@ -71,7 +77,10 @@ public sealed class LogicRecording
         foreach (var dir in Directory.EnumerateDirectories(folder, "Logic-*"))
         {
             var name = Path.GetFileName(dir);
-            if (Name.IsMatch(name) && !Link(dir)) Visit(Path.Combine(dir, name + ".txt"), true);
+            token.ThrowIfCancellationRequested();
+            if (!Name.IsMatch(name)) continue;
+            try { if (!Link(dir)) Visit(Path.Combine(dir, name + ".txt"), true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return records.OrderByDescending(r => r.Label).ToArray();
     }
@@ -102,16 +111,24 @@ public sealed class LogicRecording
                 if (Add(part)) { Wave = part; Parts++; }
                 else if (series != null) return false;
             }
-            else if (line.StartsWith($"全程波形\t{Path.GetFileName(_prefix)}.fbwave\t", StringComparison.Ordinal)
-                && Add(_prefix + ".fbwave")) Wave = _prefix + ".fbwave";
+            else if (line.StartsWith($"全程波形\t{Path.GetFileName(_prefix)}.fbwave\t", StringComparison.Ordinal))
+            {
+                if (Add(_prefix + ".fbwave")) Wave = _prefix + ".fbwave";
+                else Interrupted = true;
+            }
         }
         if (series != null && (last == null || !last.StartsWith("已完成 · ") && !last.StartsWith("手动停止 · ") ||
             !last.Contains($"已接收 {series.Count} · 已保存 {series.Segments} 段"))) return false;
+        Stopped = last?.StartsWith("手动停止 · ", StringComparison.Ordinal) == true;
+        Interrupted |= Parts == 0 || next - 1 != Parts || last == null ||
+            (!Stopped && !last.StartsWith("已完成 · ", StringComparison.Ordinal)) ||
+            !last.Contains($"已保存 {Parts} 段", StringComparison.Ordinal);
         if (_ownFolder && Add(_prefix + LogicSeries.Extension))
         {
             using var index = File.OpenRead(_prefix + LogicSeries.Extension);
             if (Parts > 0) Wave = index.Name;
         }
+        else if (_ownFolder) Interrupted = true;
         return true;
     }
 

@@ -37,6 +37,7 @@ public sealed record Preferences
     public string CaptureFolder { get; init; } = "";
     public string LogicFolder { get; init; } = "";
     public bool CleanStreamAfterSave { get; init; }
+    public CaptureRetention Retention { get; init; } = new();
     public DslSizeReference? LastDslSize { get; init; }
     public SamplingSettings? Sampling { get; init; }
     public DecoderSettings? Decoders { get; init; }
@@ -79,6 +80,7 @@ public sealed record Preferences
                 SessionName = name.Length <= 24 && !name.Any(char.IsControl) ? name : "",
                 CaptureFolder = Path.IsPathFullyQualified(p.CaptureFolder.AsSpan()) ? p.CaptureFolder : "",
                 LogicFolder = Path.IsPathFullyQualified(p.LogicFolder.AsSpan()) ? p.LogicFolder : "",
+                Retention = p.Retention is { Valid: true } ? p.Retention : new(),
                 CaptureMode = Enum.IsDefined(p.CaptureMode) ? p.CaptureMode : CaptureFormat.Text,
                 Terminal = p.Terminal?.Validated() ?? new()
             };

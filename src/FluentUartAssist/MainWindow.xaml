@@ -2733,27 +2733,56 @@
                             </ComboBox>
                         </Grid>
                     </Grid>
-                    <TextBlock Text="逻辑分析仪 · 采集存储" Style="{StaticResource SubtitleTextBlockStyle}"/>
-                    <Grid Style="{StaticResource Panel}" Padding="16" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
-                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
-                            <TextBlock x:Name="StorageLocation" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center" IsTextSelectionEnabled="True"/>
-                            <Button Grid.Column="1" x:Name="StorageChoose" Content="选择文件夹…" Click="PickSampleFolder"/>
-                            <Button Grid.Column="2" Content="打开" Click="BrowseSamples"/>
-                            <Button Grid.Column="3" Style="{StaticResource LogTool}" Click="RefreshStorage" AutomationProperties.Name="刷新空间" ToolTipService.ToolTip="刷新空间与记录列表"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
+                    <TextBlock x:Name="StorageHeading" Text="采集存储管理" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                    <Grid Style="{StaticResource Panel}" Padding="16" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <StackPanel VerticalAlignment="Center" Spacing="3">
+                                <TextBlock x:Name="RetentionSummary" FontWeight="SemiBold" Text="自动清理已关闭" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="RetentionResult" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" x:Name="RetentionOff" Visibility="Collapsed" Content="关闭" Click="DisableRetention"/>
+                            <Button Grid.Column="2" Content="设置自动清理…" Click="ConfigureRetention"/>
                         </Grid>
-                        <StackPanel Grid.Row="1" Spacing="7">
-                            <TextBlock x:Name="StorageCapacity" TextWrapping="Wrap"/>
-                            <ProgressBar x:Name="StorageUsage" Maximum="100" AutomationProperties.Name="磁盘已用百分比"/>
-                            <TextBlock x:Name="StorageDetails" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                        <Border Grid.Row="1" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                            <ComboBox x:Name="StorageScope" Grid.RowSpan="2" VerticalAlignment="Center" SelectedIndex="0" AutomationProperties.Name="扫描位置">
+                                <ComboBoxItem Content="当前目录"/><ComboBoxItem Content="默认目录"/>
+                            </ComboBox>
+                            <TextBlock Grid.Column="1" x:Name="StorageLocation" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                            <TextBlock Grid.Column="1" Grid.Row="1" x:Name="StoragePower" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"/>
+                            <Button Grid.Column="2" Grid.RowSpan="2" VerticalAlignment="Center" x:Name="StorageChoose" Content="更改逻辑目录…" Click="PickSampleFolder"/>
+                            <Button Grid.Column="3" Grid.RowSpan="2" VerticalAlignment="Center" Style="{StaticResource LogTool}" Click="RefreshStorage" AutomationProperties.Name="刷新空间" ToolTipService.ToolTip="刷新空间与记录列表"><FontIcon Glyph="&#xE72C;" FontSize="14"/></Button>
+                        </Grid>
+                        <StackPanel Grid.Row="3" Spacing="6">
+                            <TextBlock x:Name="StorageCapacity" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <ProgressBar x:Name="StorageUsage" Maximum="100" AutomationProperties.Name="逻辑目录磁盘已用百分比"/>
                         </StackPanel>
-                        <ListView Grid.Row="2" MaxHeight="208" x:Name="StorageRecords" SelectionMode="Multiple" SelectionChanged="StorageSelectionChanged"/>
-                        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
-                            <Button Content="全选" Click="SelectStorage"/>
-                            <TextBlock Grid.Column="1" x:Name="StorageSelected" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            <Button Grid.Column="2" x:Name="ReviewStorage" Content="查看波形" Click="ReviewRecording" IsEnabled="False"/>
-                            <Button Grid.Column="3" x:Name="DeleteStorage" Content="清理选中…" Click="CleanRecordings" IsEnabled="False"/>
+                        <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                            <ComboBox x:Name="StorageKind" HorizontalAlignment="Stretch" AutomationProperties.Name="记录类型"/>
+                            <ComboBox x:Name="StorageAge" Grid.Column="1" HorizontalAlignment="Stretch" AutomationProperties.Name="最后写入时间"/>
+                            <ComboBox x:Name="StorageSize" Grid.Column="2" HorizontalAlignment="Stretch" AutomationProperties.Name="记录大小"/>
+                            <ComboBox x:Name="StorageSort" Grid.Column="3" HorizontalAlignment="Stretch" AutomationProperties.Name="排序"/>
                         </Grid>
-                        <TextBlock Grid.Row="4" Style="{StaticResource Caption}" TextWrapping="Wrap" Text="仅清理所选采集日志及其波形、索引。正在记录或查看的文件受保护。已保存工程可能仍引用这些文件。"/>
+                        <TextBlock Grid.Row="5" x:Name="StorageDetails" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                        <ListView Grid.Row="6" MaxHeight="224" x:Name="StorageRecords" SelectionMode="Multiple" SelectionChanged="StorageSelectionChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="core:CaptureEntry">
+                                    <Grid ColumnDefinitions="1.5*,*,Auto,*" ColumnSpacing="8" Padding="0,6,4,6" ToolTipService.ToolTip="{x:Bind PathName}">
+                                        <TextBlock Text="{x:Bind DateLabel}" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"/>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Kind}" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"/>
+                                        <TextBlock Grid.Column="2" Text="{x:Bind Status}" VerticalAlignment="Center" FontSize="12"/>
+                                        <TextBlock Grid.Column="3" Text="{x:Bind SizeLabel}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <Grid Grid.Row="7" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
+                            <Button Content="全选" Click="SelectStorage"/>
+                            <TextBlock Grid.Column="1" x:Name="StorageSelected" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <Button Grid.Column="2" Content="打开目录" Click="BrowseStorage"/>
+                            <Button Grid.Column="3" x:Name="ReviewStorage" Content="查看波形" Click="ReviewRecording" IsEnabled="False"/>
+                            <Button Grid.Column="4" x:Name="DeleteStorage" Content="清理筛选结果…" Click="CleanRecordings" IsEnabled="False"/>
+                        </Grid>
                     </Grid>
                     <TextBlock Text="串口连续记录" Style="{StaticResource SubtitleTextBlockStyle}"/>
                     <Grid Style="{StaticResource Panel}" Padding="16" RowDefinitions="Auto,Auto,Auto" RowSpacing="12">

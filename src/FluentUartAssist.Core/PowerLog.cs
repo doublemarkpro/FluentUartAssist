@@ -27,7 +27,7 @@ public sealed class PowerLog
         return Read(file, token);
     }
 
-    private static XElement ReadHeader(Stream input)
+    internal static XElement ReadHeader(Stream input)
     {
         using var buffer = new MemoryStream();
         ReadOnlySpan<byte> closing = "</dlog>"u8;

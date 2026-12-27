@@ -70,7 +70,7 @@ public sealed partial class MainWindow : Window
         _savedDecoders = saved.Decoders;
         CleanStreamCache.IsChecked = saved.CleanStreamAfterSave;
         _lastDslSize = saved.LastDslSize;
-        InitializeStorage(saved.LogicFolder);
+        InitializeStorage(saved.LogicFolder, saved.Retention);
         CaptureMode.ItemsSource = CaptureLabels;
         CaptureMode.SelectedIndex = (int)saved.CaptureMode;
         UpdateCaptureSettings();
@@ -142,6 +142,7 @@ public sealed partial class MainWindow : Window
         RenderStatus();
         _display.Start();
         _devices.Start();
+        StartRetentionSchedule();
         // The first tab stop is the session menu. Start in the composer without hiding keyboard focus cues.
         Draft.Focus(FocusState.Programmatic);
         InitializeUpdates();
@@ -209,6 +210,8 @@ public sealed partial class MainWindow : Window
         foreach (TabViewItem item in DrawingTabs.TabItems)
             if (item.Tag is DrawingTab { Document: { } document }) _ = document.DisposeAsync();
         _diskTimer.Stop();
+        _retentionTimer.Stop();
+        _retentionScan?.Cancel();
         _storageScan?.Cancel();
         CloseSeries();
         foreach (var drop in _fileDrops.Values) drop.Dispose();
@@ -248,6 +251,7 @@ public sealed partial class MainWindow : Window
         {
             SessionName = _sessionName,
             LogicFolder = SampleFolder.Text,
+            Retention = _retention,
             CleanStreamAfterSave = CleanStreamCache.IsChecked == true, LastDslSize = _lastDslSize,
             Sampling = SamplingPreferences(), Decoders = _savedDecoders,
             CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,

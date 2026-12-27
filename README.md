@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.27.1 更新说明](docs/发布说明-2.27.1.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.28.0 更新说明](docs/发布说明-2.28.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -154,6 +154,8 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 
 两个时间读数可以互相核对。双击标记第一个请求和应答的起始沿（1.200 ms 和 3.700 ms），起点相距 **2.500 ms**。报文详情的 **1.632 ms** 从请求发送结束开始计算，扣除了 10 字节请求本身的发送时间。
 
+在「设置 → 采集存储管理」按类型、日期和大小筛选逻辑波形与电源 DLOG，查看占用、回看波形或批量清理。按天自动清理默认关闭，可按采集目录单独启用，保留 1–3650 天。
+
 ## 电源分析仪
 
 「电源分析仪」默认进入实时采集。可直接点顶栏「打开 DLOG」或拖入记录文件。通过网口或 USB 连接 Keysight N6705 后，选择通道和采样间隔。蓝色和绿色输入框分别设置电压与正向限流。修改后点「应用设定」，核对下方仪器回读值。支持无缝量程的模块默认使用电流 Auto。用「延时上电」设置上电前的采集时长，默认 200 ms。单独点「开始采集」保持现有输出状态。实时波形和已停止的记录都能用 M1、M2 测量区间，缩放时间轴并分别调整纵轴。点「分析记录」可继续查看 DLOG 和导出 CSV。[连接、量程与采集指南](docs/使用指南.md#n6705-实时采集)
@@ -239,7 +241,7 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.27.1-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.28.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。
