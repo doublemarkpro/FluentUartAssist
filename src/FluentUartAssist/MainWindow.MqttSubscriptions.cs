@@ -15,7 +15,8 @@ public sealed partial class MainWindow
         bool connected = _netCancel != null;
         var editor = new TextBox
         {
-            Text = SubscriptionText, AcceptsReturn = true, Height = 176, IsReadOnly = connected,
+            // A single-line TextBox silently discards everything after the first newline.
+            AcceptsReturn = true, Text = SubscriptionText, Height = 176, IsReadOnly = connected,
             PlaceholderText = "device/yhdebug\r\ndevice/+/status\r\nstation/#",
             FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas, Microsoft YaHei UI"),
             VerticalContentAlignment = VerticalAlignment.Top, TextWrapping = TextWrapping.NoWrap
