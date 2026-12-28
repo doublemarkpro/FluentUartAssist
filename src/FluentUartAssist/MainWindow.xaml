@@ -2327,6 +2327,24 @@
             <Grid x:Name="BluetoothLayout" Grid.Row="2" Visibility="Collapsed"/>
             <Grid x:Name="NetLayout" Grid.Row="2" Visibility="Collapsed">
             <Grid x:Name="NetworkBody" RowDefinitions="Auto,*,Auto" RowSpacing="8" SizeChanged="NetworkResized">
+                <Grid.Resources>
+                    <ResourceDictionary>
+                        <ResourceDictionary.ThemeDictionaries>
+                            <ResourceDictionary x:Key="Light">
+                                <SolidColorBrush x:Key="MqttRx" Color="#007865"/>
+                                <SolidColorBrush x:Key="MqttTx" Color="#2259C1"/>
+                            </ResourceDictionary>
+                            <ResourceDictionary x:Key="Dark">
+                                <SolidColorBrush x:Key="MqttRx" Color="#54E0C0"/>
+                                <SolidColorBrush x:Key="MqttTx" Color="#91BBFF"/>
+                            </ResourceDictionary>
+                            <ResourceDictionary x:Key="HighContrast">
+                                <SolidColorBrush x:Key="MqttRx" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                                <SolidColorBrush x:Key="MqttTx" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                            </ResourceDictionary>
+                        </ResourceDictionary.ThemeDictionaries>
+                    </ResourceDictionary>
+                </Grid.Resources>
                 <Grid Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="10">
                     <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
                         <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="NetMode" Width="132" AutomationProperties.Name="网络模式"/>
@@ -2357,21 +2375,102 @@
                 <Grid Grid.Row="1" Style="{StaticResource Panel}" Padding="10" RowDefinitions="Auto,*,Auto" RowSpacing="8">
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
                         <TextBlock x:Name="NetStatus" Text="未连接" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Grid x:Name="MqttFilters" Visibility="Collapsed" ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                            <ComboBox x:Name="MqttDirection" Width="86" AutomationProperties.Name="消息方向" ItemTemplate="{StaticResource ChoiceLabel}"/>
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="MqttSearch" PlaceholderText="搜索主题或正文" Padding="32,4,6,4" MaxLength="512"
+                                         AutomationProperties.Name="搜索 MQTT 主题或完整正文"/>
+                                <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                          HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                            </Grid>
+                        </Grid>
+                        <Grid x:Name="MqttNav" Visibility="Collapsed" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4">
+                            <Button Click="BackToMessages" Style="{StaticResource Tool}" ToolTipService.ToolTip="返回消息列表">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE72B;" FontSize="14"/>
+                                    <TextBlock Text="消息列表"/>
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="MqttPosition" Grid.Column="1" HorizontalAlignment="Center" Style="{StaticResource Caption}"/>
+                            <Button Grid.Column="2" x:Name="MqttPrevious" Style="{StaticResource LogTool}" Click="StepMessage" ToolTipService.ToolTip="上一条" AutomationProperties.Name="上一条消息">
+                                <FontIcon Glyph="&#xE70E;" FontSize="13"/>
+                            </Button>
+                            <Button Grid.Column="3" x:Name="MqttNext" Style="{StaticResource LogTool}" Click="StepMessage" ToolTipService.ToolTip="下一条" AutomationProperties.Name="下一条消息">
+                                <FontIcon Glyph="&#xE70D;" FontSize="13"/>
+                            </Button>
+                        </Grid>
                         <ComboBox ItemTemplate="{StaticResource ChoiceLabel}" x:Name="NetFormat" Grid.Column="1" Width="99" AutomationProperties.Name="收发格式"/>
                         <CheckBox x:Name="NetFreeze" Grid.Column="2" Content="冻结" MinWidth="0"/>
-                        <Button Grid.Column="3" Content="复制" Click="CopyNetwork"/>
+                        <Button x:Name="NetCopy" Grid.Column="3" Content="复制" Click="CopyNetwork"/>
                         <Button Grid.Column="4" Content="清空" Click="ClearNetwork"/>
                     </Grid>
                     <TextBox x:Name="NetLog" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                         ScrollViewer.VerticalScrollBarVisibility="Auto" FontFamily="Consolas" VerticalAlignment="Stretch"
                         VerticalContentAlignment="Top" FontSize="13" AutomationProperties.Name="网络收发日志"/>
+                    <ListView x:Name="MqttList" Grid.Row="1" Visibility="Collapsed" SelectionMode="None" IsItemClickEnabled="True"
+                              ItemClick="OpenMessage" AutomationProperties.Name="MQTT 消息列表" ScrollViewer.HorizontalScrollMode="Disabled">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,5"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="core:MqttMessage">
+                                <Grid Padding="11,6,9,9" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6"
+                                      RowDefinitions="Auto,Auto" RowSpacing="4" ContextRequested="MqttContext">
+                                    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+                                        <Border Visibility="{x:Bind IsReceive}" Background="#1C009578" Padding="8,2" CornerRadius="4" VerticalAlignment="Center">
+                                            <TextBlock Text="RX" Foreground="{ThemeResource MqttRx}" FontSize="12" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <Border Visibility="{x:Bind IsSend}" Background="#1A3969ED" Padding="8,2" CornerRadius="4" VerticalAlignment="Center">
+                                            <TextBlock Text="TX" Foreground="{ThemeResource MqttTx}" FontSize="12" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <TextBlock Visibility="{x:Bind IsNotice}" Text="提示" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Time}" FontFamily="Consolas" FontSize="14" VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <Border Grid.Column="2" Height="14" Width="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                                        <TextBlock Grid.Column="3" Text="{x:Bind Topic}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Topic}"/>
+                                        <TextBlock Grid.Column="4" Text="{x:Bind Size}" FontFamily="Consolas" VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13"/>
+                                        <Button Grid.Column="5" Click="CopyMqttBody" Padding="0" Width="28" Height="28" MinHeight="0" MinWidth="0"
+                                                Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="复制本条完整正文" AutomationProperties.Name="复制本条完整正文">
+                                            <FontIcon Glyph="&#xE8C8;" FontSize="14"/>
+                                        </Button>
+                                        <FontIcon Grid.Column="6" Glyph="&#xE76C;" FontSize="11" Margin="0,0,6,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Grid>
+                                    <TextBlock Grid.Row="1" Text="{x:Bind BodyPreview}" FontSize="14" FontFamily="Consolas, Microsoft YaHei UI"
+                                               Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <Grid x:Name="MqttDetail" Grid.Row="1" Visibility="Collapsed" RowDefinitions="Auto,*" RowSpacing="6">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="4,0">
+                            <TextBlock x:Name="MqttTime" FontFamily="Consolas" VerticalAlignment="Center" FontSize="14"/>
+                            <TextBlock x:Name="MqttTopic" Grid.Column="1" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="MqttSize" Grid.Column="2" Style="{StaticResource Caption}"/>
+                            <ToggleButton x:Name="MqttJson" Grid.Column="3" Content="JSON" MinHeight="26" Padding="8,2"
+                                          Click="ToggleMqttJson" ToolTipService.ToolTip="切换 JSON 缩进和原文"/>
+                        </Grid>
+                        <TextBox x:Name="MqttText" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto" VerticalAlignment="Stretch" VerticalContentAlignment="Top"
+                                 FontFamily="Consolas, Microsoft YaHei UI" FontSize="14" AutomationProperties.Name="消息正文"/>
+                    </Grid>
+                    <TextBlock x:Name="MqttNoMatches" Grid.Row="1" Style="{StaticResource Caption}" HorizontalAlignment="Center"
+                               Visibility="Collapsed" Text="没有匹配的消息，请调整方向或搜索内容"/>
                     <Grid x:Name="NetEmpty" Grid.Row="1" RowDefinitions="*,Auto" RowSpacing="6" VerticalAlignment="Center" IsHitTestVisible="False">
                         <ContentControl x:Name="NetArt" Style="{StaticResource WorkspaceArt}" Template="{StaticResource NetworkArt}"/>
                         <TextBlock x:Name="NetEmptyHint" Grid.Row="1" Style="{StaticResource EmptyCaption}"/>
                     </Grid>
-                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                         <TextBlock x:Name="NetHint" Text="选择日志内容可冻结显示" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                        <Button Grid.Column="1" Click="TransferPacket" Content="最近 RX → 协议解析" ToolTipService.ToolTip="复制最后一个接收块到解析框，TCP 读取块可能只包含部分帧"/>
+                        <Button x:Name="MqttFollow" Grid.Column="1" Visibility="Collapsed" Click="FollowMqtt" Style="{StaticResource Tool}"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                        <Button x:Name="NetParse" Grid.Column="2" Click="TransferPacket" Content="最近 RX → 协议解析" ToolTipService.ToolTip="复制最后一个接收块到解析框，TCP 读取块可能只包含部分帧"/>
                     </Grid>
                 </Grid>
                 <Grid Grid.Row="2" Style="{StaticResource Panel}" RowDefinitions="Auto,Auto" Padding="10" RowSpacing="8">

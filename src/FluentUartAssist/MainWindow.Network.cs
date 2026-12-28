@@ -50,10 +50,16 @@ public sealed partial class MainWindow
                 if (NetKind == NetworkMode.Mqtt && NetPort.Text == "8080") NetPort.Text = NetTls.IsChecked == true ? "8883" : "1883";
                 if (NetKind != NetworkMode.Mqtt && NetPort.Text is "1883" or "8883") NetPort.Text = "8080";
                 UpdateNetworkOptions();
+                _netDirty = true;
             };
             NetTls.Checked += (_, _) => { if (NetPort.Text == "1883") NetPort.Text = "8883"; };
             NetTls.Unchecked += (_, _) => { if (NetPort.Text == "8883") NetPort.Text = "1883"; };
-            NetFormat.SelectionChanged += (_, _) => _netDirty = true;
+            InitializeMqttLog();
+            NetFormat.SelectionChanged += (_, _) =>
+            {
+                if (ShowingMqtt) RefreshMqtt(false);
+                _netDirty = true;
+            };
             NetFreeze.Unchecked += (_, _) => _netDirty = true;
             NetLog.SelectionChanged += (_, _) => { if (NetLog.SelectionLength > 0) NetFreeze.IsChecked = true; };
             UpdateNetworkOptions();
@@ -65,6 +71,7 @@ public sealed partial class MainWindow
     {
         // The network controls may belong to a smaller, independent window.
         NetInput.MaxHeight = args.NewSize.Height < 480 ? 66 : 86;
+        MqttSearch.PlaceholderText = args.NewSize.Width < 570 ? "搜索" : "搜索主题或正文";
     }
 
     private void UpdateNetworkOptions()
@@ -82,13 +89,6 @@ public sealed partial class MainWindow
         NetLocal.Margin = new Thickness(0, udp ? 8 : 0, 0, 0);
         NetPeer.Visibility = NetKind == NetworkMode.Server ? Visibility.Visible : Visibility.Collapsed;
         NetBroker.Visibility = NetPublication.Visibility = NetKind == NetworkMode.Mqtt ? Visibility.Visible : Visibility.Collapsed;
-        NetHint.Text = NetKind switch
-        {
-            NetworkMode.Mqtt => "MQTT 3.1.1   ·   QoS 0   ·   更换订阅主题需重新连接",
-            NetworkMode.Server => "最多 32 个客户端   ·   端口 0 自动分配",
-            NetworkMode.Udp => "本机端口填 0 自动分配   ·   每次发送一个数据报",
-            _ => "TCP 按接收块显示   ·   选中文字可冻结显示"
-        };
         NetworkDot.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
         SetConnectionStyle(NetToggle, !idle);
         NetToggle.Content = !idle ? "断开" : NetKind is NetworkMode.Server or NetworkMode.Udp ? "开始监听" : "连接";
@@ -96,6 +96,7 @@ public sealed partial class MainWindow
         NetSend.IsEnabled = ready;
         NetArt.Template = (ControlTemplate)Application.Current.Resources[ready ? "FlowArt" : "NetworkArt"];
         NetEmptyHint.Text = idle ? $"配置网络参数后，点击「{NetToggle.Content}」" : ready ? "等待收发数据" : "正在建立连接…";
+        SetNetworkLogLayout();
     }
 
     private async void ToggleNetwork(object sender, RoutedEventArgs args)
@@ -195,7 +196,15 @@ public sealed partial class MainWindow
                 _netBytes -= old.Bytes.Length + old.Endpoint.Length;
             }
         }
-        if (events.Length > 0) _netDirty = true;
+        if (events.Length > 0)
+        {
+            _netDirty = true;
+            if (ShowingMqtt && MqttPaused)
+            {
+                _mqttPending += events.Length;
+                UpdateMqttFooter();
+            }
+        }
         NetCounts.Text = $"RX {session.Received:N0} B    TX {session.Sent:N0} B    ·    最近 {_networkLog.Count} 条" +
             (session.Skipped > 0 ? $"    ·    队列丢弃 {session.Skipped}" : "");
         if (_networkWindow != null) _networkWindow.Totals = NetCounts.Text;
@@ -212,7 +221,17 @@ public sealed partial class MainWindow
         if ((_network == null && !_netDirty) || Environment.TickCount64 < _netAt) return;
         _netAt = Environment.TickCount64 + 160;
         if (_network != null) DrainNetwork(_network);
-        if (!_netDirty || (_networkWindow == null && NetLayout.Visibility != Visibility.Visible) || NetFreeze.IsChecked == true) return;
+        if (!_netDirty || (_networkWindow == null && NetLayout.Visibility != Visibility.Visible)) return;
+        if (ShowingMqtt)
+        {
+            if (!MqttPaused)
+            {
+                _netDirty = false;
+                RefreshMqtt(true);
+            }
+            return;
+        }
+        if (NetFreeze.IsChecked == true) return;
         _netDirty = false;
         string preview = NetworkPreview.Render(_networkLog, _netStream, NetFormat.SelectedIndex == 2 ? WireFormat.Hex : WireFormat.Text,
             NetFormat.SelectedIndex == 1 ? Charset.Gbk : Charset.Utf8);
@@ -237,19 +256,27 @@ public sealed partial class MainWindow
         _netLatest = null;
         NetFreeze.IsChecked = false;
         NetLog.Text = "";
+        ClearMqttLog();
         NetEmpty.Visibility = Visibility.Visible;
         _netDirty = true;
     }
 
     private void CopyNetwork(object sender, RoutedEventArgs args)
     {
+        if (ShowingMqtt)
+        {
+            CopyMqttView();
+            return;
+        }
         string text = NetLog.SelectionLength > 0 ? NetLog.SelectedText : NetLog.Text;
         if (text.Length > 0) CopyValue(text);
     }
 
-    private void TransferPacket(object sender, RoutedEventArgs args)
+    private void TransferPacket(object sender, RoutedEventArgs args) =>
+        TransferNetworkData(_mqttSelected?.Entry.Bytes ?? _netLatest);
+
+    private void TransferNetworkData(byte[]? data)
     {
-        var data = _netLatest;
         if (data == null || data.Length == 0) { NotifyNetwork("尚未收到数据。"); return; }
         if (data.Length > Packet.MaxLength) { NotifyNetwork("单次解析最多 64 KiB。"); return; }
         if (_wireRun != null || !_wireDrain.IsCompleted) { NotifyNetwork("请先停止协议解析中的串口监听。"); return; }

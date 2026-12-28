@@ -101,6 +101,10 @@ public class SocketTests
             var rx = Assert.Single(mqtt.Drain(), e => e.Direction == Direction.RX);
             Assert.Equal("station/A", rx.Endpoint);
             Assert.Equal(new byte[] { 1, 0, 255 }, rx.Bytes);
+            var message = new MqttMessage(rx, WireFormat.Hex, Charset.Utf8);
+            Assert.True(message.Matches(Direction.RX, "station/A"));
+            Assert.Equal("01 00 FF", message.Body);
+            Assert.Equal("3 B", message.Size);
         }
         finally
         {

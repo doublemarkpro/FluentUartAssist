@@ -118,6 +118,11 @@ public sealed class TrafficFormatter(WireFormat format, Charset charset = Charse
             value = new string(buffer, 0, n);
         }
 
+        return Escape(value, escapeLines);
+    }
+
+    internal static string Escape(string value, bool escapeLines)
+    {
         // The record-oriented export keeps delimiters escaped. The terminal can render them instead.
         if (!value.Any(char.IsControl)) return value;
         var result = new StringBuilder(value.Length);
