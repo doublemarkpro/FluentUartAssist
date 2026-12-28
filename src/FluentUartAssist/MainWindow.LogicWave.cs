@@ -370,10 +370,7 @@ public sealed partial class MainWindow
         // place a marker at the original time, even over a decoded byte.
         if (index >= 0)
         {
-            _listing = true;
-            LogicList.SelectedIndex = index;
-            _listing = false;
-            LogicList.ScrollIntoView(LogicList.SelectedItem);
+            SelectOneLogicRow(index);
             ShowLogicDetail();
             ScheduleLogicDraw();
             _pendingFrame = _listed[index];

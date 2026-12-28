@@ -1908,7 +1908,10 @@
                                 <ToggleButton x:Name="LogicErrors" Grid.Column="4" Content="异常" Padding="6,4" ToolTipService.ToolTip="只看异常与应答超时"/>
                                 <Button Grid.Column="5" x:Name="LogicExport" Style="{StaticResource LogTool}" Click="ExportLogic" AutomationProperties.Name="导出筛选结果 CSV" ToolTipService.ToolTip="导出当前筛选结果到 CSV"><FontIcon Glyph="&#xE74E;" FontSize="15"/></Button>
                             </Grid>
-                            <ListView x:Name="LogicList" Grid.Row="1" SelectionMode="Single" SelectionChanged="SelectLogicFrame" IsItemClickEnabled="True" ItemClick="LogicRowClicked">
+                            <ListView x:Name="LogicList" Grid.Row="1" SelectionMode="Extended" IsMultiSelectCheckBoxEnabled="False"
+                                      SelectionChanged="SelectLogicFrame" IsItemClickEnabled="True" ItemClick="LogicRowClicked"
+                                      ContextRequested="LogicRowsContext" PreviewKeyDown="LogicRowsKey" AutomationProperties.Name="解码报文列表"
+                                      AutomationProperties.HelpText="Shift 连选，Ctrl 加选，Ctrl+C 复制选中报文，右键可单独复制">
                                 <ListView.Header>
                                     <Grid x:Name="LogicColumns" ColumnDefinitions="80,76,*" Padding="8,3">
                                         <TextBlock Style="{StaticResource Caption}" Text="时间 (ms)"/>

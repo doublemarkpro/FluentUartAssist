@@ -109,10 +109,7 @@ public sealed partial class MainWindow
         int index = _priorBusRow == null ? -1 : Array.IndexOf(_listed, _priorBusRow);
         if (index >= 0)
         {
-            _listing = true;
-            LogicList.SelectedIndex = index;
-            _listing = false;
-            LogicList.ScrollIntoView(LogicList.SelectedItem);
+            SelectOneLogicRow(index);
             ShowLogicDetail();
         }
         _priorBusRow = null;

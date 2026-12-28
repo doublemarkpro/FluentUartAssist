@@ -32,25 +32,16 @@ public sealed partial class MainWindow
     private LogicFrame? SelectedLogic => (LogicList.SelectedItem as LogicRow)?.Frame;
     private WireDisplay LogicFormat => (WireDisplay)Math.Max(0, LogicView.SelectedIndex);
 
-    private sealed class LogicRow(LogicFrame frame, string time, Brush color, string name)
+    private sealed class LogicRow(int index, LogicFrame frame, string time, Brush color, string name)
     {
         public LogicFrame Frame => frame;
         public string Time => time;
         public string Source => name.Length == 0 ? frame.Source : $"CH{frame.Channel} {name}";
         public Brush Color => color;
         public Visibility Highlight => ShowFlash(frame.Protocol?.Valid == true && frame.Error == null);
-        public string Hint => $"{Source} · {frame.Bus} · {frame.Status} · {frame.Symbols.Length} B · {frame.Meaning}";
-        public string Preview
-        {
-            get
-            {
-                string detail = frame.Meaning != "" ? frame.Meaning + "   " : "";
-                if (frame.Category != "") detail = frame.Category + "  ·  " + detail;
-                if (frame.Status != "正常") detail = "⚠ " + frame.Status + "   " + detail;
-                if (frame.ResponseMs is double ms) detail += $"+{ms:0.###} ms   ";
-                return detail + LogicText.Render(frame, 90);
-            }
-        }
+        public string Hint => $"{Source} · {frame.Bus} · {frame.Status} · {frame.Symbols.Length} B · {frame.Meaning}\nShift 连选 · Ctrl 加选 · 右键或 Ctrl+C 复制";
+        public LogicLine Line => new(index, Time, Source, frame);
+        public string Preview => Line.Describe(90);
     }
 
     private void OpenLogic(object sender, RoutedEventArgs args)
@@ -275,7 +266,7 @@ public sealed partial class MainWindow
         }
         else _listed = report.Filter(start, end, pin, errors, "").ToArray();
         _listing = true;
-        LogicList.ItemsSource = _listed.Select(f => new LogicRow(f, $"{cap.Ms(f.Start):0.000}", _channelInk[f.Channel],
+        LogicList.ItemsSource = _listed.Select((f, index) => new LogicRow(index, f, $"{cap.Ms(f.Start):0.000}", _channelInk[f.Channel],
             _channelStyles.GetValueOrDefault(f.Channel)?.Name ?? "")).ToArray();
         int selected = keep == null ? 0 : Array.FindIndex(_listed, f => ReferenceEquals(f.Symbols, keep.Symbols));
         LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
@@ -327,9 +318,8 @@ public sealed partial class MainWindow
 
     private void JumpLogic(int index)
     {
-        if (LogicList.SelectedIndex == index) LocateLogicFrame();
-        else LogicList.SelectedIndex = index;
-        LogicList.ScrollIntoView(LogicList.SelectedItem);
+        SelectOneLogicRow(index);
+        LocateLogicFrame();
     }
 
     private void ChooseLogicEncoding(object sender, RoutedEventArgs args)
@@ -451,12 +441,20 @@ public sealed partial class MainWindow
 
     private void SelectLogicFrame(object sender, SelectionChangedEventArgs args)
     {
-        if (!_listing) LocateLogicFrame();
+        if (_listing) return;
+        if (LogicList.SelectedItems.Count == 1 && args.AddedItems.Count > 0) LocateLogicFrame();
+        else
+        {
+            // Extending or shrinking a selection for copying must not recenter the waveform.
+            ShowLogicDetail();
+            ScheduleLogicDraw();
+        }
     }
 
     private void LogicRowClicked(object sender, ItemClickEventArgs args)
     {
-        if (ReferenceEquals(LogicList.SelectedItem, args.ClickedItem)) LocateLogicFrame();
+        if (ReferenceEquals(LogicList.SelectedItem, args.ClickedItem) &&
+            !IsDown(VirtualKey.Control) && !IsDown(VirtualKey.Shift)) LocateLogicFrame();
     }
 
     private void LocateLogicFrame()
