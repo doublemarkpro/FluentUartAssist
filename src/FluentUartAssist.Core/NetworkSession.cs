@@ -180,6 +180,7 @@ public sealed class NetworkSession
 
     private async Task Broker(NetworkOptions options)
     {
+        string[] topics = MqttSubscriptions.Parse(options.Subscription);
         var factory = new MqttClientFactory();
         using var mqtt = factory.CreateMqttClient();
         var builder = new MqttClientOptionsBuilder().WithTcpServer(_host, _port)
@@ -200,11 +201,15 @@ public sealed class NetworkSession
         if (result.ResultCode != MqttClientConnectResultCode.Success) throw new IOException(result.ResultCode.ToString());
         try
         {
-            if (!string.IsNullOrWhiteSpace(options.Subscription))
+            if (topics.Length > 0)
             {
-                var sub = await mqtt.SubscribeAsync(factory.CreateSubscribeOptionsBuilder()
-                    .WithTopicFilter(options.Subscription).Build(), _token);
-                if (sub.Items.Any(i => (int)i.ResultCode >= 128)) throw new IOException("服务器拒绝订阅，请检查主题和权限。");
+                var request = factory.CreateSubscribeOptionsBuilder();
+                foreach (string topic in topics) request.WithTopicFilter(topic);
+                var sub = await mqtt.SubscribeAsync(request.Build(), _token);
+                if (sub.Items.Count != topics.Length) throw new IOException("订阅确认数量不符，已断开连接。");
+                foreach (var item in sub.Items)
+                    if ((int)item.ResultCode >= 128)
+                        throw new IOException($"服务器拒绝订阅「{item.TopicFilter.Topic}」，请检查主题和权限。");
             }
             _mqtt = mqtt;
             _ready.TrySetResult();

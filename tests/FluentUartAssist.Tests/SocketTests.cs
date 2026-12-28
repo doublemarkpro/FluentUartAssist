@@ -79,7 +79,31 @@ public class SocketTests
     }
 
     [Fact]
-    public async Task MqttSubscribePublishBinaryOnLoopback()
+    public void SubscriptionLinesKeepOrderAndPunctuation()
+    {
+        var topics = MqttSubscriptions.Parse(" station/+ \r\n\rstation/+\rStation/+\n中文/1,2;3\r/+/+/status\rstation/#");
+        Assert.Equal(new[] { "station/+", "Station/+", "中文/1,2;3", "/+/+/status", "station/#" }, topics);
+        Assert.Empty(MqttSubscriptions.Parse("\r \r\n  "));
+        Assert.Equal("#", Assert.Single(MqttSubscriptions.Parse("#")));
+        Assert.Throws<ArgumentException>(() => MqttSubscriptions.Parse(new string('中', 22000)));
+    }
+
+    [Theory]
+    [InlineData("dev/#/temp")]
+    [InlineData("dev/te+")]
+    [InlineData("+abc")]
+    [InlineData("a#")]
+    [InlineData("a/\0")]
+    public void InvalidSubscriptionsReportOriginalLine(string filter)
+    {
+        var error = Assert.Throws<ArgumentException>(() => MqttSubscriptions.Parse("one\r\n\n" + filter));
+        Assert.Contains("第 3 行", error.Message);
+    }
+
+    [Theory]
+    [InlineData("station/+")]
+    [InlineData("station/+\r\nsensor/#\nstation/+\rhome/status")]
+    public async Task MqttSubscribePublishBinaryOnLoopback(string subscriptions)
     {
         using var reserve = new TcpListener(IPAddress.Loopback, 0);
         reserve.Start();
@@ -91,7 +115,7 @@ public class SocketTests
             .WithDefaultEndpointPort(port).Build());
         await broker.StartAsync();
         using var cancel = new CancellationTokenSource(10000);
-        var mqtt = new NetworkSession(new(NetworkMode.Mqtt, Host, port, Subscription: "station/+"), cancel.Token);
+        var mqtt = new NetworkSession(new(NetworkMode.Mqtt, Host, port, Subscription: subscriptions), cancel.Token);
         try
         {
             await mqtt.Ready;
@@ -105,6 +129,16 @@ public class SocketTests
             Assert.True(message.Matches(Direction.RX, "station/A"));
             Assert.Equal("01 00 FF", message.Body);
             Assert.Equal("3 B", message.Size);
+            if (subscriptions.Contains('\n'))
+            {
+                await mqtt.SendAsync([0], "other/status");
+                await mqtt.SendAsync([2], "sensor/A/voltage");
+                await mqtt.SendAsync([3], "home/status");
+                await Until(() => mqtt.Received >= 5, cancel.Token);
+                var received = mqtt.Drain().Where(e => e.Direction == Direction.RX).ToArray();
+                Assert.Equal(new[] { "sensor/A/voltage", "home/status" }, received.Select(e => e.Endpoint));
+                Assert.Equal(5, mqtt.Received);
+            }
         }
         finally
         {

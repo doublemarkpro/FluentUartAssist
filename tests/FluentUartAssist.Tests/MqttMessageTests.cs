@@ -44,6 +44,49 @@ public class MqttMessageTests
     }
 
     [Fact]
+    public void ParsedFieldsRetainTypesPathsAndOriginalNumbers()
+    {
+        const string json = """{"dev":"温度计","data":{"v":3.310,"ok":true,"v":1e-8},"pins":[{"a.b":null},"x\n中文"]}""";
+        var message = Receive("\uFEFF" + json);
+        var doc = Assert.IsType<MqttJsonDocument>(message.ParseJson());
+        Assert.Equal("\uFEFF" + json, message.Body);
+        Assert.Equal(new[] { "3.310", "1e-8" }, doc.Fields.Where(x => x.Path == "$.data.v").Select(x => x.Value));
+        Assert.Equal("布尔", doc.Fields.Single(x => x.Name == "ok").Type);
+        var data = doc.Fields.Single(x => x.Name == "data");
+        Assert.Equal(3, data.Count);
+        data.Toggle();
+        Assert.DoesNotContain(doc.Fields, x => x.Name == "ok");
+        doc.Fields.Single(x => x.Path == "$.pins[0]").Toggle();
+        var child = doc.Fields.Single(x => x.Name == "a.b");
+        Assert.Equal("$.pins[0][\"a.b\"]", child.Path);
+        Assert.Equal("null", child.Value);
+        var text = doc.Fields.Single(x => x.Path == "$.pins[1]");
+        Assert.Equal("x\n中文", text.Value);
+        Assert.Equal(@"x\n中文", text.Display);
+        Assert.Equal(1, text.Depth);
+        data.Toggle();
+        Assert.Equal("true", doc.Fields.Single(x => x.Name == "ok").Display);
+    }
+
+    [Fact]
+    public void ArrayRootEmptyStructuresAndOversizeInputsHaveSafeViews()
+    {
+        var items = Receive("""[{"id":1},[],{}]""").ParseJson()!.Fields.ToArray();
+        Assert.Equal("$[0].id", items[1].Path);
+        Assert.Equal("数组", items[2].Type);
+        Assert.Equal("对象", items[3].Type);
+        Assert.Equal("[]", Assert.Single(Receive("[]").ParseJson()!.Fields).Value);
+        var array = Receive("{\"data\":[" + string.Join(",", Enumerable.Range(0, 500)) + "]}").ParseJson()!;
+        var head = Assert.Single(array.Fields);
+        Assert.False(head.Expanded);
+        head.Toggle();
+        Assert.Equal("499", array.Fields.Last().Value);
+        Assert.Null(Receive(new string('[', 33) + new string(']', 33)).ParseJson());
+        Assert.Null(Receive("plain text").ParseJson());
+        Assert.Null(Receive("""{"text":"\uD800"}""").ParseJson());
+    }
+
+    [Fact]
     public void DecodesEachMessageIndependentlyAndKeepsEmptyPublishesDistinctFromNotices()
     {
         var tx = new NetworkEvent(Time, "sensor/temp", Direction.TX, Charset.Gbk.EncodingFor().GetBytes("测试\0"), "");

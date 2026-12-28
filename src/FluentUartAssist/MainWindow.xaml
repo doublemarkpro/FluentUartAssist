@@ -2365,10 +2365,16 @@
                             <PasswordBox x:Name="NetPassword" Grid.Column="1" MaxLength="1024" PlaceholderText="密码（不保存）"/>
                             <CheckBox x:Name="NetTls" Grid.Column="2" Content="TLS" MinWidth="0"/>
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,1.12*,Auto" ColumnSpacing="8">
                             <TextBox x:Name="NetClientId" PlaceholderText="客户端 ID（可选）" AutomationProperties.Name="客户端 ID，留空自动生成" MaxLength="128" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                             <TextBlock Text="订阅主题" Grid.Column="1" VerticalAlignment="Center"/>
-                            <TextBox x:Name="NetSub" Grid.Column="2" Text="device/#" MaxLength="1024" PlaceholderText="订阅主题（可选）" AutomationProperties.Name="订阅主题" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            <TextBox x:Name="NetSub" Grid.Column="2" Text="device/#" PlaceholderText="可选，留空仅发布" AutomationProperties.Name="订阅主题" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            <Button x:Name="MqttSubscriptionsButton" Grid.Column="3" Click="EditMqttSubscriptions" ToolTipService.ToolTip="查看或编辑多个订阅主题，每行一个">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE8FD;" FontSize="14"/>
+                                    <TextBlock x:Name="MqttTopicCount" Text="多主题"/>
+                                </StackPanel>
+                            </Button>
                         </Grid>
                     </Grid>
                 </Grid>
@@ -2453,12 +2459,40 @@
                             <TextBlock x:Name="MqttTime" FontFamily="Consolas" VerticalAlignment="Center" FontSize="14"/>
                             <TextBlock x:Name="MqttTopic" Grid.Column="1" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             <TextBlock x:Name="MqttSize" Grid.Column="2" Style="{StaticResource Caption}"/>
-                            <ToggleButton x:Name="MqttJson" Grid.Column="3" Content="JSON" MinHeight="26" Padding="8,2"
-                                          Click="ToggleMqttJson" ToolTipService.ToolTip="切换 JSON 缩进和原文"/>
+                            <ComboBox x:Name="MqttView" Grid.Column="3" Width="122" Visibility="Collapsed" ItemTemplate="{StaticResource ChoiceLabel}"
+                                      AutomationProperties.Name="JSON 查看方式" ToolTipService.ToolTip="字段解析、JSON 缩进或消息原文"/>
                         </Grid>
                         <TextBox x:Name="MqttText" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto" VerticalAlignment="Stretch" VerticalContentAlignment="Top"
                                  FontFamily="Consolas, Microsoft YaHei UI" FontSize="14" AutomationProperties.Name="消息正文"/>
+                        <ListView x:Name="MqttFields" Grid.Row="1" Visibility="Collapsed" SelectionMode="None" IsItemClickEnabled="True"
+                                  ItemClick="InspectMqttField" AutomationProperties.Name="JSON 字段列表" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                  BorderThickness="1" CornerRadius="5" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem" BasedOn="{StaticResource FieldItem}">
+                                    <Setter Property="MinHeight" Value="30"/>
+                                    <Setter Property="Padding" Value="6,0,10,0"/>
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="1.1*,1.4*,60,28" ColumnSpacing="8" ContextRequested="MqttFieldContext"
+                                          BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                        <Grid ColumnDefinitions="18,*" Margin="{Binding Indent}" ToolTipService.ToolTip="{Binding Path}">
+                                            <FontIcon Glyph="{Binding Chevron}" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="13"/>
+                                        </Grid>
+                                        <TextBlock Grid.Column="1" Text="{Binding Display}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="14"
+                                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Type}" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
+                                        <Button Grid.Column="3" Click="CopyMqttField" Padding="0" Width="28" Height="28" MinHeight="0" MinWidth="0"
+                                                Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="复制字段值" AutomationProperties.Name="复制字段值">
+                                            <FontIcon Glyph="&#xE8C8;" FontSize="13"/>
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
                     </Grid>
                     <TextBlock x:Name="MqttNoMatches" Grid.Row="1" Style="{StaticResource Caption}" HorizontalAlignment="Center"
                                Visibility="Collapsed" Text="没有匹配的消息，请调整方向或搜索内容"/>

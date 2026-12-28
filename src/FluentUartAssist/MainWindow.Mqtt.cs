@@ -12,7 +12,7 @@ public sealed partial class MainWindow
     private ObservableCollection<MqttMessage> _mqttRows = [];
     private MqttMessage[] _mqttSnapshot = [];
     private MqttMessage? _mqttSelected;
-    private string? _mqttJson;
+    private MqttJsonDocument? _mqttJson;
     private string _mqttDisplay = "";
     private int _mqttFormat = -1;
     private long _mqttPending;
@@ -25,6 +25,9 @@ public sealed partial class MainWindow
         MqttList.ItemsSource = _mqttRows;
         MqttDirection.ItemsSource = new[] { "全部", "接收", "发送" };
         MqttDirection.SelectedIndex = 0;
+        MqttView.ItemsSource = new[] { "字段解析", "JSON 缩进", "原文" };
+        MqttView.SelectedIndex = 0;
+        MqttView.SelectionChanged += (_, _) => ShowMqttContent();
         MqttDirection.SelectionChanged += (_, _) => RefreshMqtt(false);
         MqttSearch.TextChanged += (_, _) => RefreshMqtt(false);
         NetFreeze.Checked += (_, _) => UpdateMqttFooter();
@@ -53,7 +56,7 @@ public sealed partial class MainWindow
         NetParse.IsEnabled = !mqtt || (detail ? _mqttSelected!.Entry.Bytes : _netLatest) is { Length: > 0 };
         ToolTipService.SetToolTip(NetParse, mqtt ? (detail ? "使用这条消息的原始字节" : "使用当前列表最后一条接收消息的原始字节")
             : "复制最后一个接收块到解析框，TCP 读取块可能只包含部分帧");
-        ToolTipService.SetToolTip(NetCopy, mqtt ? (detail ? "复制选中文字或当前显示的正文" : "复制当前筛选结果，包含时间、方向、主题和完整正文")
+        ToolTipService.SetToolTip(NetCopy, mqtt ? (detail ? "字段视图复制完整 JSON，文本视图复制选中文字或全文" : "复制当前筛选结果，包含时间、方向、主题和完整正文")
             : "复制选中文字或全部日志");
         ToolTipService.SetToolTip(NetHint, mqtt ? "MQTT 3.1.1 · QoS 0 · 更换订阅主题需重新连接" : null);
         if (!mqtt)
@@ -84,6 +87,7 @@ public sealed partial class MainWindow
         _netMqtt = NetKind == NetworkMode.Mqtt;
         _mqttSelected = null;
         _mqttJson = null;
+        MqttFields.ItemsSource = null;
         _mqttPending = 0;
         _mqttSnapshot = [];
         _mqttRows.Clear();
@@ -153,7 +157,9 @@ public sealed partial class MainWindow
 
     private void OpenMessage(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is MqttMessage row) DisplayMessage(row);
+        if (e.ClickedItem is not MqttMessage row) return;
+        MqttView.SelectedIndex = 0;
+        DisplayMessage(row);
     }
 
     private void DisplayMessage(MqttMessage row)
@@ -168,11 +174,10 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(MqttTopic, row.Topic);
         MqttSize.Text = row.Size;
         var message = _mqttFormat == NetFormat.SelectedIndex ? row : DecodeMqtt(row.Entry);
-        _mqttJson = message.PrettyJson();
-        MqttJson.Visibility = ShowFlash(_mqttJson != null);
-        MqttJson.IsChecked = _mqttJson != null;
+        _mqttJson = message.ParseJson();
+        MqttView.Visibility = ShowFlash(_mqttJson != null);
         SetNetworkLogLayout();
-        SetMqttText(_mqttJson ?? message.Body);
+        ShowMqttContent();
     }
 
     private void SetMqttText(string value)
@@ -184,10 +189,22 @@ public sealed partial class MainWindow
         FindScroll(MqttText)?.ChangeView(null, 0, null, true);
     }
 
-    private void ToggleMqttJson(object sender, RoutedEventArgs args)
+    private void ShowMqttContent()
     {
-        if (_mqttSelected != null)
-            SetMqttText(MqttJson.IsChecked == true && _mqttJson != null ? _mqttJson : DecodeMqtt(_mqttSelected.Entry).Body);
+        if (_mqttSelected == null) return;
+        bool fields = _mqttJson != null && MqttView.SelectedIndex == 0;
+        MqttFields.Visibility = ShowFlash(fields);
+        MqttText.Visibility = ShowFlash(!fields);
+        if (fields)
+        {
+            SetMqttText("");
+            ShowMqttFields();
+        }
+        else
+        {
+            MqttFields.ItemsSource = null;
+            SetMqttText(_mqttJson != null && MqttView.SelectedIndex == 1 ? _mqttJson.Formatted : DecodeMqtt(_mqttSelected.Entry).Body);
+        }
     }
 
     private void StepMessage(object sender, RoutedEventArgs args)
@@ -202,6 +219,7 @@ public sealed partial class MainWindow
         if (_mqttSelected is not { } selected) return;
         _mqttSelected = null;
         _mqttJson = null;
+        MqttFields.ItemsSource = null;
         _mqttDisplay = MqttText.Text = "";
         if (_mqttPending > 0) NetFreeze.IsChecked = true;
         SetNetworkLogLayout();
@@ -219,6 +237,7 @@ public sealed partial class MainWindow
     private void CopyMqttView()
     {
         if (_mqttSelected == null) CopyValue(string.Join("\r\n", _mqttRows.Select(row => row.LogLine)));
+        else if (_mqttJson != null && MqttView.SelectedIndex == 0) CopyValue(_mqttJson.Formatted);
         else CopyValue(MqttText.SelectionLength > 0 ? MqttText.SelectedText : _mqttDisplay);
     }
 

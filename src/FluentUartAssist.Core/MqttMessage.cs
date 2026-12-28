@@ -44,15 +44,20 @@ public sealed class MqttMessage
         (Entry.Endpoint.Contains(search, StringComparison.OrdinalIgnoreCase) ||
          Body.Contains(search, StringComparison.OrdinalIgnoreCase));
 
-    public string? PrettyJson()
+    public string? PrettyJson() => ParseJson()?.Formatted;
+
+    public MqttJsonDocument? ParseJson()
     {
         // Bound indentation costs on untrusted messages. Always retain the original text and bytes.
-        if (Entry.Direction == null || Body.Length > 128 * 1024 ||
-            Body.AsSpan().TrimStart() is not ['{' or '[', ..]) return null;
+        if (Entry.Direction == null || Body.Length > 128 * 1024) return null;
+        var input = Body.AsMemory();
+        if (input.Span is ['\uFEFF', ..]) input = input[1..];
+        if (input.Span.TrimStart() is not ['{' or '[', ..]) return null;
         try
         {
-            using var doc = JsonDocument.Parse(Body, new JsonDocumentOptions { MaxDepth = 32 });
-            return JsonSerializer.Serialize(doc.RootElement, Indented);
+            using var doc = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 32 });
+            string formatted = JsonSerializer.Serialize(doc.RootElement, Indented);
+            return new(doc.RootElement.Clone(), formatted);
         }
         catch (JsonException) { return null; }
         catch (InvalidOperationException) { return null; }

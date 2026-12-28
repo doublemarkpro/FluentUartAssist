@@ -2,7 +2,7 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.29.0 更新说明](docs/发布说明-2.29.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.30.0 更新说明](docs/发布说明-2.30.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -49,7 +49,7 @@ TEMP=24.6,HUM=52.3
 
 ## 网络调试
 
-MQTT 按条显示时间、方向、主题、字节数和正文摘要。可筛选接收或发送、搜索完整正文，点击消息查看 JSON 缩进或原文，右键可复制单条消息并送入协议解析。
+MQTT 支持单主题和多主题订阅。点「多主题」每行填写一个主题，应用后连接。收发记录可按方向筛选、搜索完整正文。点开 JSON 消息自动显示字段、值和类型，可展开对象和数组，复制字段值或路径，并切回 JSON 缩进或原文。
 
 用一个窗口把 UDP 数据报发回本机，检查编码、行尾和报文长度。无需另外启动服务端。
 
@@ -243,7 +243,7 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.29.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.30.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

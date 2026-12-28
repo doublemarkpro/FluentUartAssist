@@ -120,7 +120,8 @@ public sealed partial class MainWindow
             if (mode == NetworkMode.Mqtt && NetTls.IsChecked != true && NetPassword.Password.Length > 0 &&
                 !await ConfirmNetwork("未启用 TLS", "用户名与密码将以明文传输。请确认仅在可信网络调试。", "继续连接")) return;
             if (_closed || _exiting) return;
-            var options = new NetworkOptions(mode, NetHost.Text.Trim(), remote, NetBind.Text.Trim(), local, NetSub.Text.Trim(),
+            string subscription = mode == NetworkMode.Mqtt ? string.Join("\n", MqttSubscriptions.Parse(SubscriptionText)) : "";
+            var options = new NetworkOptions(mode, NetHost.Text.Trim(), remote, NetBind.Text.Trim(), local, subscription,
                 NetUser.Text, mode == NetworkMode.Mqtt ? NetPassword.Password : "", NetTls.IsChecked == true, NetClientId.Text.Trim());
             if (mode == NetworkMode.Mqtt) NetPassword.Password = "";
             _netLifetime = RunNetwork(options);
