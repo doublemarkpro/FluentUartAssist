@@ -40,6 +40,7 @@ public sealed record Preferences
     public CaptureRetention Retention { get; init; } = new();
     public DslSizeReference? LastDslSize { get; init; }
     public SamplingSettings? Sampling { get; init; }
+    public Dictionary<int, string>? SamplingNames { get; init; }
     public DecoderSettings? Decoders { get; init; }
     public CaptureFormat CaptureMode { get; init; }
     public TerminalStyle Terminal { get; init; } = new();
@@ -78,6 +79,9 @@ public sealed record Preferences
             return p with
             {
                 SessionName = name.Length <= 24 && !name.Any(char.IsControl) ? name : "",
+                SamplingNames = p.SamplingNames?.Where(pair => pair.Key is >= 0 and < 16 &&
+                    pair.Value is { Length: > 0 and <= 64 } && !string.IsNullOrWhiteSpace(pair.Value) &&
+                    !pair.Value.Any(char.IsControl)).ToDictionary(),
                 CaptureFolder = Path.IsPathFullyQualified(p.CaptureFolder.AsSpan()) ? p.CaptureFolder : "",
                 LogicFolder = Path.IsPathFullyQualified(p.LogicFolder.AsSpan()) ? p.LogicFolder : "",
                 Retention = p.Retention is { Valid: true } ? p.Retention : new(),

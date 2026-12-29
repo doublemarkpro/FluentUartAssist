@@ -50,7 +50,8 @@ public sealed partial class MainWindow
         else HidePulse();
     }
 
-    private async Task OpenSeries(string file, CancellationToken token, LogicViewport? previous = null, bool fresh = false)
+    private async Task OpenSeries(string file, CancellationToken token, LogicViewport? previous = null,
+        CaptureOrigin origin = CaptureOrigin.File)
     {
         var series = await Task.Run(() => LogicSeries.Open(file, token), token);
         try
@@ -60,8 +61,8 @@ public sealed partial class MainWindow
             if (_closed || _exiting || token.IsCancellationRequested) return;
             SetTimeline(null);
             var cap = series.Timeline();
-            InstallCapture("", cap, LogicReport.Prepare(cap, _logic), series: series, overview: overview);
-            if (fresh) _freshStream = series;
+            InstallCapture("", cap, LogicReport.Prepare(cap, _logic), series: series, overview: overview, origin: origin);
+            if (origin == CaptureOrigin.Acquisition) _freshStream = series;
             if (previous is { } view && view.Right <= series.Count) (_left, _right) = view;
             LogicFile.Text = Path.GetFileName(file);
             ToolTipService.SetToolTip(LogicFile, file);

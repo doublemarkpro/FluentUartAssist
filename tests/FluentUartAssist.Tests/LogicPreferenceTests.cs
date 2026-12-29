@@ -7,6 +7,55 @@ namespace FluentUartAssist.Tests;
 public class LogicPreferenceTests
 {
     [Fact]
+    public void SamplingNamesFollowPhysicalPinsAcrossRestartsEvenWhenDisabled()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            // A profile change can temporarily remove a named pin from the active set.
+            var settings = new SamplingSettings(3, new AcquisitionTiming().Settings(), [new(7)],
+                1, 0, 1, false, 2, 25, false);
+            LocalFiles.Save(path, new Preferences
+            {
+                Sampling = settings,
+                SamplingNames = new() { [7] = "模块 TX", [2] = "唤醒", [15] = "复位" }
+            });
+            var saved = Preferences.Load(path);
+            Assert.Equal(7, Assert.Single(saved.Sampling!.Pins).Id);
+            Assert.Equal("模块 TX", saved.SamplingNames![7]);
+            Assert.Equal("复位", saved.SamplingNames[15]);
+            saved.SamplingNames.Remove(7);
+            LocalFiles.Save(path, saved);
+            var restored = Preferences.Load(path).SamplingNames!;
+            Assert.False(restored.ContainsKey(7));
+            Assert.Equal("唤醒", restored[2]);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void InvalidSamplingNamesDoNotDiscardOtherPreferences()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            LocalFiles.Save(path, new Preferences
+            {
+                SessionName = "测试",
+                SamplingNames = new()
+                {
+                    [-1] = "负数", [0] = "RX", [1] = " ", [2] = "a\nb", [3] = new string('a', 65),
+                    [4] = null!, [16] = "越界"
+                }
+            });
+            var saved = Preferences.Load(path);
+            Assert.Equal("测试", saved.SessionName);
+            Assert.Equal("RX", Assert.Single(saved.SamplingNames!).Value);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void ModeSwitchKeepsIndependentDepthRateAndDurationAfterRestart()
     {
         var profile = SampleProfile.Options[^1];

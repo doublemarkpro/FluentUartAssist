@@ -67,6 +67,7 @@ public sealed partial class MainWindow : Window
         DateStyle.SelectedIndex = _style.FullDate ? 0 : 1;
         _captureFolder = saved.CaptureFolder;
         _savedSampling = saved.Sampling;
+        _samplingNames = saved.SamplingNames ?? [];
         _savedDecoders = saved.Decoders;
         CleanStreamCache.IsChecked = saved.CleanStreamAfterSave;
         _lastDslSize = saved.LastDslSize;
@@ -254,6 +255,7 @@ public sealed partial class MainWindow : Window
             Retention = _retention,
             CleanStreamAfterSave = CleanStreamCache.IsChecked == true, LastDslSize = _lastDslSize,
             Sampling = SamplingPreferences(), Decoders = _savedDecoders,
+            SamplingNames = _samplingNames.Count == 0 ? null : _samplingNames,
             CaptureFolder = _captureFolder, CaptureMode = (CaptureFormat)CaptureMode.SelectedIndex,
             IconOnly = _iconOnly, PageOrder = string.Join(",", _pageOrder),
             ToolWidth = _toolWidth, ToolOrder = string.Join(",", _order),

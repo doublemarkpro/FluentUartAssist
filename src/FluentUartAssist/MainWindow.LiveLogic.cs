@@ -166,7 +166,8 @@ public sealed partial class MainWindow
             (strip.FullHistory ? "全程 " : "视窗 ") + LiveDuration(span));
         if (LogicLayout.Visibility != Visibility.Visible || LiveCanvas.XamlRoot == null) return;
 
-        const double left = 46, top = 26;
+        const double top = 26;
+        double left = strip.Pins.Any(_samplingNames.ContainsKey) ? Math.Clamp(LiveCanvas.ActualWidth * .2, 46, Axis) : 46;
         double width = LiveCanvas.ActualWidth - left - 4, height = LiveCanvas.ActualHeight - top;
         if (width < 20 || height < strip.Pins.Length * 6) return;
         LiveCanvas.Children.Clear();
@@ -193,7 +194,17 @@ public sealed partial class MainWindow
             var color = brush.Color;
             colors[i] = 0xff000000u | (uint)color.R << 16 | (uint)color.G << 8 | color.B;
             double h = height / strip.Pins.Length;
-            if (h >= 14) Mark(LiveCanvas, $"CH{pin}", 0, top + h * (i + .5) - 8, left - 2, brush);
+            if (h >= 14)
+            {
+                double y = top + h * (i + .5) - 8;
+                var name = _samplingNames.GetValueOrDefault(pin);
+                if (name != null && h >= 36)
+                {
+                    Mark(LiveCanvas, $"CH{pin}", 0, y - 9, left - 4, brush);
+                    Mark(LiveCanvas, name, 0, y + 9, left - 4, ink);
+                }
+                else Mark(LiveCanvas, name == null ? $"CH{pin}" : $"CH{pin} · {name}", 0, y, left - 4, brush);
+            }
             Band(LiveCanvas, ink, 0, top + i * h, left + width, 1, .12);
         }
         double scale = LiveCanvas.XamlRoot.RasterizationScale;

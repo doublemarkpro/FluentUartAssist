@@ -140,8 +140,10 @@ public sealed partial class MainWindow
         });
     }
 
+    private enum CaptureOrigin { File, Acquisition, Interrupted }
+
     private void InstallCapture(string path, LogicCapture cap, LogicReport report, LogicPresentation? view = null,
-        LogicSeries? series = null, LiveStrip? overview = null)
+        LogicSeries? series = null, LiveStrip? overview = null, CaptureOrigin origin = CaptureOrigin.File)
     {
         SampleFailure.IsOpen = false;
         DslResult.IsOpen = false;
@@ -159,7 +161,7 @@ public sealed partial class MainWindow
             ToggleLogicPane(this, new());
         SizeLogicToolbar();
         CancelLogicClick();
-        RestorePresentation(view);
+        RestorePresentation(view, origin != CaptureOrigin.File);
         _logicPath = path;
         if (!ReferenceEquals(_logic?.Plan, report.Plan)) _profileIndex = 0;
         report = RestoreDecoders(cap, report);
@@ -267,7 +269,7 @@ public sealed partial class MainWindow
         else _listed = report.Filter(start, end, pin, errors, "").ToArray();
         _listing = true;
         LogicList.ItemsSource = _listed.Select((f, index) => new LogicRow(index, f, $"{cap.Ms(f.Start):0.000}", _channelInk[f.Channel],
-            _channelStyles.GetValueOrDefault(f.Channel)?.Name ?? "")).ToArray();
+            ChannelAlias(f.Channel))).ToArray();
         int selected = keep == null ? 0 : Array.FindIndex(_listed, f => ReferenceEquals(f.Symbols, keep.Symbols));
         LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
         if (keep != null && selected >= 0)

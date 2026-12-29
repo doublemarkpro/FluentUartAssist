@@ -399,11 +399,12 @@ public sealed partial class MainWindow
             {
                 failure = ex.Message;
             }
+            var origin = failure == null ? CaptureOrigin.Acquisition : CaptureOrigin.Interrupted;
             if (!_exiting && !_closed && session.SeriesFile is string index && session.Saved > 0)
             {
                 _liveTimer.Stop();
                 var view = _shownStrip is { FullHistory: false } strip ? strip.StoppedView(strip.End) : (LogicViewport?)null;
-                await OpenSeries(index, CancellationToken.None, view, fresh: failure == null);
+                await OpenSeries(index, CancellationToken.None, view, origin);
                 if (failure == null && stop.IsCancellationRequested) status = $"已手动停止 · 保存 {session.Saved} 段";
                 lastFooter = LogicFooter.Text;
                 installed = true;
@@ -417,7 +418,7 @@ public sealed partial class MainWindow
                 if (!_exiting && !_closed)
                 {
                     SetTimeline(null);
-                    InstallCapture(path, cap, LogicReport.Prepare(cap, _logic));
+                    InstallCapture(path, cap, LogicReport.Prepare(cap, _logic), origin: origin);
                     installed = true;
                     if (session.StoppedCapture != null && _shownStrip != null)
                         (_left, _right) = _shownStrip.StoppedView(cap.Count);

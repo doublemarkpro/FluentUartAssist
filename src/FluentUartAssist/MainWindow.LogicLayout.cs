@@ -28,6 +28,9 @@ public sealed partial class LogicHeightGrip : Grid
 public sealed partial class MainWindow
 {
     private readonly Dictionary<int, ChannelStyle> _channelStyles = [];
+    // Hardware aliases belong to the session, even when a pin is temporarily disabled.
+    private readonly Dictionary<int, string> _samplingNames;
+    private bool _useSamplingNames;
     private double? _waveSplit;
     private int _resizePin;
     private int _resizeHeight;
@@ -35,7 +38,13 @@ public sealed partial class MainWindow
     private int DefaultChannelHeight => _logic is { Pending: true } && _visiblePins.Count > 0
         ? Math.Clamp((int)(LogicScroll.ActualHeight / _visiblePins.Count), 57, ChannelStyle.Maximum) : 57;
     private double ChannelHeight(int pin) => _channelStyles.GetValueOrDefault(pin)?.Height ?? DefaultChannelHeight;
-    private ChannelStyle StyleOf(int pin) => _channelStyles.TryGetValue(pin, out var style) ? style : new(pin, Height: DefaultChannelHeight);
+    private string ChannelAlias(int pin) => _channelStyles.GetValueOrDefault(pin)?.Name ??
+        (_useSamplingNames ? _samplingNames.GetValueOrDefault(pin, "") : "");
+    private ChannelStyle StyleOf(int pin) => _channelStyles.TryGetValue(pin, out var style) ? style :
+        new(pin, ChannelAlias(pin), Height: DefaultChannelHeight);
+    private ChannelStyle[] ProjectChannelStyles() => _logicOrder
+        .Where(pin => _channelStyles.ContainsKey(pin) || _useSamplingNames && _samplingNames.ContainsKey(pin))
+        .Select(StyleOf).ToArray();
     private SolidColorBrush ChannelBrush(int pin) =>
         StyleOf(pin).Rgb is uint rgb ? new(ColorOf(rgb)) : LogicBrush(pin);
 
@@ -65,8 +74,9 @@ public sealed partial class MainWindow
         return _byPin.TryGetValue(channel.Id, out var group) ? group[0].Bus : "";
     }
 
-    private void RestorePresentation(LogicPresentation? view)
+    private void RestorePresentation(LogicPresentation? view, bool useSamplingNames)
     {
+        _useSamplingNames = useSamplingNames;
         _channelStyles.Clear();
         if (view != null) foreach (var style in view.Channels) _channelStyles.Add(style.Pin, style);
         _channelInk.Clear();
@@ -122,6 +132,13 @@ public sealed partial class MainWindow
             int size = double.IsFinite(height.Value) ? (int)Math.Round(height.Value) : initial.Height;
             string alias = string.Concat(name.Text.Where(c => !char.IsControl(c))).Trim();
             _channelStyles[pin] = new(pin, alias, rgb, Math.Clamp(size, ChannelStyle.Minimum, ChannelStyle.Maximum), initial.Flip);
+        }
+        var edited = _channelStyles.GetValueOrDefault(pin)?.Name ?? "";
+        if (pin is >= 0 and < 16 && (edited != initial.Name || _useSamplingNames))
+        {
+            if (edited.Length == 0) _samplingNames.Remove(pin);
+            else _samplingNames[pin] = edited;
+            SavePreferences();
         }
         RefreshChannelInk();
         ListLogic(keep: SelectedLogic);
