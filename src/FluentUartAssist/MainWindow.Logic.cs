@@ -268,8 +268,9 @@ public sealed partial class MainWindow
         }
         else _listed = report.Filter(start, end, pin, errors, "").ToArray();
         _listing = true;
+        var names = cap.Channels.ToDictionary(c => c.Id, NamedChannel);
         LogicList.ItemsSource = _listed.Select((f, index) => new LogicRow(index, f, $"{cap.Ms(f.Start):0.000}", _channelInk[f.Channel],
-            ChannelAlias(f.Channel))).ToArray();
+            names[f.Channel])).ToArray();
         int selected = keep == null ? 0 : Array.FindIndex(_listed, f => ReferenceEquals(f.Symbols, keep.Symbols));
         LogicList.SelectedIndex = _listed.Length > 0 ? Math.Max(0, selected) : -1;
         if (keep != null && selected >= 0)

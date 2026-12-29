@@ -141,7 +141,7 @@ public sealed record LogicCapture(long Rate, long Count, LogicChannel[] Channels
                 if (done != percent) progress?.Report(percent = done);
             }
             if (pos < count) throw new InvalidDataException($"CH{index} 数据不完整。");
-            string name = fields.GetValueOrDefault($"probe{index}") ?? "";
+            string name = fields.GetValueOrDefault($"probe{index}")?.Replace("\\\\", "\\") ?? "";
             channels.Add(new(index, name[..Math.Min(name.Length, 80)], initial, edges.ToArray()));
         }
         if (channels.Count != probes) throw new InvalidDataException("DSL 通道数量与数据块不符。");

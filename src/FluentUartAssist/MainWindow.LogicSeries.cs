@@ -321,10 +321,12 @@ public sealed partial class MainWindow
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     { warning = "已保留分段缓存。" + ex.Message; }
                 }
+                // Snapshot the names on the UI thread, including hidden pins. Bus hints are not channel names.
+                var aliases = capture.Channels.ToDictionary(c => c.Id, c => ChannelAlias(c.Id));
                 var progress = BeginDslProgress(activity, path, token);
                 long edges = await Task.Run(() => series != null
-                    ? LogicDsl.Save(path, series, view, true, progress, token)
-                    : LogicDsl.Save(path, capture, view, true, progress, token), token);
+                    ? LogicDsl.Save(path, series, view, true, progress, token, aliases)
+                    : LogicDsl.Save(path, capture, view, true, progress, token, aliases), token);
                 bool dense = edges > LogicCapture.EdgeLimit;
                 if (_closed || _exiting) return;
                 string size = "大小未知", cleaned = "";

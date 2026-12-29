@@ -68,15 +68,15 @@ public static class LogicDsl
     // Return the edge count so a dense recording can be shared with DSView even
     // when it would exceed the in-memory edge budget of our ordinary DSL reader.
     public static long Save(string path, LogicCapture capture, LogicViewport view, bool overwrite = false,
-        IProgress<int>? progress = null, CancellationToken token = default) =>
-        Export(path, capture, null, view, overwrite, progress, token);
+        IProgress<int>? progress = null, CancellationToken token = default, IReadOnlyDictionary<int, string>? aliases = null) =>
+        Export(path, capture, null, view, overwrite, progress, token, aliases);
 
     public static long Save(string path, LogicSeries series, LogicViewport view, bool overwrite = false,
-        IProgress<int>? progress = null, CancellationToken token = default) =>
-        Export(path, series.Timeline(), series, view, overwrite, progress, token);
+        IProgress<int>? progress = null, CancellationToken token = default, IReadOnlyDictionary<int, string>? aliases = null) =>
+        Export(path, series.Timeline(), series, view, overwrite, progress, token, aliases);
 
     private static long Export(string path, LogicCapture capture, LogicSeries? series, LogicViewport view,
-        bool overwrite, IProgress<int>? progress, CancellationToken token)
+        bool overwrite, IProgress<int>? progress, CancellationToken token, IReadOnlyDictionary<int, string>? aliases)
     {
         token.ThrowIfCancellationRequested();
         if (view.Left < 0 || view.Right > capture.Count || view.Right <= view.Left)
@@ -103,7 +103,9 @@ public static class LogicDsl
         progress?.Report(0);
         Write(path, overwrite, token, zip =>
         {
-            Header(zip, capture.Rate, view.Width, view.Left, trigger, blocks, channels.Select(c => (c.Id, c.Name)));
+            Header(zip, capture.Rate, view.Width, view.Left, trigger, blocks, channels.Select(c =>
+                (c.Id, aliases != null && aliases.TryGetValue(c.Id, out var name) && !string.IsNullOrWhiteSpace(name)
+                    ? name : c.Name)));
             int percent = 0;
             for (int block = 0; block < blocks; block++)
             {
@@ -215,7 +217,8 @@ public static class LogicDsl
         foreach (var (id, name) in pins)
         {
             string label = string.IsNullOrWhiteSpace(name) ? id.ToString() : name.ReplaceLineEndings(" ").Replace('\0', ' ');
-            writer.WriteLine($"probe{id} = {label}");
+            // DSView reads these values as GLib key-file strings, including backslash escapes.
+            writer.WriteLine($"probe{id} = {label.Replace("\\", "\\\\")}");
         }
     }
 

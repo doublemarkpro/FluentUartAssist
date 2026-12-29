@@ -58,6 +58,37 @@ public sealed class LogicDslTests : IDisposable
     }
 
     [Fact]
+    public void ExportWritesAliasesByPhysicalIdAndKeepsUneditedNamesAndSamples()
+    {
+        var source = new LogicCapture(1_000_000, 256, [
+            new(0, "原始时钟", true, []), new(3, "旧名", false, [8, 12]),
+            new(8, "", false, []), new(13, "", true, [27])], []) { TriggerSample = 27 };
+        var aliases = new Dictionary<int, string>
+        {
+            [13] = @"上电\reset", [3] = "模块 TX = A", [0] = "", [7] = "未采集"
+        };
+        string path = FileAt("channels.dsl");
+        LogicDsl.Save(path, source, new(5, 155), aliases: aliases);
+
+        using var archive = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(archive.GetEntry("header")!.Open());
+        var probes = reader.ReadToEnd().Split('\n').Where(line => line.StartsWith("probe")).ToArray();
+        Assert.Equal(["probe0 = 原始时钟", "probe3 = 模块 TX = A", "probe8 = 8", @"probe13 = 上电\\reset"], probes);
+        var copy = LogicCapture.Open(path);
+        Assert.Equal("原始时钟", copy.Channel(0).Name);
+        Assert.Equal("模块 TX = A", copy.Channel(3).Name);
+        Assert.Equal("CH8", copy.Channel(8).Label);
+        Assert.Equal(@"上电\reset", copy.Channel(13).Name);
+        Assert.Equal(22, copy.TriggerSample);
+        Assert.Equal([3L, 7L], copy.Channel(3).Edges);
+        Assert.Equal("旧名", source.Channel(3).Name);
+
+        string next = FileAt("copy.dsl");
+        LogicDsl.Save(next, copy, new(0, copy.Count));
+        Assert.Equal(copy.Channels.Select(c => c.Name), LogicCapture.Open(next).Channels.Select(c => c.Name));
+    }
+
+    [Fact]
     public void OlderSnapshotAndLongSeriesUseTheSameBlockLayout()
     {
         const int block = 1 << 24, depth = 1 << 25, count = depth + 123;
@@ -82,15 +113,18 @@ public sealed class LogicDslTests : IDisposable
             LogicSeries.Append(index, FileAt("stream-00002.dsl"), new(wave.Rate, [5, 11], [tail, high[..16]], count - depth, depth, null), depth);
         }
         using var series = LogicSeries.Open(FileAt("stream.fbseries"));
+        var aliases = new Dictionary<int, string> { [11] = "模块 RX", [5] = "SCL" };
         foreach (var view in new LogicViewport[] { new(0, count), new(3, count - 2), new(depth - 1, depth + 3) })
         {
             var saved = FileAt("stream-全程.dsl");
-            long n = LogicDsl.Save(saved, series, view, overwrite: true);
+            long n = LogicDsl.Save(saved, series, view, overwrite: true, aliases: aliases);
             var other = FileAt("snapshot.dsl");
-            Assert.Equal(n, LogicDsl.Save(other, snapshot, view, overwrite: true));
+            Assert.Equal(n, LogicDsl.Save(other, snapshot, view, overwrite: true, aliases: aliases));
             foreach (var path in new[] { saved, other })
             {
                 var copy = LogicCapture.Open(path);
+                Assert.Equal("SCL", copy.Channel(5).Name);
+                Assert.Equal("模块 RX", copy.Channel(11).Name);
                 Assert.Equal(view.Width, copy.Count);
                 Assert.Equal(wave.Rate, copy.Rate);
                 Assert.Equal(wave.Channel(5).High(view.Left), copy.Channel(5).Initial);

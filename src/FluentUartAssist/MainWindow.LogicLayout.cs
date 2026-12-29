@@ -64,15 +64,14 @@ public sealed partial class MainWindow
         }
     }
 
-    private string ChannelLabel(LogicChannel channel) => StyleOf(channel.Id).Name is { Length: > 0 } name
+    private string ChannelLabel(LogicChannel channel) => ChannelAlias(channel.Id) is { Length: > 0 } name
         ? $"CH{channel.Id} · {name}" : channel.Label;
 
-    private string ChannelName(LogicChannel channel)
-    {
-        if (StyleOf(channel.Id).Name is { Length: > 0 } name) return name;
-        if (channel.Name != "" && channel.Name != channel.Id.ToString()) return channel.Name;
-        return _byPin.TryGetValue(channel.Id, out var group) ? group[0].Bus : "";
-    }
+    private string NamedChannel(LogicChannel channel) => ChannelAlias(channel.Id) is { Length: > 0 } name
+        ? name : channel.Name == channel.Id.ToString() ? "" : channel.Name;
+
+    private string ChannelName(LogicChannel channel) => NamedChannel(channel) is { Length: > 0 } name
+        ? name : _byPin.TryGetValue(channel.Id, out var group) ? group[0].Bus : "";
 
     private void RestorePresentation(LogicPresentation? view, bool useSamplingNames)
     {
