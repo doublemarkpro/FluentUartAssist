@@ -52,6 +52,7 @@ internal sealed partial class LyLinkWatchPlot : Grid
     private const float Left = 87, Top = 12;
     private bool _dark, _independent;
     private int _seconds = 10;
+    private LyLinkWatchFormat _format;
     private double _start;
     private float _right, _bottom;
     private Point? _pointer;
@@ -94,17 +95,21 @@ internal sealed partial class LyLinkWatchPlot : Grid
         if (_scale != root.RasterizationScale) Draw();
     }
 
-    public void Update(IReadOnlyList<LyLinkWatchPoint> points, int seconds, bool independent, bool dark)
+    public void Update(IReadOnlyList<LyLinkWatchPoint> points, int seconds, bool independent, bool dark,
+        double? requestedStart, int hiddenChannels, LyLinkWatchFormat format)
     {
         _seconds = Math.Max(1, seconds);
-        _start = points.Count == 0 ? 0 : Math.Max(0, points[^1].Seconds - _seconds);
+        _format = format;
+        _start = LyLinkSeries.WindowStart(points, _seconds, requestedStart);
+        int end = LyLinkSeries.WindowEnd(points, _seconds, _start);
         _independent = independent;
         _dark = dark;
         // The live ring can advance between pointer events. Retain the exact readings used for this image.
         foreach (var track in _tracks.Values) track.Data.Clear();
-        for (int i = LyLinkSeries.LowerBound(points, _start); i < points.Count; i++)
+        for (int i = LyLinkSeries.LowerBound(points, _start); i < end; i++)
         {
             var p = points[i];
+            if ((hiddenChannels & (1 << p.Channel)) != 0) continue;
             if (!_tracks.TryGetValue(p.Channel, out var track)) _tracks.Add(p.Channel, track = new());
             if (track.Data.Count > 0)
             {
@@ -315,7 +320,7 @@ internal sealed partial class LyLinkWatchPlot : Grid
         Canvas.SetLeft(_dot, x - 5);
         Canvas.SetTop(_dot, y - 5);
         _name.Text = $"{sample.Name}    {sample.Seconds:0.######} s";
-        _reading.Text = $"{sample.Type}   {sample.Text}\n0x{sample.Address:X8}   {sample.Hex}";
+        _reading.Text = $"{sample.Type}   {sample.Format(_format)}\n0x{sample.Address:X8}   {sample.Hex}";
         _tip.MaxWidth = Math.Min(420, ActualWidth);
         _tip.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
         var size = _tip.DesiredSize;

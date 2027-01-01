@@ -265,4 +265,80 @@ public sealed class LyLinkElfTests
                      WithDwarf(4, Ram, 8, 4), WithDwarf(4, Ram + 20, 4, 4), WithDwarf(4, Ram, 4, 1) })
             Assert.Equal(original, LyLinkElf.Parse(data).Symbols);
     }
+
+    // A 24-byte .bss object contains padding, a 2x2 array of pairs, and a pointer.
+    // Only the two fixed-width, non-bitfield members of each pair may be sampled.
+    private static byte[] Composite(byte offset = 4, byte upper = 1, byte size = 24,
+        byte highOffset = 2, bool self = false, bool truncate = false)
+    {
+        byte[] b = Image();
+        W32(b, Symbol(10) + 8, 24);
+        byte[] abbrev =
+        [
+            1, 0x11, 1, 0, 0,
+            2, 0x34, 0, 2, 0x18, 0x49, 0x11, 0, 0, // location and local type
+            3, 0x24, 0, 0x0b, 0x0b, 0x3e, 0x0b, 0, 0,
+            4, 0x13, 1, 0x0b, 0x0b, 0, 0,
+            5, 0x0d, 0, 3, 8, 0x38, 0x0b, 0x49, 0x11, 0, 0,
+            6, 1, 1, 0x49, 0x11, 0, 0,
+            7, 0x21, 0, 0x2f, 0x0b, 0, 0,
+            8, 0x0f, 0, 0x49, 0x11, 0, 0,
+            9, 0x0d, 0, 3, 8, 0x38, 0x0b, 0x49, 0x11, 0x0d, 0x0b, 0, 0,
+            10, 0x21, 0, 0x37, 0x0b, 0, 0,
+            0
+        ];
+        abbrev.CopyTo(b, Abbrev);
+        W32(b, Section(8) + 20, (uint)abbrev.Length);
+        var unit = new List<byte> { 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 4, 1 };
+        byte Add(params byte[] bytes)
+        {
+            byte pos = (byte)unit.Count;
+            unit.AddRange(bytes);
+            return pos;
+        }
+        byte scalar = Add(3, 2, 7);
+        byte pointer = Add(8, scalar);
+        byte pair = Add(4, 4);
+        Add(5, (byte)'x', 0, 0, scalar);
+        Add(5, (byte)'y', 0, highOffset, scalar);
+        Add(9, (byte)'z', 0, 0, scalar, 1, 0);
+        byte array = Add(6, pair);
+        Add(7, upper, 10, 2, 0);
+        byte root = Add(4, size);
+        Add(5, (byte)'m', 0, offset, self ? root : array);
+        Add(5, (byte)'p', 0, 20, pointer, 0);
+        Add(2, 5, 3, 24, 0, 0, 0x20, root);
+        if (!truncate) Add(0);
+        unit.CopyTo(b, Info);
+        W32(b, Info, (uint)unit.Count - 4);
+        W32(b, Section(7) + 20, (uint)unit.Count);
+        return b;
+    }
+
+    [Fact]
+    public void ExpandsFixedArraysAndNestedMembersButNeverPointersOrBitfields()
+    {
+        var image = LyLinkElf.Parse(Composite());
+        var fields = image.Symbols.Where(s => s.Container != null).ToArray();
+        Assert.Equal(8, fields.Length);
+        for (int i = 0; i < fields.Length; i++)
+        {
+            var member = fields[i];
+            Assert.Equal(new LyLinkContainer("ignored", Ram + 24, 24, false), member.Container);
+            Assert.Equal($"ignored.m[{i / 4}][{i / 2 % 2}].{(i % 2 == 0 ? "x" : "y")}", member.Name);
+            Assert.Equal(Ram + 28 + (uint)i * 2, member.Address);
+            Assert.Equal(2, member.Size);
+            Assert.Equal(ValueTypeCode.UInt16, member.Type);
+        }
+    }
+
+    [Fact]
+    public void MismatchedOverlappingMissingAndCyclicLayoutsNeverExtendTheSymbolTable()
+    {
+        var baseline = LyLinkElf.Parse(Image()).Symbols;
+        foreach (var file in new[] { Composite(9), Composite(255), Composite(upper: 255),
+                     Composite(size: 23), Composite(highOffset: 1), Composite(highOffset: 4),
+                     Composite(offset: 0, self: true), Composite(truncate: true) })
+            Assert.Equal(baseline, LyLinkElf.Parse(file).Symbols);
+    }
 }

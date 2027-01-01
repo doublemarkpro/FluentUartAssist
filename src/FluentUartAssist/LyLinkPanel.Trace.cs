@@ -32,7 +32,10 @@ internal sealed partial class LyLinkPanel
     private string cancelledReason = "";
     private static readonly int[] Speeds = [100000, 500000, 1000000, 2000000];
     private static readonly int[] Periods = [20, 50, 100, 200, 500, 1000];
-    private static readonly int[] Spans = [5, 10, 30, 60];
+    private static readonly int[] Spans = [1, 2, 5, 10, 30, 60];
+    private int hiddenWatches;
+    private double? traceStart;
+    private LyLinkWatchFormat watchFormat;
 
     private void InvalidateDebug(string message)
     {
@@ -111,6 +114,8 @@ internal sealed partial class LyLinkPanel
         series.Clear();
         batches.Clear();
         Array.Clear(latest);
+        hiddenWatches = 0;
+        traceStart = null;
         samples = 0;
         firstTime = lastTime = 0;
         traceNote = "";
@@ -152,7 +157,7 @@ internal sealed partial class LyLinkPanel
             imageFile = parsed;
             watches.Clear();
             ResetSeries();
-            traceNote = $"已解析 {parsed.Symbols.Length:N0} 个变量，点击「选择变量」添加追踪项。";
+            traceNote = $"已解析 {parsed.Symbols.Length:N0} 个标量，点击「选择变量」浏览符号。";
             Log("ELF", imageName + " · " + traceNote);
         }
         catch (Exception ex) { if (!disposed) Warn("导入失败 · " + ex.Message); }
@@ -318,9 +323,17 @@ internal sealed partial class LyLinkPanel
             lastTime = points[0].Seconds;
             samples++;
         }
+        ReadTraceEnd();
+    }
+
+    private void ReadTraceEnd()
+    {
         var view = series.Points;
-        for (int i = view.Count - 1; i >= 0 && i >= view.Count - watches.Count; i--)
-            latest[view[i].Channel] = view[i];
+        double start = LyLinkSeries.WindowStart(view, span, traceStart);
+        int end = LyLinkSeries.WindowEnd(view, span, start);
+        Array.Clear(latest);
+        for (int i = end - 1; i >= 0 && i >= end - 2 * watches.Count && view[i].Seconds >= start; i--)
+            latest[view[i].Channel] ??= view[i];
     }
 
     private void DisplayTrace(object? sender, object args)
@@ -338,7 +351,7 @@ internal sealed partial class LyLinkPanel
     private async void ExportTrace()
     {
         if (disposed || modal || XamlRoot == null) return;
-        var snapshot = series.Window(span);
+        var snapshot = series.Window(span, traceStart);
         if (snapshot.Length == 0) return;
         bool demo = simulation;
         modal = true;

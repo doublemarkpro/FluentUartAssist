@@ -4,10 +4,31 @@ using System.Text;
 
 namespace FluentUartAssist.Core;
 
+public enum LyLinkWatchFormat { Numeric, Hex, Binary, Scientific, Bytes }
+
 /// <summary>One typed sample. Text and Hex preserve the original value even beyond double precision.
 /// Gap marks a discontinuity immediately before this sample, not a missing value at this time.</summary>
 public readonly record struct LyLinkWatchPoint(double Seconds, int Channel, string Name, string Type,
-    uint Address, string Text, string Hex, double Value, bool Gap = false);
+    uint Address, string Text, string Hex, double Value, bool Gap = false)
+{
+    public string Format(LyLinkWatchFormat format)
+    {
+        if (format == LyLinkWatchFormat.Numeric) return Text;
+        if (format == LyLinkWatchFormat.Scientific)
+            return decimal.TryParse(Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer)
+                ? integer.ToString("E6", CultureInfo.InvariantCulture)
+                : Value.ToString("E6", CultureInfo.InvariantCulture);
+        if (format == LyLinkWatchFormat.Bytes) return Hex;
+
+        // RawHex follows the MCU's little-endian address order. Hex/binary show
+        // the high bits first, including sign bits and IEEE-754 payloads.
+        var bytes = Convert.FromHexString(Hex.Replace(" ", ""));
+        Array.Reverse(bytes);
+        return format == LyLinkWatchFormat.Binary
+            ? string.Join(" ", bytes.Select(b => b.ToString("B8", CultureInfo.InvariantCulture)))
+            : "0x" + Convert.ToHexString(bytes);
+    }
+}
 
 /// <summary>Single-owner history. Equal timestamps are expected for several variables in a read.</summary>
 public sealed class LyLinkSeries
@@ -87,16 +108,32 @@ public sealed class LyLinkSeries
         else _frozen ??= [.. _live];
     }
 
-    public LyLinkWatchPoint[] Window(int seconds)
+    public static double WindowStart(IReadOnlyList<LyLinkWatchPoint> data, int seconds, double? requested = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seconds);
+        if (data.Count == 0) return 0;
+        double last = Math.Max(0, data[^1].Seconds - seconds);
+        return requested is { } start && double.IsFinite(start)
+            ? Math.Clamp(start, Math.Min(last, data[0].Seconds), last) : last;
+    }
+
+    public LyLinkWatchPoint[] Window(int seconds, double? start = null)
+    {
         var data = Points;
+        double from = WindowStart(data, seconds, start);
         if (data.Count == 0) return [];
-        int first = LowerBound(data, data[^1].Seconds - seconds);
-        var window = new LyLinkWatchPoint[data.Count - first];
+        int first = LowerBound(data, from);
+        int end = WindowEnd(data, seconds, from);
+        var window = new LyLinkWatchPoint[end - first];
         for (int i = 0; i < window.Length; i++) window[i] = data[first + i];
         return window;
     }
+
+    // Exclusive end index. Keep all channels at the right boundary and avoid
+    // losing the last sample when (t - duration) + duration rounds down.
+    public static int WindowEnd(IReadOnlyList<LyLinkWatchPoint> data, int seconds, double start) =>
+        data.Count == 0 || start >= data[^1].Seconds - seconds
+            ? data.Count : LowerBound(data, Math.BitIncrement(start + seconds));
 
     public static int LowerBound(IReadOnlyList<LyLinkWatchPoint> data, double seconds)
     {

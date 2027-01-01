@@ -3,8 +3,10 @@ using System.Text;
 
 namespace FluentUartAssist.Core;
 
+public sealed record LyLinkContainer(string Name, uint Address, int Size, bool IsArray);
+
 public sealed record LyLinkSymbol(string Name, uint Address, int Size, bool IsStatic, string Section,
-    ValueTypeCode? Type = null);
+    ValueTypeCode? Type = null, LyLinkContainer? Container = null);
 
 public sealed record LyLinkFlashSegment(uint Address, byte[] Data);
 
@@ -57,9 +59,8 @@ public sealed record LyLinkElf(LyLinkSymbol[] Symbols, LyLinkFlashSegment[] Flas
                 sections[i] = sections[i] with { Name = Name(names, U32(data, sh + 40 * i)) };
         }
 
-        var symbols = Objects(data, sections);
-        if (symbols.Length > 0)
-            LyLinkDwarf.Annotate(symbols, Debug(".debug_info"), Debug(".debug_abbrev"), Debug(".debug_addr"));
+        var symbols = LyLinkDwarf.Expand(Objects(data, sections), Debug(".debug_info"), Debug(".debug_abbrev"),
+            Debug(".debug_addr"), Debug(".debug_str"), Debug(".debug_str_offsets"));
         return new(symbols, flash);
 
         ReadOnlySpan<byte> Debug(string name)
@@ -169,7 +170,9 @@ public sealed record LyLinkElf(LyLinkSymbol[] Symbols, LyLinkFlashSegment[] Flas
                 byte info = data[pos + 12];
                 int bind = info >> 4, section = U16(data, pos + 14);
                 uint address = U32(data, pos + 4), size = U32(data, pos + 8);
-                if ((info & 15) != 1 || bind > 2 || size is not (1 or 2 or 4 or 8) ||
+                // Larger objects are candidates only. DWARF must prove the extent of each
+                // scalar field before it can appear in the list passed to the SWD reader.
+                if ((info & 15) != 1 || bind > 2 || size is 0 or > 4 * 1024 * 1024 ||
                     section == 0 || section >= 0xff00) continue;
                 if (section >= sections.Length) throw new InvalidDataException("ELF 变量所属节无效。");
                 var s = sections[section];

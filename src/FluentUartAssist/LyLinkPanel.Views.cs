@@ -38,9 +38,14 @@ internal sealed partial class LyLinkPanel
         tools.Children.Add(connection);
         var title = H(10, T("LY-Link 管理", tight ? 19 : 23, true));
         if (!tight) title.Children.Add(online ? Live("已连接") : Badge("未连接", Muted, Bg, true));
+        string[] tabs = ["设备概览", "功耗分析", "无线管理", "UART / RTT", "事件日志", "调试接口", "变量追踪", "在线烧录", "MCU Flash", "离线工程", "离线烧录"];
+        (string Name, int[] Pages)[] groups = [("设备管理", [0, 2, 4]), ("烧录工具", [7, 8, 9, 10]),
+            ("测量仪器", [1]), ("通信调试", [3]), ("MCU 调试", [5, 6])];
+        int group = Array.FindIndex(groups, g => g.Pages.Contains(page));
+        var menu = Select("选择 LY-Link 工具分组", groups.Select(g => g.Name).ToArray(), group,
+            i => { page = groups[i].Pages[0]; nextRadio = 0; Render(); }, 123);
         var nav = H(tight ? 3 : 11);
-        string[] tabs = ["设备概览", "功耗监控", "无线管理", "UART / RTT", "事件日志", "调试接口", "变量追踪", "在线烧录"];
-        foreach (int i in new[] { 0, 1, 2, 3, 5, 6, 7, 4 })
+        foreach (int i in groups[group].Pages)
         {
             int k = i;
             var tab = Btn("", () => { page = k; if (k is 2 or 3) nextRadio = 0; Render(); }, "", "flat", tabs[i]);
@@ -51,7 +56,11 @@ internal sealed partial class LyLinkPanel
         var navScroll = new ScrollViewer { Content = nav, HorizontalScrollMode = ScrollMode.Enabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var head = V(5, Between(title, tools), Between(navScroll, Link(tight ? "原作者" : "原作者与购买", AuthorDialog)));
+        var head = V(5, Between(title, tools), Cols((-1, Anchor(menu, 0, 0, 12)), (1, navScroll), (-1, Link(tight ? "原作者" : "原作者与购买", AuthorDialog))));
+        if (McuFlashRunning && page != 8)
+            head.Children.Add(Between(T("正在读取 MCU Flash", 13, true, Blue), Link("查看读取", () => { page = 8; Render(); })));
+        if (OfflineDeviceBusy && page != 10)
+            head.Children.Add(Between(T("正在处理离线任务", 13, true, Gold), Link("查看任务", () => { page = 10; Render(); })));
         if (FlashRunning && page != 7)
             head.Children.Add(Between(T(flashReal ? "实机任务占用调试接口，状态轮询已暂停" : "模拟烧录任务进行中", 13, true, Gold),
                 Link("查看烧录", () => { page = 7; Render(); })));
@@ -63,8 +72,11 @@ internal sealed partial class LyLinkPanel
         else if (hint.Length > 0) head.Children.Add(T(hint, 13, false, Muted));
         if (Meter?.Tripped == true && page != 4)
             head.Children.Add(Box(Wrap("过流保护已触发。请先检查目标板、接线和供电，再解除保护。", 13, Red), dark ? "402623" : "FFF0F0", 9));
-        FrameworkElement body = page == 7 ? FlashPage() : page == 6 ? WatchPage() : page == 5 ? DebugPage() : page == 4 ? Journal() : !online ? Offline() : page switch
+        FrameworkElement body = page switch
         {
+            10 => OfflineDevicePage(), 9 => OfflineJobPage(), 8 => McuFlashPage(), 7 => FlashPage(),
+            6 => WatchPage(), 5 => DebugPage(), 4 => Journal(),
+            _ when !online => Offline(),
             0 => Overview(),
             1 => PowerPage(),
             2 => WirelessPage(),

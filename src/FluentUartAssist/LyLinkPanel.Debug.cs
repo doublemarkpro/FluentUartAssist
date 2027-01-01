@@ -48,59 +48,137 @@ internal sealed partial class LyLinkPanel
     private async void ChooseWatch()
     {
         if (busy || disposed || modal || Tracing || imageFile is not { } elf || watches.Count >= 8) return;
-        var search = new TextBox { PlaceholderText = "按名称或地址搜索", MaxLength = 128 };
+        const int pageSize = 150;
+        int start = 0;
+        var search = new TextBox { PlaceholderText = "搜索名称、地址、类型或节名", MaxLength = 128 };
         AutomationProperties.SetName(search, "搜索 ELF 变量");
         var status = Small("");
-        var list = new ListView { Height = 216, SelectionMode = ListViewSelectionMode.Single };
-        AutomationProperties.SetName(list, "可追踪变量");
-        var type = new ComboBox { Header = "数据类型", PlaceholderText = "请选择与程序一致的类型", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var detail = Small("");
-        LyLinkSymbol[] options = [];
+        var current = T("", 14, true, Blue);
+        var detail = Wrap("", 13);
+        var list = new ListView { Height = 190, SelectionMode = ListViewSelectionMode.Single };
+        AutomationProperties.SetName(list, "ELF 符号和成员");
+        var type = new ComboBox { PlaceholderText = "请选择同宽类型", HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(type, "变量数据类型");
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = "浏览 ELF 符号", RequestedTheme = ActualTheme,
+            PrimaryButtonText = "添加", CloseButtonText = "取消", SecondaryButtonText = "选中并继续"
+        };
+        var selected = watches.Select(w => w.Symbol.Address).ToHashSet();
+        var pending = new List<LyLinkWatchVariable>();
+        LyLinkWatchEntry[] items = [];
+        LyLinkContainer? parent = null;
+        LyLinkWatchScope filter = LyLinkWatchScope.All;
         ValueTypeCode[] types = [];
+        var previous = Btn("", () => { }, "\uE76B", "flat", "上一页");
+        var next = Btn("", () => { }, "\uE76C", "flat", "下一页");
+        var back = Btn("", () => { }, "\uE72B", "link", "返回全部符号");
+        var counter = Small("");
+        var undo = Link("撤销上次", () => { });
+        var scope = Select("符号筛选", ["全部", "全局", "静态", "结构体", "数组", "手选类型"], 0,
+            i => { filter = (LyLinkWatchScope)i; parent = null; Filter(); }, 115);
+        previous.Click += (_, _) => Show(start - pageSize);
+        next.Click += (_, _) => Show(start + pageSize);
+        back.Click += (_, _) => { parent = null; Filter(); };
+        undo.Click += (_, _) =>
+        {
+            if (pending.Count == 0) return;
+            selected.Remove(pending[^1].Symbol.Address);
+            pending.RemoveAt(pending.Count - 1);
+            Filter();
+        };
+
+        LyLinkWatchEntry? Entry() => list.SelectedIndex >= 0 && start + list.SelectedIndex < items.Length
+            ? items[start + list.SelectedIndex] : null;
+        LyLinkWatchVariable? Selection() => Entry()?.Symbol is { } symbol &&
+            type.SelectedIndex >= 0 && type.SelectedIndex < types.Length
+            ? new(symbol, types[type.SelectedIndex]) : null;
+        void UpdateButtons()
+        {
+            bool expand = Entry()?.Group != null;
+            bool canAdd = Selection() != null && selected.Count < 8;
+            dialog.PrimaryButtonText = pending.Count > 0 ? $"完成 ({pending.Count})" : expand ? "展开" : "添加";
+            dialog.IsPrimaryButtonEnabled = expand || pending.Count > 0 || canAdd;
+            dialog.IsSecondaryButtonEnabled = canAdd || pending.Count > 0 && expand;
+            dialog.SecondaryButtonText = pending.Count == 0 ? "选中并继续" : expand ? "展开" : "再选一项";
+        }
         void Pick()
         {
-            if (list.SelectedIndex < 0 || list.SelectedIndex >= options.Length) return;
-            var item = options[list.SelectedIndex];
-            types = LyLinkWatchVariable.Types(item.Size);
-            type.ItemsSource = types.Select(t => t.ToString()).ToArray();
-            type.SelectedIndex = item.Type is { } inferred ? Array.IndexOf(types, inferred) : -1;
-            detail.Text = $"{item.Section}  ·  {item.Size} B  ·  {(item.IsStatic ? "静态" : "全局")}  ·  " +
-                (type.SelectedIndex < 0 ? "未识别类型，请手动选择" : "已从调试信息识别类型");
+            var entry = Entry();
+            type.ItemsSource = null;
+            type.IsEnabled = entry?.Symbol != null;
+            types = [];
+            if (entry?.Symbol is { } s)
+            {
+                types = LyLinkWatchVariable.Types(s.Size);
+                type.ItemsSource = types.Select(t => t.ToString()).ToArray();
+                type.SelectedIndex = s.Type is { } inferred ? Array.IndexOf(types, inferred) : -1;
+                string offset = s.Container is { } root ? $"  ·  偏移 +0x{s.Address - root.Address:X}" : "";
+                detail.Text = $"{s.Name}\n{s.Section}  ·  {(s.IsStatic ? "静态" : "全局")}  ·  {s.Size} B{offset}  ·  " +
+                    (s.Type == null ? "请核对类型" : "DWARF 类型");
+            }
+            else if (entry?.Group is { } group)
+                detail.Text = $"{group.Name}  ·  {group.Size:N0} B  ·  {entry.Count:N0} 项可选\n展开可查看成员，也可直接搜索完整名称。";
+            else detail.Text = selected.Count == 8 ? "已选满 8 个变量，点「完成」应用。" :
+                "当前范围内没有可再添加的变量。";
+            UpdateButtons();
+        }
+        void Show(int offset)
+        {
+            start = Math.Clamp(offset, 0, Math.Max(0, items.Length - 1) / pageSize * pageSize);
+            var rows = items.Skip(start).Take(pageSize).Select(entry => entry.ToString()).ToArray();
+            list.ItemsSource = rows;
+            list.SelectedIndex = rows.Length > 0 ? 0 : -1;
+            if (rows.Length > 0) list.ScrollIntoView(rows[0]);
+            status.Text = rows.Length > 0 ? $"{start + 1}–{start + rows.Length} / {items.Length:N0}" : "无匹配项";
+            previous.IsEnabled = start > 0;
+            next.IsEnabled = start + pageSize < items.Length;
+            Pick();
         }
         void Filter()
         {
-            string text = search.Text.Trim();
-            var matches = elf.Symbols.Where(x => !watches.Any(w => w.Symbol.Address == x.Address) &&
-                (x.Name.Contains(text, StringComparison.OrdinalIgnoreCase) ||
-                $"0x{x.Address:X8}".Contains(text, StringComparison.OrdinalIgnoreCase))).Take(201).ToArray();
-            options = matches.Take(200).ToArray();
-            list.ItemsSource = options.Select(s => $"0x{s.Address:X8}    {s.Name}").ToArray();
-            list.SelectedIndex = options.Length == 0 ? -1 : 0;
-            status.Text = matches.Length > options.Length ? "先显示 200 项，输入名称或地址缩小范围" : $"匹配 {options.Length} 个变量";
-            type.IsEnabled = options.Length > 0;
-            if (options.Length == 0) { type.ItemsSource = null; detail.Text = ""; }
-            else Pick();
+            items = selected.Count == 8 ? [] : LyLinkWatchCatalog.Browse(elf.Symbols, selected, filter, search.Text, parent);
+            current.Text = parent?.Name ?? $"{elf.Symbols.Length:N0} 个可追踪标量";
+            back.Visibility = parent == null ? Visibility.Collapsed : Visibility.Visible;
+            counter.Text = pending.Count == 0 ? $"当前监控 {watches.Count} / 8" :
+                $"已选 {selected.Count} / 8   ·   最近选择 {pending[^1].Symbol.Name}";
+            ToolTipService.SetToolTip(counter, string.Join("\n", pending.Select(v => $"{v.Symbol.Name}  ·  {v.Type}")));
+            undo.Visibility = pending.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            Show(0);
         }
-        list.SelectionChanged += (_, _) => Pick();
-        search.TextChanged += (_, _) => Filter();
-        Filter();
-        var content = Sized(V(8, search, status, list, detail, type), 420);
-        var dialog = new ContentDialog
+        bool Expand()
         {
-            XamlRoot = XamlRoot, Title = "添加变量", Content = content,
-            PrimaryButtonText = "添加", CloseButtonText = "取消", RequestedTheme = ActualTheme
-        };
-        void CheckSelection() => dialog.IsPrimaryButtonEnabled = list.SelectedIndex >= 0 && type.SelectedIndex >= 0;
-        list.SelectionChanged += (_, _) => CheckSelection();
-        type.SelectionChanged += (_, _) => CheckSelection();
-        CheckSelection();
-        LyLinkWatchVariable? selectedItem = null;
+            if (Entry()?.Group is not { } group) return false;
+            parent = group;
+            Filter();
+            return true;
+        }
+        bool Stage()
+        {
+            if (selected.Count >= 8 || Selection() is not { } variable || !selected.Add(variable.Symbol.Address)) return false;
+            pending.Add(variable);
+            return true;
+        }
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            if (list.SelectedIndex < 0 || list.SelectedIndex >= options.Length ||
-                type.SelectedIndex < 0 || type.SelectedIndex >= types.Length) { args.Cancel = true; return; }
-            selectedItem = new(options[list.SelectedIndex], types[type.SelectedIndex]);
+            // A batch is explicit: "Finish" applies staged rows only, never an automatically
+            // highlighted next row. Single selections still take just one confirmation.
+            if (pending.Count == 0 && (Expand() || !Stage())) args.Cancel = true;
         };
+        dialog.SecondaryButtonClick += (_, args) =>
+        {
+            args.Cancel = true;
+            if (!Expand() && Stage()) Filter();
+        };
+        list.DoubleTapped += (_, _) => Expand();
+        list.SelectionChanged += (_, _) => Pick();
+        type.SelectionChanged += (_, _) => UpdateButtons();
+        search.TextChanged += (_, _) => Filter();
+        var heading = Between(Cols((-1, back), (1, current)), H(4, status, previous, next));
+        var body = V(6, Between(search, Anchor(scope, 8)), heading, list, Rule(),
+            Between(detail, Sized(Anchor(type, 7), 139)), Between(counter, undo));
+        dialog.Content = Sized(new ScrollViewer { Content = body, MaxHeight = 424 }, 460);
+        Filter();
         modal = true;
         try
         {
@@ -108,10 +186,11 @@ internal sealed partial class LyLinkPanel
         }
         catch (Exception ex) { if (!disposed) Warn(ex.Message); return; }
         finally { modal = false; }
-        if (selectedItem == null || disposed || Tracing || imageFile != elf) return;
+        if (pending.Count == 0 || disposed || Tracing || imageFile != elf) return;
         if (samples > 0 && !await ReplaceSamples()) return;
+        if (disposed || Tracing || imageFile != elf) return;
         ResetSeries();
-        watches.Add(selectedItem);
+        watches.AddRange(pending);
         Render();
     }
 

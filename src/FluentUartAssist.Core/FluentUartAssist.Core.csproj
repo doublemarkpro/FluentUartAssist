@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="LyLinkTargets.tsv.gz" LogicalName="LyLinkTargets.tsv.gz" />
     <EmbeddedResource Include="UpdateKey.pem" LogicalName="UpdateKey.pem" />
     <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />
