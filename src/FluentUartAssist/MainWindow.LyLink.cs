@@ -18,6 +18,7 @@ public sealed partial class MainWindow
                 IsClaimed = serial => _windows.Members.Any(w => w != this &&
                     string.Equals(w._lyLink?.ActiveSerial, serial, StringComparison.OrdinalIgnoreCase)),
                 StateChanged = LyLinkStateChanged,
+                ScopeSerialSource = () => (_session, _vm.Log),
                 OpenTerminal = OpenLyLinkTerminal
             };
             LyLinkLayout.Children.Insert(0, _lyLink); // Keep the file-drop hint above the panel.

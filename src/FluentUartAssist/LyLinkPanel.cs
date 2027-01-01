@@ -43,8 +43,8 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     public Action? StateChanged { get; set; }
     public Action<string>? OpenTerminal { get; set; }
     public string? ActiveSerial { get; private set; }
-    public bool RequiresWait => modal || McuFlashRunning || OfflineDeviceBusy || FlashRunning;
-    public bool HasContent => offlineRecords.Count > 0 || offlinePackage != null || McuFlashHasData || job != null || ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0 ||
+    public bool RequiresWait => LogicRunning || modal || McuFlashRunning || OfflineDeviceBusy || FlashRunning;
+    public bool HasContent => ScopeHasData || LogicHasData || offlineRecords.Count > 0 || offlinePackage != null || McuFlashHasData || job != null || ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0 ||
         (!flashExample && flashFiles.Count > 0);
 
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(220) };
@@ -396,6 +396,8 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        CancelLogic();
+        DisposeScope();
         CancelMcuFlash();
         ResetOfflineDevice();
         flashStop?.Cancel();

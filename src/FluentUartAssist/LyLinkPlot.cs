@@ -33,7 +33,12 @@ internal sealed partial class LyLinkPlot : Grid
         BorderThickness = new(1)
     };
     private IReadOnlyList<LyLinkSample> _samples = [];
-    private int _channel, _seconds = 10, _first;
+    private int _channel, _first;
+    private double _seconds = 10;
+    private double? _requestedEnd;
+    private LyLinkSample? _a, _b;
+    public Action<double, double>? Mark { get; set; }
+    public Action<int, double>? Zoom { get; set; }
     private bool _compact, _dark;
     private const float Left = 71;
     private float _top, _bottom, _right;
@@ -53,14 +58,38 @@ internal sealed partial class LyLinkPlot : Grid
         PointerMoved += (_, e) => { _pointer = e.GetCurrentPoint(this).Position; ReadCursor(); };
         PointerExited += (_, _) => HideCursor();
         PointerCanceled += (_, _) => HideCursor();
+        Tapped += (_, e) =>
+        {
+            if (Mark == null || _image.Source == null) return;
+            var p = e.GetPosition(this);
+            if (p.X < Left || p.X > _right || p.Y < _top || p.Y > _bottom) return;
+            double step = _seconds / (_right - Left);
+            Mark(_end + (p.X - _right) * step, 4 * step);
+            e.Handled = true;
+        };
+        PointerWheelChanged += (_, e) =>
+        {
+            if (Zoom == null || _right <= Left) return;
+            var pointer = e.GetCurrentPoint(this);
+            var p = pointer.Position;
+            if (p.X < Left || p.X > _right || p.Y < _top || p.Y > _bottom) return;
+            int delta = pointer.Properties.MouseWheelDelta;
+            if (delta == 0 || pointer.Properties.IsHorizontalMouseWheel) return;
+            Zoom(Math.Sign(delta), (_right - p.X) / (_right - Left));
+            e.Handled = true;
+        };
         Unloaded += (_, _) => HideCursor();
     }
 
-    public void Update(IReadOnlyList<LyLinkSample> points, int channel, int seconds, bool compact, bool dark)
+    public void Update(IReadOnlyList<LyLinkSample> points, int channel, double seconds, bool compact, bool dark,
+        double? end = null, LyLinkSample? a = null, LyLinkSample? b = null)
     {
         _samples = points;
         _channel = channel;
-        _seconds = Math.Max(1, seconds);
+        _seconds = Math.Max(.1, seconds);
+        _requestedEnd = end;
+        _a = a;
+        _b = b;
         _compact = compact;
         if (_rule.Stroke == null || _dark != dark)
         {
@@ -82,19 +111,8 @@ internal sealed partial class LyLinkPlot : Grid
         return _channel switch { 1 => s.Volts, 2 => s.Milliwatts, _ => s.Milliamps };
     }
 
-    private int LowerBound(double time)
-    {
-        int lo = 0, hi = _samples.Count;
-        while (lo < hi)
-        {
-            int mid = lo + (hi - lo) / 2;
-            if (_samples[mid].Seconds < time) lo = mid + 1;
-            else hi = mid;
-        }
-        return lo;
-    }
-
-    private float X(int index) => _right + (float)((_samples[index].Seconds - _end) / _seconds * (_right - Left));
+    private float X(int index) => XFor(_samples[index].Seconds);
+    private float XFor(double time) => _right + (float)((time - _end) / _seconds * (_right - Left));
     private float Y(double value) => _bottom - (float)((value - _low) / _span * (_bottom - _top));
     private (double Factor, string Unit) UnitFor(double magnitude) => _channel switch
     {
@@ -113,11 +131,12 @@ internal sealed partial class LyLinkPlot : Grid
         if (w < 140 || h < 70 || _samples.Count == 0)
         {
             _image.Source = null;
+            _empty.Text = _requestedEnd != null ? "窗口内没有采样点" : "等待功耗采样";
             _empty.Visibility = Visibility.Visible;
             return;
         }
-        _end = _samples[^1].Seconds;
-        _first = LowerBound(_end - _seconds);
+        _end = _requestedEnd ?? _samples[^1].Seconds;
+        _first = LyLinkPowerAnalysis.LowerBound(_samples, _end - _seconds);
         double min = double.PositiveInfinity, max = double.NegativeInfinity;
         for (int i = _first; i < _samples.Count; i++)
         {
@@ -165,9 +184,11 @@ internal sealed partial class LyLinkPlot : Grid
             float x = Left + (_right - Left) * i / columns;
             canvas.DrawLine(x, _top, x, _bottom, grid);
             double offset = (double)_seconds * (i - columns) / columns;
-            canvas.DrawText($"{offset:0.##} s", x, h - 6, SKTextAlign.Center, font, label);
+            double time = _requestedEnd == null ? offset : _end + offset;
+            canvas.DrawText($"{time:0.###} s", x, h - 6, i == columns ? SKTextAlign.Right : SKTextAlign.Center, font, label);
         }
         DrawSignal(canvas, dpi);
+        DrawMarkers(canvas);
         if (_image.Source is not WriteableBitmap target || target.PixelWidth != width || target.PixelHeight != height)
             _image.Source = target = new WriteableBitmap(width, height);
         _image.Width = w;
@@ -242,11 +263,37 @@ internal sealed partial class LyLinkPlot : Grid
         if (last != _samples.Count - 1) return;
         float yEnd = Y(Value(last));
         dot.Color = blue.WithAlpha(42);
-        canvas.DrawCircle(_right, yEnd, 7, dot);
+        canvas.DrawCircle(X(last), yEnd, 7, dot);
         dot.Color = _dark ? new SKColor(34, 36, 41) : SKColors.White;
-        canvas.DrawCircle(_right, yEnd, 4.5f, dot);
+        canvas.DrawCircle(X(last), yEnd, 4.5f, dot);
         dot.Color = blue;
-        canvas.DrawCircle(_right, yEnd, 3, dot);
+        canvas.DrawCircle(X(last), yEnd, 3, dot);
+    }
+
+    private void DrawMarkers(SKCanvas canvas)
+    {
+        if (_a == null && _b == null) return;
+        using var paint = new SKPaint { IsAntialias = true, StrokeWidth = 1.25f };
+        using var font = new SKFont(SKTypeface.Default, 12);
+        if (_a is { } a && _b is { } b)
+        {
+            float l = XFor(Math.Min(a.Seconds, b.Seconds)), r = XFor(Math.Max(a.Seconds, b.Seconds));
+            paint.Color = new SKColor(60, 135, 215, 29);
+            if (r >= Left && l <= _right) canvas.DrawRect(new SKRect(Math.Max(Left, l), _top, Math.Min(r, _right), _bottom), paint);
+        }
+        void Marker(LyLinkSample? p, string text, SKColor color, float top)
+        {
+            if (p is not { } sample || sample.Seconds > _end || sample.Seconds < _end - _seconds) return;
+            float x = XFor(sample.Seconds);
+            paint.Color = color;
+            canvas.DrawLine(x, _top, x, _bottom, paint);
+            canvas.DrawCircle(x, Y(LyLinkPowerAnalysis.Value(sample, _channel)), 4, paint);
+            canvas.DrawRoundRect(new SKRect(x - 9, top, x + 9, top + 17), 3, 3, paint);
+            paint.Color = SKColors.White;
+            canvas.DrawText(text, x, top + 13, SKTextAlign.Center, font, paint);
+        }
+        Marker(_a, "A", new SKColor(0, 127, 108), _top);
+        Marker(_b, "B", new SKColor(170, 80, 17), _top + 19);
     }
 
     private void HideCursor()
@@ -261,11 +308,10 @@ internal sealed partial class LyLinkPlot : Grid
         if (_pointer is not Point p || _image.Source == null || _samples.Count <= _first ||
             p.X < Left || p.X > _right || p.Y < _top || p.Y > _bottom) return;
         // Snap to a real sample. Do not fabricate values before acquisition or inside a missing block.
-        int next = Math.Clamp(LowerBound(_end + (p.X - _right) * _seconds / (_right - Left)), _first, _samples.Count - 1);
-        int prev = Math.Max(_first, next - 1);
-        int index = Math.Abs(X(prev) - p.X) < Math.Abs(X(next) - p.X) ? prev : next;
+        double step = _seconds / (_right - Left);
+        int index = LyLinkPowerAnalysis.Nearest(_samples, _end + (p.X - _right) * step, 4 * step);
+        if (index < _first) return;
         float x = X(index);
-        if ((next == _first || _samples[next].Gap) && Math.Abs(x - p.X) > 4) return;
         double value = Value(index);
         if (!double.IsFinite(value)) return;
         var (factor, unit) = UnitFor(Math.Abs(value));
@@ -274,7 +320,8 @@ internal sealed partial class LyLinkPlot : Grid
         _rule.Y2 = _bottom;
         Canvas.SetLeft(_dot, x - 4.5);
         Canvas.SetTop(_dot, Y(value) - 4.5);
-        _reading.Text = $"{_samples[index].Seconds - _end:0.000} s     {value * factor:0.######} {unit}";
+        double shown = _samples[index].Seconds - (_requestedEnd == null ? _end : 0);
+        _reading.Text = $"{shown:0.000000} s     {value * factor:0.######} {unit}";
         _tip.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
         var size = _tip.DesiredSize;
         double tx = x + 12 + size.Width > _right ? x - 12 - size.Width : x + 12;

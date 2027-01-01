@@ -133,6 +133,7 @@ internal sealed partial class LyLinkPanel
     {
         var previous = monitor.Last;
         monitor.Accept(frame);
+        AcceptScopeTap(frame);
         bool changed = previous == null || frame.Rtt != previous.Rtt || frame.BaudRate != previous.BaudRate;
         if (changed) Log("旁路", frame.Rtt ? "当前通道 · RTT" : $"当前通道 · UART  {frame.BaudRate} Bd");
         if (frame.Dropped > 0) Log("旁路", $"探针报告丢失 {frame.Dropped} 字节。");
