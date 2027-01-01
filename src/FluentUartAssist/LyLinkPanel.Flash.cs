@@ -2,24 +2,20 @@ using System.Diagnostics;
 using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.Windows.Storage.Pickers;
 
 namespace FluentUartAssist;
 
 internal sealed partial class LyLinkPanel
 {
     private LyLinkFlashChip flashChip;
-    private LyLinkFlashImage? flashImage;
     private LyLinkFlashPlan? flashPlan;
     private LyLinkSimFlash? flashMemory;
     private CancellationTokenSource? flashStop;
     private readonly DispatcherTimer flashDisplay = new() { Interval = TimeSpan.FromMilliseconds(75) };
     private LyLinkFlashProgress? flashUpdate;
     private bool flashReal, flashExample, flashVerify, flashFailed;
-    private string flashResult = "", flashIssue = "", binBase = "0x08000000";
+    private string flashResult = "", flashIssue = "";
     public bool FlashRunning => flashStop != null;
-    private bool IsBin => flashImage?.Name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) == true;
-    private bool FlashIdle => !busy && !Tracing && !FlashRunning && !modal && !disposed;
 
     private void ResetFlashStatus()
     {
@@ -28,141 +24,23 @@ internal sealed partial class LyLinkPanel
         flashUpdate = null;
     }
 
-    private void PlanFlash()
-    {
-        ResetFlashStatus();
-        flashIssue = "";
-        flashPlan = null;
-        if (flashImage != null)
-        {
-            try { flashPlan = flashImage.Plan(flashChip); }
-            catch (Exception ex) { flashIssue = ex.Message; }
-        }
-        Render();
-    }
-
-    private void SelectFlashMode(bool real)
-    {
-        if (!FlashIdle || flashReal == real) return;
-        flashReal = real;
-        if (real && flashExample) { flashImage = null; flashExample = false; }
-        PlanFlash();
-    }
-
-    private void ChangeFlashChip(int index)
-    {
-        if (!FlashIdle) return;
-        flashChip = (LyLinkFlashChip)index;
-        flashMemory = null;
-        PlanFlash();
-    }
-
-    private async void SetFlashBase()
-    {
-        if (!FlashIdle) return;
-        var input = new TextBox { Text = binBase, MaxLength = 10, Header = "BIN 写入地址（十六进制）" };
-        if (!await Dialog("设置基址", Sized(V(10, input, Wrap("仅用于 BIN。HEX 和 ELF 使用文件内的物理地址。")), 360), "应用")) return;
-        try
-        {
-            int address = FirmwareFile.ParseAddress(input.Text);
-            int offset = address - LyLinkFlashImage.FlashBase;
-            if (offset < 0 || offset >= LyLinkFlashPlan.CapacityOf(flashChip))
-                throw new InvalidDataException("地址不在所选型号的片内 Flash 范围。");
-            binBase = $"0x{address:X8}";
-            if (IsBin && flashImage is { } image)
-                flashImage = image with { Blocks = [new(address, image.Blocks[0].Data)] };
-            error = "";
-            PlanFlash();
-        }
-        catch (Exception ex) { Warn(ex.Message); }
-    }
-
-    private async void ImportFlash()
-    {
-        if (!FlashIdle || XamlRoot == null) return;
-        string? path = null;
-        modal = true;
-        try
-        {
-            var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
-            foreach (var ext in new[] { ".bin", ".hex", ".ihex", ".elf", ".axf" }) picker.FileTypeFilter.Add(ext);
-            path = (await picker.PickSingleFileAsync())?.Path;
-        }
-        catch (Exception ex) { if (!disposed) Warn(ex.Message); }
-        finally { modal = false; }
-        if (path != null && !disposed) await LoadFlash(path);
-    }
-
-    private async Task LoadFlash(string path)
-    {
-        if (!FlashIdle) return;
-        busy = true;
-        flashExample = false;
-        flashImage = null;
-        flashPlan = null;
-        error = flashIssue = "";
-        ResetFlashStatus();
-        hint = "正在检查固件和加载地址…";
-        Render();
-        try
-        {
-            var address = binBase;
-            var image = await Task.Run(() => LyLinkFlashImage.Load(path, address));
-            if (disposed) return;
-            flashImage = image;
-            Log("烧录", $"导入 {image.Name} · SHA-256 {image.Digest[..12]}");
-        }
-        catch (Exception ex) { if (!disposed) Warn("固件导入失败 · " + ex.Message); }
-        finally { busy = false; hint = ""; PlanFlash(); }
-    }
-
-    private void FlashExample()
-    {
-        if (!FlashIdle) return;
-        flashReal = false;
-        flashExample = true;
-        error = "";
-        // Arbitrary bytes for the in-memory model only. Never save or offer a hardware path.
-        int length = flashChip == LyLinkFlashChip.STM32F103RC ? 23 * 1024 : 65 * 1024;
-        var data = new byte[length];
-        new Random(340).NextBytes(data);
-        flashImage = LyLinkFlashImage.Parse("Demo.bin", data, "0x08004000");
-        PlanFlash();
-        StartFlash(false);
-    }
-
-    private static string SectorRanges(LyLinkFlashPlan plan)
-    {
-        var ranges = new List<string>();
-        for (int i = 0; i < plan.Sectors.Length; i++)
-        {
-            int first = plan.Sectors[i].Address;
-            while (i + 1 < plan.Sectors.Length && plan.Sectors[i].End == plan.Sectors[i + 1].Address) i++;
-            ranges.Add($"0x{first:X8} – 0x{plan.Sectors[i].End - 1:X8}");
-        }
-        return string.Join("\n", ranges);
-    }
-
-    private async void ShowFlashRanges()
-    {
-        if (flashPlan is not { } plan) return;
-        var details = string.Join("\n", plan.Image.Blocks.Select(b => $"0x{b.Address:X8} – 0x{b.End - 1:X8}   {b.Data.Length:N0} B"));
-        var body = V(8, T("文件 SHA-256", 13, true), Wrap(plan.Image.Digest, 13),
-            T("实际擦除范围", 13, true), Mono(SectorRanges(plan), 13), T("镜像数据段", 13, true),
-            new TextBlock { Text = details, IsTextSelectionEnabled = true, FontSize = 13, Foreground = B(Ink) });
-        await Dialog("地址详情", Sized(new ScrollViewer { Content = body, MaxHeight = 410 }, 420));
-    }
-
     private async Task<bool> ConfirmFlash(LyLinkFlashPlan plan, Connection c, LyLinkTargetInfo chip, bool verify)
     {
-        var ranges = new ScrollViewer { MaxHeight = 82, Content = Mono(SectorRanges(plan), 13, Ink) };
+        var files = string.Join("\n", flashFiles.Select((file, i) =>
+            $"#{i + 1} {file.Name}  ·  {FlashSummary(file)}\n{ImageRanges(file)}"));
+        var ranges = verify ? "" : SectorRanges(plan);
+        var summary = new ScrollViewer { MaxHeight = 118, Content = FlashText(files) };
         var body = V(9, T($"{plan.Chip}  ·  {plan.Capacity / 1024} KiB", 17, true),
             Wrap($"探针 {c.Hid.Serial}  ·  {RouteName}\n目标报告 {chip.Model}  ·  SWD {speed / 1000} kHz"),
-            Rule(), Wrap($"{plan.Image.Name}  ·  {plan.DataBytes:N0} B", 14, Ink), Wrap(plan.Image.Digest, 12),
-            T(verify ? "回读范围 · 仅比较镜像数据" : $"实际擦除 {plan.EraseBytes:N0} B  ·  覆盖 {plan.Sectors.Length} 个区域", 14, true),
-            ranges, Wrap(verify ? "将读取目标 Flash，不停核、不擦写。请退出其他调试器。" :
+            Rule(), T($"{flashFiles.Count} 个文件  ·  {plan.DataBytes:N0} B", 14, true), summary,
+            Small(flashFiles.Count == 1 ? "文件 SHA-256" : "组合镜像 SHA-256"), FlashText(plan.Image.Digest, 12),
+            T(verify ? "只比较镜像数据，跳过空洞" :
+                $"擦除 {FlashSize(plan.EraseBytes)}  ·  保留并写回 {FlashSize(plan.PreserveBytes)}", 14, true),
+            verify ? new Grid() : new ScrollViewer { MaxHeight = 74, Content = FlashText(ranges) },
+            Wrap(verify ? "按字对齐读取 Flash，不停核、不擦写。请退出其他调试器。" :
                 "将停止内核并逐区擦除、写入和校验。尝试保留同区其他数据，掉电或取消可能造成数据丢失。完成后请手动复位。", 13, Gold));
-        if (verify) return await Dialog("只读校验实机", Sized(body, 420), "开始校验");
+        if (verify) return await Dialog("只读校验实机",
+            Sized(new ScrollViewer { Content = body, MaxHeight = 410 }, 420), "开始校验");
         body.Children.Add(Wrap(plan.Chip == LyLinkFlashChip.STM32F103RC
             ? "请确认 HSI 已就绪，停核后看门狗不会触发复位。"
             : "请确认 HCLK 至少为 1 MHz，停核后看门狗不会触发复位。", 13));
@@ -190,6 +68,7 @@ internal sealed partial class LyLinkPanel
 
     private string FlashBlocker()
     {
+        if (flashStale) return "文件重载失败。请重新加载列表，或清空后重新添加。";
         if (Tracing) return "请先停止变量追踪。";
         if (!flashReal) return "";
         if (flashExample) return "内置示例仅供模拟。";
@@ -204,7 +83,7 @@ internal sealed partial class LyLinkPanel
 
     private async void StartFlash(bool verify)
     {
-        if (!FlashIdle || flashPlan is not { } plan) return;
+        if (!FlashIdle || page != 7 || flashPlan is not { } plan) return;
         if (FlashBlocker() is { Length: > 0 } issue) { Warn(issue); return; }
         var c = session;
         var expected = mcu;
@@ -231,7 +110,7 @@ internal sealed partial class LyLinkPanel
         {
             Render();
             await polling;
-            if (disposed || plan != flashPlan) return;
+            if (disposed || !ReferenceEquals(plan, flashPlan)) return;
             if (real)
             {
                 if (c == null || c != session || expected == null || revision != targetRevision || flashExample ||
@@ -270,7 +149,9 @@ internal sealed partial class LyLinkPanel
                 job = LyLinkFlashSession.Simulate(plan, flashMemory, verify);
             }
             elapsed.Restart();
-            Log("烧录", $"{mode}{run} · {plan.Chip} · {plan.Image.Name} · {plan.DataBytes:N0} B");
+            Log("烧录", $"{mode}{run} · {plan.Chip} · {plan.Image.Name} · {plan.DataBytes:N0} B · {plan.Image.Digest[..12]}");
+            foreach (var file in flashFiles)
+                Log("烧录", $"{file.Name} · 0x{file.Blocks[0].Address:X8} · {FlashSummary(file)}");
             await Task.Run(() => job.Run(token, p =>
             {
                 Volatile.Write(ref flashUpdate, p);
@@ -298,12 +179,12 @@ internal sealed partial class LyLinkPanel
             finally { if (real) MainWindow.FlashLease.Release(); }
             flashDisplay.Stop();
             flashDisplay.Tick -= DisplayFlash;
+            if (real && (flashFailed || job?.HaltRequested == true))
+                InvalidateDebug("烧录任务已结束，请核对板卡状态并重新识别目标。");
             flashStop = null;
             stop.Dispose();
             busy = false;
             nextRadio = nextMeter = 0;
-            if (real && (flashFailed || job?.HaltRequested == true))
-                InvalidateDebug("烧录任务已结束，请核对板卡状态并重新识别目标。");
             if (!disposed)
             {
                 if (flashResult.Length > 0) Log("烧录", flashResult);

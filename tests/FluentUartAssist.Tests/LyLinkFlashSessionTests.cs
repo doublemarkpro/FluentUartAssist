@@ -55,6 +55,71 @@ public sealed class LyLinkFlashSessionTests
         Assert.Equal(before, memory.Bytes.ToArray());
     }
 
+    private sealed class ReadOnlyFlash(byte[] bytes) : ILyLinkFlashTarget
+    {
+        public List<(int Address, int Count)> Reads { get; } = [];
+        public string Identify() => "read-only";
+        public void Read(int address, Span<byte> buffer, CancellationToken token)
+        {
+            Assert.Equal(0, (address | buffer.Length) & 3);
+            Assert.InRange(buffer.Length, 4, 1024);
+            Reads.Add((address, buffer.Length));
+            bytes.AsSpan(address - Base, buffer.Length).CopyTo(buffer);
+        }
+        public void Begin() => throw new NotSupportedException();
+        public void Erase(LyLinkFlashSector sector) => throw new NotSupportedException();
+        public void Program(int address, byte[] data, CancellationToken token) => throw new NotSupportedException();
+        public void Finish() => throw new NotSupportedException();
+        public void CheckProtection(IReadOnlyList<LyLinkFlashSector> sectors) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData(LyLinkFlashChip.STM32F103RC)]
+    [InlineData(LyLinkFlashChip.STM32F407VE)]
+    public void ReadOnlyVerifySkipsGapsAndCountsActualImageBytesAcrossSectors(LyLinkFlashChip chip)
+    {
+        byte[] data = new byte[LyLinkFlashPlan.CapacityOf(chip)];
+        new Random(235).NextBytes(data);
+        var image = new LyLinkFlashImage("sparse.hex", "test", [
+            new(Base + 3, data[3..5]),
+            new(Base + 65535, data[65535..69000]),
+            new(Base + data.Length - 1, data[^1..])
+        ]);
+        var plan = image.Plan(chip);
+        var target = new ReadOnlyFlash(data);
+        var progress = new List<LyLinkFlashProgress>();
+        using var job = new LyLinkFlashSession(plan, target, true);
+        job.Run(default, progress.Add);
+        Assert.Equal((Base, 8), target.Reads[0]);
+        Assert.Equal((Base + data.Length - 4, 4), target.Reads[^1]);
+        Assert.Equal(8 + (69000 - 65532) + 4, target.Reads.Sum(r => r.Count));
+        Assert.Equal(plan.DataBytes, progress[^1].VerifiedBytes);
+        Assert.Equal(Base + data.Length - 1, progress[^1].Address);
+        Assert.All(progress.SkipLast(1), p =>
+        {
+            Assert.Equal(LyLinkFlashPhase.Verify, p.Phase);
+            Assert.Equal(p.VerifiedBytes * 100 / plan.DataBytes, p.Percent);
+            Assert.True(p.Percent < 100);
+        });
+        Assert.Equal(100, progress[^1].Percent);
+    }
+
+    [Fact]
+    public void CancellingReadOnlyVerifyBeforeSecondChunkStopsAtFirstRead()
+    {
+        var target = new ReadOnlyFlash(new byte[4096]);
+        var plan = new LyLinkFlashImage("app.bin", "test", [new(Base, new byte[4096])]).Plan(LyLinkFlashChip.STM32F407VE);
+        using var cancel = new CancellationTokenSource();
+        using var job = new LyLinkFlashSession(plan, target, true);
+        Assert.Throws<OperationCanceledException>(() => job.Run(cancel.Token, p =>
+        {
+            if (p.VerifiedBytes == 1024) cancel.Cancel();
+        }));
+        Assert.Single(target.Reads);
+        Assert.False(job.EraseRequested || job.HaltRequested);
+    }
+
     [Fact]
     public void CorruptPreservedByteAbortsBeforeLaterSectors()
     {

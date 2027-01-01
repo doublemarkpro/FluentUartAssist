@@ -71,15 +71,18 @@ public sealed class LyLinkFlashSession : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(report);
         if (Interlocked.Exchange(ref _consumed, 1) != 0) throw new InvalidOperationException("任务已执行，请重新确认。");
+        if (_verifyOnly)
+        {
+            VerifyImage(token, report);
+            return;
+        }
+
         int total = _plan.EraseBytes, done = 0, verified = 0;
         CheckTarget(token);
-        if (!_verifyOnly)
-        {
-            _target.CheckProtection(_plan.Sectors);
-            token.ThrowIfCancellationRequested();
-            HaltRequested = true;
-            _target.Begin();
-        }
+        _target.CheckProtection(_plan.Sectors);
+        token.ThrowIfCancellationRequested();
+        HaltRequested = true;
+        _target.Begin();
 
         // Complete and compare one page at a time so a failure leaves later pages untouched.
         foreach (var s in _plan.Sectors)
@@ -92,8 +95,7 @@ public sealed class LyLinkFlashSession : IDisposable
             }
 
             var expected = new byte[s.Size];
-            int imageBytes = 0;
-            Report(LyLinkFlashPhase.Prepare, 0, 0, _verifyOnly ? "正在回读" : "正在读取并保留原始数据");
+            Report(LyLinkFlashPhase.Prepare, 0, 0, "正在读取并保留原始数据");
             _target.Read(s.Address, expected, token);
             foreach (var block in _plan.Image.Blocks)
             {
@@ -101,47 +103,80 @@ public sealed class LyLinkFlashSession : IDisposable
                 if (start >= end) continue;
                 var data = block.Data.AsSpan(start - block.Address, end - start);
                 var slice = expected.AsSpan(start - s.Address, data.Length);
-                if (_verifyOnly) Compare(data, slice, start);
-                else data.CopyTo(slice);
-                imageBytes += data.Length;
+                data.CopyTo(slice);
             }
 
-            if (!_verifyOnly)
+            CheckTarget(token);
+            Report(LyLinkFlashPhase.Erase, 0, .10, "正在擦除");
+            token.ThrowIfCancellationRequested();
+            EraseRequested = true;
+            _target.Erase(s);
+            // A user cancellation takes effect at the next sector boundary. Once erased,
+            // restore and verify this sector first, including all data outside the image.
+            // Transport, protection and controller errors still stop immediately.
+            for (int offset = 0; offset < s.Size; offset += 256)
             {
-                CheckTarget(token);
-                Report(LyLinkFlashPhase.Erase, 0, .10, "正在擦除");
-                token.ThrowIfCancellationRequested();
-                EraseRequested = true;
-                _target.Erase(s);
-                // A user cancellation takes effect at the next sector boundary. Once erased,
-                // restore and verify this sector first, including all data outside the image.
-                // Transport, protection and controller errors still stop immediately.
-                for (int offset = 0; offset < s.Size; offset += 256)
-                {
-                    int n = Math.Min(256, s.Size - offset);
-                    Report(LyLinkFlashPhase.Program, offset, .20 + .65 * offset / s.Size, "正在写入");
-                    var chunk = expected.AsSpan(offset, n);
-                    if (chunk.ContainsAnyExcept((byte)0xff))
-                        _target.Program(s.Address + offset, chunk.ToArray(), CancellationToken.None);
-                }
-                CheckTarget(CancellationToken.None);
-                var buffer = new byte[1024];
-                for (int offset = 0; offset < s.Size; offset += buffer.Length)
-                {
-                    int n = Math.Min(buffer.Length, s.Size - offset);
-                    Report(LyLinkFlashPhase.Verify, offset, .85 + .15 * offset / s.Size, "正在回读校验");
-                    _target.Read(s.Address + offset, buffer.AsSpan(0, n), CancellationToken.None);
-                    Compare(expected.AsSpan(offset, n), buffer.AsSpan(0, n), s.Address + offset);
-                }
+                int n = Math.Min(256, s.Size - offset);
+                Report(LyLinkFlashPhase.Program, offset, .20 + .65 * offset / s.Size, "正在写入");
+                var chunk = expected.AsSpan(offset, n);
+                if (chunk.ContainsAnyExcept((byte)0xff))
+                    _target.Program(s.Address + offset, chunk.ToArray(), CancellationToken.None);
             }
-            verified += _verifyOnly ? imageBytes : s.Size;
+            CheckTarget(CancellationToken.None);
+            var buffer = new byte[1024];
+            for (int offset = 0; offset < s.Size; offset += buffer.Length)
+            {
+                int n = Math.Min(buffer.Length, s.Size - offset);
+                Report(LyLinkFlashPhase.Verify, offset, .85 + .15 * offset / s.Size, "正在回读校验");
+                _target.Read(s.Address + offset, buffer.AsSpan(0, n), CancellationToken.None);
+                Compare(expected.AsSpan(offset, n), buffer.AsSpan(0, n), s.Address + offset);
+            }
+            verified += s.Size;
             done += s.Size;
             Report(LyLinkFlashPhase.Verify, 0, 0, "校验通过");
         }
-        CheckTarget(_verifyOnly ? token : CancellationToken.None);
-        if (!_verifyOnly) _target.Finish();
+        CheckTarget(CancellationToken.None);
+        _target.Finish();
         report(new(LyLinkFlashPhase.Complete, _plan.Sectors[^1].End - 1, _plan.Sectors[^1].Index,
-            100, verified, _verifyOnly ? "镜像数据全部一致" : "写入完成，整区回读一致"));
+            100, verified, "写入完成，整区回读一致"));
+    }
+
+    // Read only the words covering file data, including unaligned BIN ends. Never arm the
+    // controller. A sparse image may occupy just a few words in a 128 KiB erase unit.
+    private void VerifyImage(CancellationToken token, Action<LyLinkFlashProgress> report)
+    {
+        int total = _plan.DataBytes, verified = 0, blockIndex = 0;
+        var buffer = new byte[1024];
+        var blocks = _plan.Image.Blocks;
+        foreach (var sector in _plan.Sectors)
+        {
+            CheckTarget(token);
+            while (blockIndex < blocks.Length && blocks[blockIndex].Address < sector.End)
+            {
+                var block = blocks[blockIndex];
+                int cursor = Math.Max(block.Address, sector.Address);
+                int end = Math.Min(block.End, sector.End);
+                while (cursor < end)
+                {
+                    int aligned = cursor & ~3, skip = cursor - aligned;
+                    int count = Math.Min(end - cursor, buffer.Length - skip);
+                    int length = (skip + count + 3) & ~3;
+                    report(new(LyLinkFlashPhase.Verify, cursor, sector.Index, 100 * verified / total,
+                        verified, "正在比对镜像数据"));
+                    token.ThrowIfCancellationRequested();
+                    _target.Read(aligned, buffer.AsSpan(0, length), token);
+                    Compare(block.Data.AsSpan(cursor - block.Address, count), buffer.AsSpan(skip, count), cursor);
+                    cursor += count;
+                    verified += count;
+                }
+                if (block.End > sector.End) break;
+                blockIndex++;
+            }
+        }
+        CheckTarget(token);
+        if (verified != total) throw new InvalidDataException("回读范围未覆盖全部镜像数据。");
+        report(new(LyLinkFlashPhase.Complete, blocks[^1].End - 1, _plan.Sectors[^1].Index,
+            100, verified, "镜像数据全部一致"));
     }
 
     private static void Compare(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, int address)

@@ -2,6 +2,7 @@ using FluentUartAssist.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media;
 
 namespace FluentUartAssist;
 
@@ -9,116 +10,190 @@ internal sealed partial class LyLinkPanel
 {
     private string FlashUnit => flashChip == LyLinkFlashChip.STM32F103RC ? "页" : "扇区";
     private static string FlashSize(int size) => size >= 1024 && size % 1024 == 0 ? $"{size / 1024:N0} KiB" : $"{size:N0} B";
+    private bool FlashEditable => !busy && !Tracing && !FlashRunning;
+    private string FlashColor(int index) => (index % 5) switch
+    {
+        0 => Blue, 1 => dark ? "54D6BD" : "008678", 2 => dark ? "B49AFF" : "7754B8",
+        3 => dark ? "FF9DCD" : "BF4982", _ => dark ? "8ED9F4" : "1585A6"
+    };
+    private string KeepColor => dark ? "DCA355" : "E5AD59";
 
     private FrameworkElement FlashPage()
     {
-        bool idle = !busy && !Tracing && !FlashRunning;
         var mode = Segments(["模拟", "实机"], flashReal ? 1 : 0, i => SelectFlashMode(i == 1));
-        mode.IsHitTestVisible = idle;
-        mode.Opacity = idle ? 1 : .75;
-        var title = H(12, Sized(Box(Center(I("\uE950", 23, Blue)), Soft, 0), 48, 48),
-            V(4, H(9, T("在线烧录", 18, true),
-                flashReal ? Badge("目标 MCU", Red, dark ? "45272B" : "FFF2F2", true)
-                          : Badge("模拟环境", Gold, dark ? "493C24" : "FFF2D6", true)),
-                Small(flashReal ? $"CMSIS-DAP v2  ·  {speed / 1000} kHz  ·  {mcu?.Model ?? "目标未识别"}"
-                    : "在电脑内存中模拟，不访问目标板")));
-        var actions = H(9, mode, Anchor(VRule(), 5, 2, 5, 2));
-        if (!flashReal) actions.Children.Add(Allow(Btn("运行示例", FlashExample, "\uE768", "link"), idle));
-        actions.Children.Add(Allow(Btn("导入固件", ImportFlash, "\uE8E5"), idle));
+        mode.IsHitTestVisible = FlashEditable;
+        mode.Opacity = FlashEditable ? 1 : .65;
         var chip = Select("目标型号", ["STM32F103RC  ·  256 KiB", "STM32F407VE  ·  512 KiB"],
-            (int)flashChip, ChangeFlashChip, 224);
-        chip.IsEnabled = idle;
-        var file = flashImage;
-        var fileName = T(file == null ? "请选择 BIN、HEX 或 ELF / AXF" : flashExample ? "内置示例  ·  Demo.bin" : file.Name,
-            14, file != null, file == null ? Muted : Ink);
-        if (file != null) ToolTipService.SetToolTip(fileName, file.Name + "\nSHA-256  " + file.Digest);
-        var address = flashExample || (file != null && !IsBin) ?
-            (FrameworkElement)Mono(file == null ? "—" : $"0x{file.Blocks[0].Address:X8}", 14, Ink) :
-            Allow(Btn(binBase, SetFlashBase, "\uE70F", "", "设置 BIN 基址"), idle);
-        var settings = Cols((-1, V(5, Small("目标型号"), chip)), (-1, Anchor(VRule(), 18, 0, 18)),
-            (1, V(5, Small("固件文件"), Sized(fileName, double.NaN, 33))), (-1, Anchor(VRule(), 18, 0, 18)),
-            (-1, V(5, Small(IsBin || file == null ? "BIN 基址" : "首段地址"), Sized(address, 153, 33))));
-        var head = Panel(V(14, tight ? V(9, title, Left(actions)) : Between(title, actions), Rule(), settings));
-        var middle = flashPlan is { } plan ? FlashLayout(plan) : FlashEmpty();
-        return V(12, head, middle, FlashOperation());
+            (int)flashChip, ChangeFlashChip, 214);
+        chip.IsEnabled = FlashEditable;
+        var title = Cols((-1, Anchor(Sized(Box(Center(I("\uE950", 21, Blue)), Soft), 42, 42), 0, 0, 11)),
+            (1, V(2, H(9, T("在线烧录", 17, true),
+                flashReal ? Badge("实机", Red, dark ? "45272B" : "FFF0F0", true) : Badge("模拟环境", Blue, Soft, true)),
+                Small(flashReal ? $"SWD  ·  {speed / 1000} kHz  ·  {mcu?.Model ?? "目标未识别"}" : "仅访问模拟内存，不会写入目标板"))));
+        var settings = H(10, chip, mode);
+        var sections = V(11, Panel(tight ? V(9, title, Left(settings)) : Between(title, settings), 13));
+        if (flashFiles.Count == 0) sections.Children.Add(FlashEmpty());
+        else
+        {
+            sections.Children.Add(FlashList());
+            if (flashPlan is { } plan) sections.Children.Add(FlashLayout(plan));
+            else if (flashIssue.Length > 0)
+                sections.Children.Add(Box(Cols((-1, Anchor(I("\uE7BA", 17, Red), 0, 0, 10)),
+                    (1, V(3, Wrap(flashIssue, 14, Red), Wrap("可点击 BIN 起始地址重新设置，或移除冲突的文件。", 13)))),
+                    dark ? "402623" : "FFF2F0", 13));
+        }
+        return sections;
     }
 
     private FrameworkElement FlashEmpty()
     {
-        bool bad = flashIssue.Length != 0;
-        var note = bad ? flashIssue : "导入文件后可查看镜像地址、实际擦除范围和需要保留的数据。";
-        var empty = V(10, Center(I(bad ? "\uE7BA" : "\uE7C3", 31, bad ? Red : Blue)),
-            Center(T(bad ? "镜像与所选型号不匹配" : "等待载入固件", 17, true)), Center(Wrap(note, 14, bad ? Red : Muted)),
-            Center(Allow(Btn("选择固件文件", ImportFlash, "\uE8E5", "blue"), !busy && !Tracing)));
-        return Panel(Center(empty), 26);
+        var actions = H(10, Allow(Btn("添加固件", ImportFlash, "\uE8E5", "blue"), FlashEditable));
+        if (!flashReal) actions.Children.Add(Allow(Btn("运行示例", FlashExample, "\uE768"), FlashEditable));
+        var body = V(11, Center(Sized(Box(Center(I("\uE8B7", 28, Blue)), Soft, 0, 14), 60, 60)),
+            Center(T("将固件拖到这里", 19, true)),
+            Center(Wrap("可同时添加 BOOT、APP 和参数文件，逐个设置 BIN 基址。")),
+            Center(Anchor(actions, 0, 5, 0, 5)), Center(Small("BIN    /    HEX    /    IHEX    /    ELF    /    AXF")));
+        return Panel(body, tall ? 46 : 24);
+    }
+
+    private FrameworkElement FlashList()
+    {
+        var actions = H(5);
+        if (flashExample) actions.Children.Add(Allow(Btn("运行示例", FlashExample, "\uE768", "link"), FlashEditable));
+        else
+        {
+            var reload = Btn("重载", ReloadFlash, "\uE72C", "link");
+            ToolTipService.SetToolTip(reload, "从磁盘重新读取全部文件，保留每个 BIN 的基址");
+            actions.Children.Add(Allow(reload, FlashEditable));
+        }
+        actions.Children.Add(Allow(Btn("清空", ClearFlash, "", "link"), FlashEditable));
+        actions.Children.Add(Allow(Btn("添加固件", ImportFlash, "\uE710"), FlashEditable &&
+            (flashExample || flashFiles.Count < LyLinkFlashImage.MaxFiles)));
+        var list = V(7, Between(H(8, T("固件分区", 16, true),
+            Badge(flashExample ? $"示例 · {flashFiles.Count}" : $"{flashFiles.Count} / {LyLinkFlashImage.MaxFiles}")), actions));
+        if (flashReloadNote.Length > 0) list.Children.Add(Wrap(flashReloadNote, 13, Blue));
+        Grid Row(FrameworkElement name, FrameworkElement start, FrameworkElement end, FrameworkElement size,
+            FrameworkElement count, FrameworkElement digest, FrameworkElement tools) =>
+            Cols((1, name), (-1, Sized(start, narrow ? 126 : 148)), (-1, Sized(end, tight ? 0 : narrow ? 113 : 138)),
+                (-1, Sized(size, narrow ? 88 : 110)), (-1, Sized(count, tight ? 0 : 72)),
+                (-1, Sized(digest, narrow ? 0 : 155)), (-1, Sized(tools, 78)));
+        list.Children.Add(Row(Small("文件名"), Small("起始地址"), Small("末地址"), Small("数据量"),
+            Small("段数"), Small("文件 SHA-256"), Small("操作")));
+        list.Children.Add(Rule());
+        for (int i = 0; i < flashFiles.Count; i++)
+        {
+            int index = i;
+            var file = flashFiles[i];
+            var color = FlashColor(i);
+            var name = T(file.Name, 13, true);
+            var digest = file.Digest;
+            var path = flashExample ? file.Name : flashPaths[i];
+            ToolTipService.SetToolTip(name, $"{path}\n{FlashSummary(file)}\nSHA-256  {digest}");
+            var label = Cols((-1, Anchor(Center(Sized(Box(Center(T($"{i + 1}", 12, true, dark ? color : "FFFFFF")),
+                dark ? "354152" : color, 0, 5), 23, 23)), 0, 0, 9)), (1, Anchor(name, 0, 0, 6)));
+            string first = $"0x{file.Blocks[0].Address:X8}";
+            bool editable = !flashExample && IsBin(file);
+            FrameworkElement start = Mono(first, 14, Ink);
+            if (editable)
+            {
+                var edit = Btn("", () => SetFlashBase(index), "", "link", $"设置 #{index + 1} {file.Name} 的 BIN 基址");
+                edit.Content = H(6, Mono(first, 14, Blue), I("\uE70F", 12, Blue));
+                edit.Padding = new(0);
+                start = H(0, Allow(edit, FlashEditable));
+            }
+            var end = Mono($"0x{file.Blocks[^1].End - 1:X8}", 14, Muted);
+            if (file.Blocks.Length > 1) ToolTipService.SetToolTip(end, $"{file.Blocks.Length} 个数据段，详见固件详情");
+            var tools = H(5, Allow(Btn("", () => ShowFlashRanges(index), "\uE946", "flat", $"查看 #{index + 1} {file.Name} 详情"), !busy),
+                Allow(Btn("", () => RemoveFlash(index), "\uE711", "flat", $"移除 #{index + 1} {file.Name}"), FlashEditable));
+            var sha = Mono(digest[..12] + "…", 13, Muted);
+            ToolTipService.SetToolTip(sha, digest);
+            list.Children.Add(Row(label, start, end, T(FlashSize(file.Blocks.Sum(b => b.Data.Length)), 13),
+                T($"{file.Blocks.Length:N0}", 13), sha, tools));
+        }
+        return Panel(list, 14);
     }
 
     private FrameworkElement FlashLayout(LyLinkFlashPlan plan)
     {
-        var row = Between(H(9, T("Flash 布局", 16, true), Badge($"{plan.Image.Blocks.Length} 个数据段")),
-            Allow(Btn("地址详情", ShowFlashRanges, "\uE8A5", "link"), !FlashRunning));
-        var block = plan.Image.Blocks;
-        var address = $"0x{block[0].Address:X8} – 0x{block[^1].End - 1:X8}";
-        var metrics = Cols((1.52, V(4, Small("镜像地址跨度"), Mono(address, tight ? 13 : 15, Ink))),
-            (1, V(4, Small("镜像数据"), T(FlashSize(plan.DataBytes), 16, true, Blue))),
-            (1.22, V(4, Small($"擦除范围 · {plan.Sectors.Length} {FlashUnit}"), T(FlashSize(plan.EraseBytes), 16, true))),
-            (1, V(4, Small("同区保留"), T(FlashSize(plan.EraseBytes - plan.DataBytes), 16, true, Gold))));
-        var legend = H(15, H(6, Dot(Blue), Small("镜像数据")), H(6, Dot(Gold), Small("保留并写回")), H(6, Dot(Line), Small("未涉及")));
-        var caption = Between(legend, Small($"SHA-256  {plan.Image.Digest[..16]}…"));
-        return Panel(V(12, row, metrics, FlashMap(plan), caption));
+        var row = Between(H(9, T("Flash 布局", 16, true), Badge($"{plan.Image.Blocks.Length} 段")),
+            Allow(Btn("地址详情", () => ShowFlashRanges(), "\uE8A5", "link"), !busy));
+        var metrics = Cols((1, V(3, Small("镜像数据"), T(FlashSize(plan.DataBytes), 17, true, Blue))),
+            (1.35, V(3, Small($"烧录擦除 · {plan.Sectors.Length} {FlashUnit}"), T(FlashSize(plan.EraseBytes), 17, true))),
+            (1, V(3, Small("保留并写回"), T(FlashSize(plan.PreserveBytes), 17, true, Gold))),
+            (1, V(3, Small("未涉及"), T(FlashSize(plan.Capacity - plan.EraseBytes), 17, true, Muted))));
+        var legend = H(14, H(6, Dot(Blue), Small("按文件分色")), H(6, Dot(KeepColor), Small("同区保留")), H(6, Dot(Line), Small("未涉及")));
+        var layout = V(10, row, metrics, FlashMap(plan), Between(legend, Small($"镜像占比  {100d * plan.DataBytes / plan.Capacity:0.##}%")));
+        if (plan.EraseBytes == plan.Capacity)
+            layout.Children.Add(Wrap("烧录将擦写全部片内 Flash，请先备份。", 13, Red));
+        return Panel(layout, 14);
     }
 
     private FrameworkElement FlashMap(LyLinkFlashPlan plan)
     {
         const int origin = LyLinkFlashImage.FlashBase;
-        var map = new Grid { Height = 24, Background = B(Line), CornerRadius = new(4) };
-        var paint = new Microsoft.UI.Xaml.Shapes.Path { Fill = B(Blue) };
-        var preserve = new Microsoft.UI.Xaml.Shapes.Path { Fill = B(Gold) };
-        map.Children.Add(preserve);
-        map.Children.Add(paint);
-        // Scale actual address spans to the whole device. Coalesce sub-pixel gaps for display only.
-        Microsoft.UI.Xaml.Media.GeometryGroup Bands(IEnumerable<(int address, int end)> ranges, double width)
+        const double height = 24;
+        var map = new Grid { Height = height, Background = B(Line), CornerRadius = new(5) };
+        // Use immutable address snapshots: an old view may still receive a layout event.
+        void Layer(string color, (int Address, int End)[] ranges)
         {
-            var geometry = new Microsoft.UI.Xaml.Media.GeometryGroup();
-            double x = -1, right = -1;
-            void Flush()
+            var paint = new Microsoft.UI.Xaml.Shapes.Path { Fill = B(color), IsHitTestVisible = false };
+            map.Children.Add(paint);
+            map.SizeChanged += (_, e) =>
             {
-                if (x < 0) return;
-                geometry.Children.Add(new Microsoft.UI.Xaml.Media.RectangleGeometry
-                { Rect = new Windows.Foundation.Rect(x, 0, Math.Max(1, right - x), 24) });
-            }
-            foreach (var (address, end) in ranges)
-            {
-                double l = Math.Floor((address - origin) * width / plan.Capacity);
-                if (l > right) { Flush(); x = l; }
-                right = Math.Ceiling((end - origin) * width / plan.Capacity);
-            }
-            Flush();
-            return geometry;
+                double width = e.NewSize.Width;
+                if (width <= 0) return;
+                var geometry = new GeometryGroup();
+                double x = -1, right = -1;
+                void Flush()
+                {
+                    if (x < 0) return;
+                    geometry.Children.Add(new RectangleGeometry
+                    { Rect = new Windows.Foundation.Rect(x, 0, Math.Max(1, right - x), height) });
+                }
+                foreach (var (address, end) in ranges)
+                {
+                    double left = Math.Floor((address - origin) * width / plan.Capacity);
+                    if (left > right) { Flush(); x = left; }
+                    right = Math.Ceiling((end - origin) * width / plan.Capacity);
+                }
+                Flush();
+                paint.Data = geometry;
+            };
         }
-        map.SizeChanged += (_, e) =>
-        {
-            if (e.NewSize.Width <= 0) return;
-            preserve.Data = Bands(plan.Sectors.Select(s => (s.Address, s.End)), e.NewSize.Width);
-            paint.Data = Bands(plan.Image.Blocks.Select(b => (b.Address, b.End)), e.NewSize.Width);
-        };
-        var ticks = new Grid();
+        Layer(KeepColor, plan.Ranges.Select(r => (r.Address, r.End)).ToArray());
+        for (int i = 0; i < flashFiles.Count; i++)
+            Layer(FlashColor(i), flashFiles[i].Blocks.Select(b => (b.Address, b.End)).ToArray());
+        var ticks = new Grid { IsHitTestVisible = false };
         int count = plan.Chip == LyLinkFlashChip.STM32F103RC ? 16 : 32;
         for (int i = 0; i < count; i++)
         {
             ticks.ColumnDefinitions.Add(new ColumnDefinition());
             bool boundary = plan.Chip == LyLinkFlashChip.STM32F103RC || i is 1 or 2 or 3 or 4 or 8 or 16 or 24;
-            if (i > 0 && boundary) Add(ticks, new Border { HorizontalAlignment = HorizontalAlignment.Left, Width = 1, Background = B(Card) }, i);
+            // A tiny parameter block can be only one pixel wide at a sector boundary.
+            if (i > 0 && boundary) Add(ticks, new Border { HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom, Height = 7, Width = 1, Background = B(Card) }, i);
         }
         map.Children.Add(ticks);
-        AutomationProperties.SetName(map, $"镜像 {plan.DataBytes} 字节，整区擦除 {plan.EraseBytes} 字节。");
+        AutomationProperties.SetName(map, $"镜像 {plan.DataBytes} 字节，烧录擦除 {plan.EraseBytes} 字节。");
+        var files = flashFiles.ToArray();
+        var addressHint = new ToolTip();
+        ToolTipService.SetToolTip(map, addressHint);
+        map.PointerMoved += (_, e) =>
+        {
+            if (map.ActualWidth <= 0) return;
+            int address = origin + Math.Clamp((int)(e.GetCurrentPoint(map).Position.X / map.ActualWidth * plan.Capacity), 0, plan.Capacity - 1);
+            var unit = plan.Sectors.FirstOrDefault(s => s.Address <= address && address < s.End);
+            var file = files.FirstOrDefault(f => f.Blocks.Any(b => b.Address <= address && address < b.End));
+            addressHint.Content = $"0x{address:X8}  ·  " + (unit == null ? "未涉及" :
+                $"{FlashUnit} {unit.Index}  ·  {file?.Name ?? "保留并写回"}");
+        };
         return V(5, map, Between(Mono("0x08000000", 12, Muted), Mono($"0x{origin + plan.Capacity - 1:X8}", 12, Muted)));
     }
 
     private FrameworkElement FlashOperation()
     {
         string block = FlashBlocker();
-        bool enabled = !busy && !Tracing && flashPlan != null && block.Length == 0;
+        bool enabled = FlashEditable && flashPlan != null && block.Length == 0;
         var commands = H(8);
         if (FlashRunning)
         {
@@ -128,47 +203,52 @@ internal sealed partial class LyLinkPanel
         }
         else
         {
-            commands.Children.Add(Allow(Btn("只校验", () => StartFlash(true), "\uE73E"), enabled));
+            var verify = Btn("只校验", () => StartFlash(true), "\uE73E");
+            ToolTipService.SetToolTip(verify, "仅读取并比较镜像数据，不停核、不擦写");
+            commands.Children.Add(Allow(verify, enabled));
             commands.Children.Add(Allow(Btn(flashReal ? "开始烧录" : "模拟烧录", () => StartFlash(false), "\uE768",
                 flashReal ? "red" : "blue"), enabled));
         }
-        var percent = T("0%", 18, true, Blue);
-        var title = Between(H(12, T(flashVerify ? "校验进度" : "烧录进度", 16, true), percent), commands);
-        var progress = new ProgressBar { Height = 8, Minimum = 0, Maximum = 100, Foreground = B(Blue) };
+        var percent = T("", 16, true, Blue);
+        var caption = T(flashVerify ? "只读校验" : "烧录进度", 15, true);
+        var progress = new ProgressBar { Height = 7, Minimum = 0, Maximum = 100, Foreground = B(Blue) };
         AutomationProperties.SetName(progress, "总进度");
-        var phases = new[] { "读取原数据", "擦除", "写入", "回读校验" };
-        var labels = phases.Select(s => T(s, 13, true, Muted)).ToArray();
-        var icons = phases.Select(_ => I("\uEA3A", 15, Muted)).ToArray();
-        var steps = Cols(Enumerable.Range(0, 4).Select(i => (1d, (FrameworkElement)H(7, icons[i], labels[i]))).ToArray());
         var line = Wrap("", 13);
+        line.IsTextSelectionEnabled = true;
         var offset = Mono("", 13, Muted);
-        var details = Between(line, offset);
-        var area = V(13, title, flashVerify ? new Grid { Height = 0 } : steps, progress, details);
-        if (!FlashRunning && block.Length > 0)
+        var area = V(8, Between(H(10, caption, percent), commands), progress, Between(line, offset));
+        string readyTitle = flashStale ? "等待重载" :
+            flashFiles.Count == 0 ? "等待固件" :
+            flashPlan == null ? "请检查分区" :
+            block.Length != 0 ? "等待就绪" : "准备就绪";
+        if (flashStale) area.Children.Add(Wrap(block, 13, Red));
+        else if (!FlashRunning && block.Length > 0)
             area.Children.Add(Between(Wrap(block, 13, Gold), flashReal ?
                 Link("前往调试接口", () => { page = 5; Render(); }) : Link("前往变量追踪", () => { page = 6; Render(); })));
         refresh.Add(() =>
         {
             var p = Volatile.Read(ref flashUpdate);
+            bool finished = p?.Phase == LyLinkFlashPhase.Complete && !FlashRunning;
+            bool success = !flashFailed && finished;
+            bool idle = !FlashRunning && flashResult.Length == 0;
+            string unit = p == null ? "" : $"{FlashUnit} {p.Sector}";
             int amount = p?.Percent ?? 0;
-            percent.Text = $"{amount}%";
+            caption.Text = idle ? readyTitle : flashVerify ? "只读校验" : "烧录进度";
+            percent.Text = idle || (!FlashRunning && p == null) ? "" : $"{amount}%";
+            progress.Visibility = idle || (!FlashRunning && p == null) ? Visibility.Collapsed : Visibility.Visible;
             progress.Value = amount;
-            bool success = !flashFailed && p?.Phase == LyLinkFlashPhase.Complete;
             var tone = flashFailed ? Red : success ? Green : Blue;
             percent.Foreground = progress.Foreground = B(tone);
-            int phase = p == null ? -1 : (int)p.Phase;
-            for (int i = 0; i < labels.Length; i++)
-            {
-                var color = i < phase ? Green : i == phase ? tone : Muted;
-                icons[i].Glyph = i < phase ? "\uE73E" : i == phase ? "\uE768" : "\uEA3A";
-                labels[i].Foreground = icons[i].Foreground = B(color);
-            }
             line.Text = flashResult.Length > 0 ? flashResult :
-                FlashRunning ? flashStop?.IsCancellationRequested == true ? "等待当前区域写回和校验结束，请勿断电…" : p?.Message ?? "正在核对目标…" :
-                flashReal ? "实机会停核并逐区擦写，请先备份数据，烧录后手动复位。" : "支持只校验。模拟烧录完成后，可再次比对当前模拟 Flash。";
+                FlashRunning ? flashStop?.IsCancellationRequested == true ?
+                    flashVerify ? "正在停止只读校验…" : "等待当前区域写回和校验结束，请勿断电…" :
+                    p == null ? "正在核对目标…" : $"{p.Message}   ·   已校验 {FlashSize(p.VerifiedBytes)}" :
+                flashIssue.Length > 0 ? "分区未通过检查，已暂停烧录与校验。" :
+                flashReal ? "只校验不会停核或擦写。烧录前请备份，完成后手动复位。" :
+                "可先模拟烧录，再用「只校验」比对模拟 Flash。";
             line.Foreground = B(flashFailed ? Red : success ? Green : Muted);
-            offset.Text = p != null && !success ? $"    {FlashUnit} {p.Sector}  ·  0x{p.Address:X8}" : "";
+            offset.Text = p != null && FlashRunning ? $"    {unit}  ·  0x{p.Address:X8}" : "";
         });
-        return Panel(area);
+        return Panel(area, 13);
     }
 }

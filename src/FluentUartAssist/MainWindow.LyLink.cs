@@ -20,7 +20,7 @@ public sealed partial class MainWindow
                 StateChanged = LyLinkStateChanged,
                 OpenTerminal = OpenLyLinkTerminal
             };
-            LyLinkLayout.Children.Add(_lyLink);
+            LyLinkLayout.Children.Insert(0, _lyLink); // Keep the file-drop hint above the panel.
         }
         HideWorkspaces();
         NavLyLink.IsChecked = true;

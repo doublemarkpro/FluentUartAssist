@@ -2,9 +2,9 @@
 
 面向 Windows x64 的嵌入式调试工作台。用串口、蓝牙或网络收发数据，用 Modbus 和自定义协议解析报文，再把通信日志、逻辑波形和电源记录放到同一条时间轴上排查问题。
 
-[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.34.0 更新说明](docs/发布说明-2.34.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
+[下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.35.0 更新说明](docs/发布说明-2.35.0.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
-> 新增 [LY-Link 管理](#ly-link-管理)，可查看功耗、管理无线节点、监听 UART / RTT、追踪变量和在线烧录。没有目标板时可运行模拟示例。两种目标板的实机烧录和 SRAM 读取仍待验收。
+> [LY-Link 在线烧录](#ly-link-管理) 现支持多固件分区、逐文件 BIN 基址和独立校验。可直接运行三分区模拟示例。两种目标板的实机烧录和 SRAM 读取仍待验收。
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -23,7 +23,7 @@
 | `*-win-x64-setup.exe` | 日常安装或升级 | 运行安装向导。缺少 .NET 10 或 Windows App Runtime 2.7 时，向导会先询问是否下载。 |
 | `*-win-x64.zip` | 离线环境或没有管理员权限 | 解压整个目录，运行 `FluentUartAssist.exe`。便携版已包含运行库。 |
 
-已有版本可在左下角「关于和更新」检查新版。更新前请先结束采集和烧录，保存临时日志与草稿。2.34.0 正式版已签署校验清单，EXE 尚未做 Authenticode 签名。详见[打包与更新](docs/打包与更新.md)。
+已有版本可在左下角「关于和更新」检查新版。更新前请先结束采集和烧录，保存临时日志与草稿。2.35.0 正式版已签署校验清单，EXE 尚未做 Authenticode 签名。详见[打包与更新](docs/打包与更新.md)。
 
 以下截图来自 FluentBench 2.11.5 至 2.13.0 在 Windows 上的实际运行界面。下载示例文件时，打开 GitHub 文件页并选择 **Download raw file**。
 
@@ -205,7 +205,7 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 
 [2.33.0](docs/发布说明-2.33.0.md) 加入调试接口和变量追踪。打开「变量追踪 → 运行示例」即可离线体验多变量曲线。有目标板时，先在「调试接口」检测 CMSIS-DAP v2 并识别 MCU，再导入与板上程序匹配的 ELF / AXF。
 
-**在线烧录**　进入「LY-Link 管理 → 在线烧录」，点「运行示例」观察模拟进度，或选择 STM32F103RC、STM32F407VE，导入 BIN、Intel HEX 或 ARM ELF / AXF，预览受影响的页或扇区。实机烧录会暂停内核并擦写目标 Flash。当前已验证探针接口，目标板烧录与 SRAM 读取仍待实机验收。详见[在线烧录步骤](docs/LY-Link.md#在线烧录)和[实现范围及验证计划](docs/LY-Link-烧录与变量追踪.md)。
+**在线烧录**　进入「LY-Link 管理 → 在线烧录」，点「运行示例」观察模拟进度，或选择 STM32F103RC、STM32F407VE，多选或拖入 BIN、Intel HEX、ARM ELF / AXF 文件。点击每个 BIN 的起始地址调整基址。预览分区、实际擦除范围和同区保留量，或使用「只校验」比对镜像。实机烧录会暂停内核并擦写目标 Flash。当前已验证探针接口，目标板烧录与 SRAM 读取仍待实机验收。详见[在线烧录步骤](docs/LY-Link.md#在线烧录)、[实机验收清单](docs/LY-Link-烧录与变量追踪.md#实机验收清单)和[独立工具版本计划](docs/LY-Link-版本计划.md)。
 
 LY-Link 原作者 **工程师流云**　[官网](https://lyiot.cn/) · [Gitee](https://gitee.com/cauzyx) · [GitHub](https://github.com/lyiot) · [淘宝商品页](https://item.taobao.com/item.htm?from=detail&id=1105024154457)
 
@@ -255,7 +255,7 @@ LY-Link 原作者 **工程师流云**　[官网](https://lyiot.cn/) · [Gitee](h
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.34.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.35.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

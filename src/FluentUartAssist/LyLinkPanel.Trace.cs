@@ -36,6 +36,7 @@ internal sealed partial class LyLinkPanel
 
     private void InvalidateDebug(string message)
     {
+        if (flashReal && !FlashRunning) ResetFlashStatus();
         targetRevision++;
         dap = null;
         mcu = null;
@@ -54,6 +55,7 @@ internal sealed partial class LyLinkPanel
     private async void InspectDap(bool identify)
     {
         if (busy || modal || HardwareBusy || session is not { } c) return;
+        if (flashReal) ResetFlashStatus();
         busy = true;
         error = "";
         debugNote = identify ? "正在核对探针并识别目标…" : "正在检查 WinUSB 接口…";
@@ -251,6 +253,7 @@ internal sealed partial class LyLinkPanel
         dispatcher.TryEnqueue(() =>
         {
             if (disposed || session != c || token.IsCancellationRequested) return;
+            if (flashReal) ResetFlashStatus();
             dap = identity;
             mcu = info;
             target = info.Model;

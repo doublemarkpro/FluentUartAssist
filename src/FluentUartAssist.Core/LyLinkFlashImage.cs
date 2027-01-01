@@ -11,11 +11,40 @@ public sealed record LyLinkFlashSector(int Index, int Address, int Size)
     public int End => checked(Address + Size);
 }
 
+/// <summary>Adjacent erase units touched by the image. End is exclusive.</summary>
+public sealed record LyLinkFlashRange(int FirstIndex, int LastIndex, int Address, int End, int DataBytes)
+{
+    public int Size => End - Address;
+    public int PreserveBytes => Size - DataBytes;
+}
+
 public sealed record LyLinkFlashPlan(LyLinkFlashChip Chip, LyLinkFlashImage Image, LyLinkFlashSector[] Sectors)
 {
     public int Capacity => CapacityOf(Chip);
     public int DataBytes => Image.Blocks.Sum(b => b.Data.Length);
     public int EraseBytes => Sectors.Sum(s => s.Size);
+    public int PreserveBytes => EraseBytes - DataBytes;
+
+    public LyLinkFlashRange[] Ranges
+    {
+        get
+        {
+            var ranges = new List<LyLinkFlashRange>();
+            int block = 0;
+            for (int i = 0; i < Sectors.Length; i++)
+            {
+                var first = Sectors[i];
+                while (i + 1 < Sectors.Length && Sectors[i].End == Sectors[i + 1].Address) i++;
+                var last = Sectors[i];
+                // Every block is wholly contained in one contiguous range, even across sector boundaries.
+                int bytes = 0;
+                while (block < Image.Blocks.Length && Image.Blocks[block].Address < last.End)
+                    bytes += Image.Blocks[block++].Data.Length;
+                ranges.Add(new(first.Index, last.Index, first.Address, last.End, bytes));
+            }
+            return ranges.ToArray();
+        }
+    }
 
     public static int CapacityOf(LyLinkFlashChip chip) => chip switch
     {
@@ -29,6 +58,7 @@ public sealed record LyLinkFlashPlan(LyLinkFlashChip Chip, LyLinkFlashImage Imag
 public sealed record LyLinkFlashImage(string Name, string Digest, FlashBlock[] Blocks)
 {
     public const int FlashBase = 0x08000000;
+    public const int MaxFiles = 16;
     private const int MaxImage = 512 * 1024, MaxBlocks = 4096;
 
     private static int Limit(string extension) => extension switch
@@ -111,31 +141,91 @@ public sealed record LyLinkFlashImage(string Name, string Digest, FlashBlock[] B
         return parts.ToArray();
     }
 
-    private static FlashBlock[] Validate(FlashBlock[] blocks, int capacity)
+    public LyLinkFlashImage WithBinAddress(string address)
     {
-        if (blocks.Length > MaxBlocks) throw new InvalidDataException($"固件数据过于分散，最多支持 {MaxBlocks} 个片段。");
+        if (!Name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) || Blocks.Length != 1)
+            throw new InvalidDataException("仅 BIN 文件可单独设置写入地址。");
+        var block = new FlashBlock(FirmwareFile.ParseAddress(address), Blocks[0].Data);
+        Validate([block], MaxImage);
+        return this with { Blocks = [new(block.Address, block.Data.ToArray())] };
+    }
+
+    private static FlashBlock[] Validate(FlashBlock[] blocks, int capacity, int previous = 0)
+    {
+        if (blocks.Length > MaxBlocks - previous) throw new InvalidDataException($"固件数据过于分散，最多支持 {MaxBlocks} 个片段。");
+        if (blocks.Any(b => b?.Data == null)) throw new InvalidDataException("固件数据段缺失。");
         var sorted = FirmwareFile.Validate(blocks, FlashBase + capacity);
         if (sorted[0].Address < FlashBase)
             throw new InvalidDataException($"地址 0x{sorted[0].Address:X8} 低于片内 Flash 起始地址 0x{FlashBase:X8}。");
         return sorted;
     }
 
+    /// <summary>Validate the selection as one operation. The snapshot never fills sparse gaps.</summary>
+    public static LyLinkFlashPlan Plan(LyLinkFlashChip chip, IReadOnlyList<LyLinkFlashImage> images)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count is < 1 or > MaxFiles)
+            throw new InvalidDataException($"请选择 1 至 {MaxFiles} 个固件文件。");
+        if (images.Any(image => image?.Blocks == null)) throw new InvalidDataException("固件文件缺失。");
+        if (images.Count == 1) return images[0].Plan(chip);
+
+        int capacity = LyLinkFlashPlan.CapacityOf(chip);
+        var parts = new List<(FlashBlock Block, int File)>();
+        string Label(int i) => $"#{i + 1} {images[i].Name}";
+        for (int i = 0; i < images.Count; i++)
+        {
+            try
+            {
+                foreach (var block in Validate(images[i].Blocks, capacity, parts.Count))
+                    parts.Add((block, i));
+            }
+            catch (InvalidDataException ex) { throw new InvalidDataException($"{Label(i)} · {ex.Message}", ex); }
+        }
+        parts.Sort((a, b) => a.Block.Address.CompareTo(b.Block.Address));
+        for (int i = 1; i < parts.Count; i++)
+        {
+            var left = parts[i - 1];
+            var right = parts[i];
+            if (right.Block.Address < left.Block.End)
+                throw new InvalidDataException($"{Label(left.File)} 与 {Label(right.File)} 在 0x{right.Block.Address:X8} 重叠。");
+        }
+
+        // Bind the multi-file digest to the exact bytes and placement, independent of file picker order.
+        var blocks = parts.Select(p => new FlashBlock(p.Block.Address, p.Block.Data.ToArray())).ToArray();
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> header = stackalloc byte[8];
+        foreach (var block in blocks)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(header, block.Address);
+            BinaryPrimitives.WriteInt32LittleEndian(header[4..], block.Data.Length);
+            hash.AppendData(header);
+            hash.AppendData(block.Data);
+        }
+        var snapshot = new LyLinkFlashImage($"{images.Count} 个固件", Convert.ToHexString(hash.GetHashAndReset()), blocks);
+        return snapshot.BuildPlan(chip, capacity);
+    }
+
     public LyLinkFlashPlan Plan(LyLinkFlashChip chip)
     {
         int capacity = LyLinkFlashPlan.CapacityOf(chip);
         var blocks = Validate(Blocks, capacity);
+        var snapshot = this with { Blocks = blocks.Select(b => new FlashBlock(b.Address, b.Data.ToArray())).ToArray() };
+        return snapshot.BuildPlan(chip, capacity);
+    }
+
+    private LyLinkFlashPlan BuildPlan(LyLinkFlashChip chip, int capacity)
+    {
         var sectors = new List<LyLinkFlashSector>();
         int address = FlashBase, block = 0;
-        for (int i = 0; address < FlashBase + capacity && block < blocks.Length; i++)
+        for (int i = 0; address < FlashBase + capacity && block < Blocks.Length; i++)
         {
             int size = chip == LyLinkFlashChip.STM32F103RC ? 2048 :
                 i < 4 ? 16 * 1024 : i == 4 ? 64 * 1024 : 128 * 1024;
             int end = address + size;
-            if (blocks[block].Address < end) sectors.Add(new(i, address, size));
-            while (block < blocks.Length && blocks[block].End <= end) block++;
+            if (Blocks[block].Address < end) sectors.Add(new(i, address, size));
+            while (block < Blocks.Length && Blocks[block].End <= end) block++;
             address = end;
         }
-        var snapshot = this with { Blocks = blocks.Select(b => new FlashBlock(b.Address, b.Data.ToArray())).ToArray() };
-        return new(chip, snapshot, sectors.ToArray());
+        return new(chip, this, sectors.ToArray());
     }
 }

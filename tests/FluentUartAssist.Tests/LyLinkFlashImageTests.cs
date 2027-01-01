@@ -179,4 +179,122 @@ public sealed class LyLinkFlashImageTests
         W32(b, 84, 0);
         Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Parse("app.elf", b, ""));
     }
+
+    [Theory]
+    [InlineData(F1)]
+    [InlineData(F4)]
+    public void MixedFilesCanInterleaveWithoutFillingGapsOrErasingTheSameSectorTwice(LyLinkFlashChip chip)
+    {
+        var elf = LyLinkFlashImage.Parse("App.axf", Elf(), "");
+        var hex = Hex(Record(4, 0, 8, 0), Record(0, 8, 7, 8), Record(0, 0x4002, 9), Record(1, 0));
+        var bin = LyLinkFlashImage.Parse("Device.bin", [10, 11], "08000004");
+        var plan = LyLinkFlashImage.Plan(chip, [hex, bin, elf]);
+        Assert.Equal(new[] { 0, 4, 8, 0x4000, 0x4002 }, plan.Image.Blocks.Select(b => b.Address - Flash));
+        Assert.Equal(new[] { 0, chip == F1 ? 8 : 1 }, plan.Sectors.Select(s => s.Index));
+        Assert.Equal(11, plan.DataBytes);
+        Assert.Equal(plan.EraseBytes - 11, plan.PreserveBytes);
+        Assert.Equal(plan.PreserveBytes, plan.Ranges.Sum(r => r.PreserveBytes));
+        Assert.Equal(chip == F1 ? 2 : 1, plan.Ranges.Length);
+
+        var memory = new LyLinkSimFlash(chip);
+        var expected = memory.Bytes.ToArray();
+        foreach (var image in new[] { elf, hex, bin })
+        {
+            foreach (var block in image.Blocks) block.Data.CopyTo(expected, block.Address - Flash);
+            image.Blocks[0].Data[0] ^= 0xff;
+        }
+        var erases = new List<int>();
+        using (var session = LyLinkFlashSession.Simulate(plan, memory, false))
+            session.Run(default, p => { if (p.Phase == LyLinkFlashPhase.Erase) erases.Add(p.Sector); });
+        Assert.Equal(plan.Sectors.Select(s => s.Index), erases);
+        Assert.Equal(expected, memory.Bytes.ToArray());
+        using var verify = LyLinkFlashSession.Simulate(plan, memory, true);
+        verify.Run(default, _ => { });
+        Assert.False(verify.EraseRequested || verify.HaltRequested);
+    }
+
+    [Fact]
+    public void RangesUseActualNonuniformSectorsAndDoNotBridgeUntouchedUnits()
+    {
+        var a = LyLinkFlashImage.Parse("A.bin", [1, 2, 3], "0800BFFF");
+        var b = LyLinkFlashImage.Parse("B.bin", [4, 5, 6], "0800FFFF");
+        var c = LyLinkFlashImage.Parse("C.bin", [7, 8], "0807FFFE");
+        var plan = LyLinkFlashImage.Plan(F4, [c, b, a]);
+        Assert.Equal(new[] { 2, 3, 4, 7 }, plan.Sectors.Select(s => s.Index));
+        Assert.Collection(plan.Ranges,
+            r => Assert.Equal(new LyLinkFlashRange(2, 4, Flash + 0x8000, Flash + 0x20000, 6), r),
+            r => Assert.Equal(new LyLinkFlashRange(7, 7, Flash + 0x60000, Flash + 0x80000, 2), r));
+        Assert.Equal(224 * 1024, plan.EraseBytes);
+        Assert.Equal(224 * 1024 - 8, plan.PreserveBytes);
+        Assert.Equal(96 * 1024 - 6, plan.Ranges[0].PreserveBytes);
+        var error = Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1, [a, c]));
+        Assert.Contains("C.bin", error.Message);
+    }
+
+    [Fact]
+    public void RejectsOverlapsEvenWhenTheDataMatchesAndNamesAreIdentical()
+    {
+        var a = LyLinkFlashImage.Parse("A/App.bin", [1, 2], "08000000");
+        var b = LyLinkFlashImage.Parse("B/App.bin", [2, 3], "08000001");
+        var error = Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1, [a, b]));
+        Assert.Contains("#1 App.bin", error.Message);
+        Assert.Contains("#2 App.bin", error.Message);
+        Assert.Contains("0x08000001", error.Message);
+        Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1, [a, a]));
+        Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1,
+            [a, LyLinkFlashImage.Parse("app.elf", Elf(), "")]));
+    }
+
+    [Fact]
+    public void CombinedDigestIdentifiesPlacementAndBytesInAddressOrderWhileSingleFileRetainsSourceDigest()
+    {
+        var a = LyLinkFlashImage.Parse("A.bin", [1, 2], "08000000");
+        var b = LyLinkFlashImage.Parse("B.bin", [3], "08004000");
+        Assert.Equal(a.Digest, LyLinkFlashImage.Plan(F1, [a]).Image.Digest);
+        var digest = LyLinkFlashImage.Plan(F1, [a, b]).Image.Digest;
+        byte[] data = [0, 0, 0, 8, 2, 0, 0, 0, 1, 2, 0, 0x40, 0, 8, 1, 0, 0, 0, 3];
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)), digest);
+        Assert.Equal(digest, LyLinkFlashImage.Plan(F1, [b, a]).Image.Digest);
+        Assert.NotEqual(digest, LyLinkFlashImage.Plan(F1, [a, b.WithBinAddress("08004001")]).Image.Digest);
+        b.Blocks[0].Data[0] ^= 1;
+        Assert.NotEqual(digest, LyLinkFlashImage.Plan(F1, [a, b]).Image.Digest);
+    }
+
+    [Fact]
+    public void ReaddressingIsRestrictedToOneBinAndKeepsIndependentCopies()
+    {
+        var image = LyLinkFlashImage.Parse("Boot.BIN", [1, 2], "08000000");
+        var moved = image.WithBinAddress("0x0807FFFE");
+        image.Blocks[0].Data[0] = 0xff;
+        Assert.Equal(image.Digest, moved.Digest);
+        Assert.Equal(Flash, image.Blocks[0].Address);
+        Assert.Equal(Flash + 0x80000, moved.Blocks[0].End);
+        Assert.Equal(1, moved.Blocks[0].Data[0]);
+        Assert.Throws<InvalidDataException>(() => moved.Plan(F1));
+        Assert.Throws<InvalidDataException>(() => image.WithBinAddress("0807FFFF"));
+        Assert.Throws<InvalidDataException>(() => image.WithBinAddress("07FFFFFF"));
+        Assert.Throws<InvalidDataException>(() => image.WithBinAddress("FFFFFFFF"));
+        var hex = Hex(Record(4, 0, 8, 0), Record(0, 8, 7, 8), Record(1, 0));
+        Assert.Throws<InvalidDataException>(() => hex.WithBinAddress("08000000"));
+        var multi = image with { Blocks = [image.Blocks[0], moved.Blocks[0]] };
+        Assert.Throws<InvalidDataException>(() => multi.WithBinAddress("08000000"));
+    }
+
+    [Fact]
+    public void RejectsOversizedSelectionsInvalidBlocksAndOverflowingAddressesBeforePlanning()
+    {
+        var first = LyLinkFlashImage.Parse("Boot.bin", [1], "08000000");
+        var files = Enumerable.Range(0, LyLinkFlashImage.MaxFiles)
+            .Select(i => first.WithBinAddress((Flash + i).ToString("X8"))).ToArray();
+        Assert.Equal(files.Length, LyLinkFlashImage.Plan(F1, files).DataBytes);
+        Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1, []));
+        Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1, [.. files, first.WithBinAddress("08000300")]));
+        Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1, [first, first with { Blocks = [] }]));
+        Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1,
+            [first, first with { Blocks = [new(int.MaxValue, [1, 2])] }]));
+        var parts = Enumerable.Range(1, 4096).Select(i => new FlashBlock(Flash + i * 2, [1])).ToArray();
+        var fragmented = new LyLinkFlashImage("App.hex", "test", parts);
+        Assert.Equal(4096, fragmented.Plan(F1).DataBytes);
+        Assert.Throws<InvalidDataException>(() => LyLinkFlashImage.Plan(F1, [first, fragmented]));
+    }
 }

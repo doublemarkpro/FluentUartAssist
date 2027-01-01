@@ -77,7 +77,10 @@ internal sealed partial class LyLinkPanel
             HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        Content = Anchor(Rows((-1, Anchor(head, 0, 9, 0, 11)), (1, scroller)), 0, 0, 0, 2);
+        FrameworkElement viewport = scroller;
+        // Keep running state and cancellation accessible even with a long firmware list.
+        if (page == 7) viewport = Rows((1, scroller), (-1, Anchor(FlashOperation(), 0, 10, 1, 1)));
+        Content = Anchor(Rows((-1, Anchor(head, 0, 9, 0, 11)), (1, viewport)), 0, 0, 0, 2);
         foreach (var update in refresh) update();
     }
 

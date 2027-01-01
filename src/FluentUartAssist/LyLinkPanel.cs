@@ -44,7 +44,8 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     public Action<string>? OpenTerminal { get; set; }
     public string? ActiveSerial { get; private set; }
     public bool RequiresWait => modal;
-    public bool HasContent => ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0;
+    public bool HasContent => ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0 ||
+        (!flashExample && flashFiles.Count > 0);
 
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     readonly List<(DateTime At, string Kind, string Text)> events = [];
@@ -286,6 +287,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         if (busy || session is not { } c) return;
         LyLinkTargetInfo? result = null;
         bool completed = false;
+        if (flashReal) ResetFlashStatus();
         mcu = null;
         target = debugNote = "";
         await Run(c, x => { result = x.Client.ReadTargetInfo(); completed = true; }, "识别目标芯片");

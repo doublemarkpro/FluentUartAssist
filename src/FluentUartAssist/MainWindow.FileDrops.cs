@@ -44,6 +44,12 @@ public sealed partial class MainWindow
             }, LoadGerber));
         Register(FlashLayout, () => _flashKind != null && !_flashUpdating && _flashTask == null,
             Firmware(FlashBootCard, true), Firmware(FlashAppCard, false));
+        Register(LyLinkLayout, () => _lyLink?.CanDropFirmware == true,
+            new FileDropZone(LyLinkLayout, () => "添加在线烧录固件", _ =>
+            {
+                Notify("请拖入可读取的 BIN、HEX、ELF 或 AXF 固件。");
+                return Task.CompletedTask;
+            }, paths => _lyLink?.LoadFlash(paths) ?? Task.CompletedTask));
     }
 
     private FileDropZone Firmware(Grid card, bool boot) =>
