@@ -10,9 +10,9 @@ public sealed record LyLinkTargetInfo(string Model, uint DpId, uint CpuId, uint 
         (ulong)address + (uint)size <= (ulong)RamStart + RamSize;
 }
 
-/// <summary>CMSIS-DAP v2 AP0. Only the SWD debug port and the AP's address/configuration
-/// registers are configured. No MCU memory writes, reset-pin requests or CPU halt commands.</summary>
-internal sealed class LyLinkSwd(Func<byte[], byte[]> exchange, int packetSize) : IDisposable
+/// <summary>CMSIS-DAP v2 AP0. Watch sessions use only attachment and read commands.
+/// Target writes are isolated in the flash-specific adapter.</summary>
+internal sealed partial class LyLinkSwd(Func<byte[], byte[]> exchange, int packetSize) : IDisposable
 {
     private bool _attached;
 

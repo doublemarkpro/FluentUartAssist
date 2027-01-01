@@ -10,7 +10,8 @@ internal sealed partial class LyLinkPanel
     private FrameworkElement DebugPage()
     {
         bool available = online && !HardwareBusy && !busy;
-        var connection = HardwareBusy ? Badge("追踪占用", Gold, Bg, true) : dap != null ? Live("已匹配 · 已释放") : Badge("未检测", Muted, Bg, true);
+        var connection = FlashRunning && flashReal ? Badge("烧录占用", Gold, Bg, true) :
+            HardwareBusy ? Badge("追踪占用", Gold, Bg, true) : dap != null ? Live("已匹配 · 已释放") : Badge("未检测", Muted, Bg, true);
         var inspect = Allow(Btn("检测接口", () => InspectDap(false), "\uE72C"), available);
         var identify = Allow(Btn("识别目标", () => InspectDap(true), "\uE721", "blue"), available);
         var icon = Sized(Box(Center(I("\uE950", 22, Blue)), Soft, 0, 10), 47, 47);

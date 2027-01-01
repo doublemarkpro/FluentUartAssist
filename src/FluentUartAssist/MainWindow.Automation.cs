@@ -29,7 +29,7 @@ public sealed partial class MainWindow
             Notify(_benchRecording ? "请先在联合调试中停止记录并保存日志。" : "正在处理工程或日志，请稍候。");
             return;
         }
-        if (_flashTask != null) { e.Cancel = true; Notify("请等待烧录任务结束后再关闭窗口。"); return; }
+        if (_flashTask != null || _lyLink?.FlashRunning == true) { e.Cancel = true; Notify("请等待烧录任务结束后再关闭窗口。"); return; }
         if (_exiting) { e.Cancel = true; return; }
         if (_unsavedReplay)
         {
@@ -61,6 +61,7 @@ public sealed partial class MainWindow
     private void BeginExit()
     {
         if (_closed || _exiting) return;
+        if (_lyLink?.FlashRunning == true) { Notify("请先结束 LY-Link 烧录任务。"); return; }
         _exiting = true;
         DisposeLyLink();
         if (_networkWindow != null) _networkWindow.Surface.IsHitTestVisible = false;

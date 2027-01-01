@@ -8,7 +8,7 @@ namespace FluentUartAssist;
 
 public sealed partial class MainWindow
 {
-    private static readonly SemaphoreSlim FlashLease = new(1, 1);
+    internal static readonly SemaphoreSlim FlashLease = new(1, 1);
 
     private void StopFlash(object sender, RoutedEventArgs args)
     {

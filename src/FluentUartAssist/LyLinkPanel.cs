@@ -177,6 +177,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     void End(string why, bool failed = false)
     {
+        if (flashReal) { flashStop?.Cancel(); flashReal = false; ResetFlashStatus(); }
         InvalidateDebug("USB 连接已结束");
         if (ActiveSerial != null) Log("断开", ActiveSerial + "  ·  " + why);
         session?.Dispose();
@@ -390,6 +391,9 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        flashStop?.Cancel();
+        flashDisplay.Stop();
+        flashDisplay.Tick -= DisplayFlash;
         traceStop?.Cancel();
         traceDisplay.Stop();
         traceDisplay.Tick -= DisplayTrace;
