@@ -231,6 +231,25 @@ public sealed class LyLinkStmFlashTests
         Assert.Equal(before, bus.Writes.Count);
     }
 
+    [Theory]
+    [InlineData(F1, 0u)]
+    [InlineData(F1, (1u << 17) | (1u << 25))]
+    [InlineData(F4, 0u)]
+    [InlineData(F4, (1u << 17) | (1u << 25))]
+    public void ResetOrResumeDuringFinalReadbackRelocksButFailsEvenWithoutCaches(LyLinkFlashChip chip, uint status)
+    {
+        var bus = new Bus(chip);
+        if (chip == F4) bus.Reg[bus.Base] &= ~0x600u;
+        using var target = new LyLinkStmFlash(bus, chip);
+        target.CheckProtection([bus.Unit]);
+        target.Begin();
+        target.Erase(bus.Unit);
+        target.Program(bus.Unit.Address, [1, 2, 3, 4], default);
+        bus.Reg[Halt] = status;
+        Assert.Throws<IOException>(target.Finish);
+        Assert.Equal(bus.Lock, bus.Reg[bus.Cr]);
+    }
+
     [Fact]
     public void BusyTimeoutDoesNotReplayOrProgramTheRestOfTheBlock()
     {

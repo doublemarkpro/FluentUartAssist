@@ -267,7 +267,7 @@ public sealed partial class MainWindow
         _drafts.Any(d => d.Length > 0) || _session != null || _job != null || _sending || _record != null ||
         _slave != null || _busCancel != null || _tcp != null || _csv != null || _netCancel != null ||
         _floating.Count > 0 || _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null ||
-        _capture != null || _power != null || _bluetooth?.HasContent == true || _lyLink?.ActiveSerial != null;
+        _capture != null || _power != null || _bluetooth?.HasContent == true || _lyLink?.HasContent == true;
 
     private bool CanExitForInstall()
     {
@@ -279,6 +279,7 @@ public sealed partial class MainWindow
                 window._changingReplay ? "正在处理工程或联合日志" :
                 window._saving ? "正在保存日志" :
                 window._flashTask != null || window._lyLink?.FlashRunning == true ? "正在处理烧录任务" :
+                window._lyLink?.RequiresWait == true ? "正在导出 LY-Link 数据或有未完成的对话框" :
                 window._nBusy || window._nStop != null ? "正在操作电源分析仪" :
                 window.AnalysisBusy ? "正在处理分析文件" :
                 window._busy || window._exiting || window._closed ? "正在切换连接或关闭" :

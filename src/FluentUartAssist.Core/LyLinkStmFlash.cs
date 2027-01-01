@@ -225,9 +225,10 @@ internal sealed class LyLinkStmFlash(ILyLinkFlashBus bus, LyLinkFlashChip chip) 
             }
             _relock = false;
         }
+        // The core may have reset during final readback, even with no caches to restore.
+        CheckHalted();
         if (_cache is { } acr)
         {
-            CheckHalted();
             bus.Write32(Base, acr);
             if (bus.Read32(Base) != acr) throw new IOException("未能恢复原 Flash 缓存配置。");
             _cache = null;

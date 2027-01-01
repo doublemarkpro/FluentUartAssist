@@ -103,7 +103,13 @@ internal sealed partial class LyLinkPanel
     {
         var b = new ComboBox { ItemsSource = items, SelectedIndex = selected, MinWidth = 72, Width = width, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Height = 33 };
         AutomationProperties.SetName(b, name);
-        b.SelectionChanged += (_, _) => { if (b.SelectedIndex >= 0 && b.SelectedIndex != selected) changed(b.SelectedIndex); }; return b;
+        b.SelectionChanged += (_, _) =>
+        {
+            if (b.SelectedIndex < 0 || b.SelectedIndex == selected) return;
+            selected = b.SelectedIndex;
+            changed(selected);
+        };
+        return b;
     }
     FrameworkElement Segments(string[] labels, int current, Action<int> action)
     {

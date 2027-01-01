@@ -25,7 +25,9 @@ internal sealed partial class LyLinkPanel
     {
         if (disposed || !loadedOnce) return;
         refresh.Clear();
-        shownDevices = devices;
+        // A page switch during a background scan renders disabled controls.
+        // Redraw them when the scan completes even if the device list is unchanged.
+        shownDevices = busy ? null : devices;
         string[] labels = devices.Select((d, i) => $"{d.Port ?? "HID"}    ·    {(d.Serial.Length > 0 ? d.Serial : "探针 " + (i + 1))}").ToArray();
         var choose = Select("选择 LY-Link 探针", labels, selected, i => { if (!busy && !online) { selected = i; error = ""; Render(); } }, tight ? 186 : 233);
         choose.PlaceholderText = labels.Length == 0 ? "未发现设备" : "请选择探针";

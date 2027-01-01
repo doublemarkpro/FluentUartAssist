@@ -43,6 +43,8 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     public Action? StateChanged { get; set; }
     public Action<string>? OpenTerminal { get; set; }
     public string? ActiveSerial { get; private set; }
+    public bool RequiresWait => modal;
+    public bool HasContent => ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0;
 
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     readonly List<(DateTime At, string Kind, string Text)> events = [];

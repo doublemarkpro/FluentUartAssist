@@ -30,6 +30,7 @@ public sealed partial class MainWindow
             return;
         }
         if (_flashTask != null || _lyLink?.FlashRunning == true) { e.Cancel = true; Notify("请等待烧录任务结束后再关闭窗口。"); return; }
+        if (_lyLink?.RequiresWait == true) { e.Cancel = true; Notify("请先完成 LY-Link 导出或关闭对话框。"); return; }
         if (_exiting) { e.Cancel = true; return; }
         if (_unsavedReplay)
         {
@@ -62,6 +63,7 @@ public sealed partial class MainWindow
     {
         if (_closed || _exiting) return;
         if (_lyLink?.FlashRunning == true) { Notify("请先结束 LY-Link 烧录任务。"); return; }
+        if (_lyLink?.RequiresWait == true) { Notify("请先完成 LY-Link 导出或关闭对话框。"); return; }
         _exiting = true;
         DisposeLyLink();
         if (_networkWindow != null) _networkWindow.Surface.IsHitTestVisible = false;
