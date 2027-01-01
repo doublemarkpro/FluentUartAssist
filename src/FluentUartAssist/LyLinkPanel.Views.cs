@@ -37,11 +37,11 @@ internal sealed partial class LyLinkPanel
         var title = H(10, T("LY-Link 管理", tight ? 19 : 23, true));
         if (!tight) title.Children.Add(online ? Live("已连接") : Badge("未连接", Muted, Bg, true));
         var nav = H(tight ? 6 : 14);
-        string[] tabs = ["设备概览", "功耗监控", "事件日志"];
+        string[] tabs = ["设备概览", "功耗监控", "无线管理", "UART / RTT", "事件日志"];
         for (int i = 0; i < tabs.Length; i++)
         {
             int k = i;
-            var tab = Btn("", () => { page = k; Render(); }, "", "flat", tabs[i]);
+            var tab = Btn("", () => { page = k; if (k is 2 or 3) nextRadio = 0; Render(); }, "", "flat", tabs[i]);
             tab.Padding = new(4, 0, 4, 0); tab.Height = 32;
             tab.Content = T(tabs[i], 14, i == page, i == page ? Blue : Muted);
             nav.Children.Add(V(2, tab, new Border { Height = 3, Width = 28, CornerRadius = new(2), Background = i == page ? B(Blue) : null }));
@@ -50,9 +50,15 @@ internal sealed partial class LyLinkPanel
         if (!string.IsNullOrEmpty(error))
             head.Children.Add(Box(Between(Wrap(error, 13, Red), Btn("", () => { error = ""; Render(); }, "\uE711", "flat", "关闭提示")), dark ? "402623" : "FFF0F0", 7));
         else if (hint.Length > 0) head.Children.Add(T(hint, 13, false, Muted));
-        if (Meter?.Tripped == true && page != 2)
+        if (Meter?.Tripped == true && page != 4)
             head.Children.Add(Box(Wrap("过流保护已触发。请先检查目标板、接线和供电，再解除保护。", 13, Red), dark ? "402623" : "FFF0F0", 9));
-        FrameworkElement body = page == 2 ? Journal() : !online ? Offline() : page == 0 ? Overview() : PowerPage();
+        FrameworkElement body = page == 4 ? Journal() : !online ? Offline() : page switch
+        {
+            0 => Overview(),
+            1 => PowerPage(),
+            2 => WirelessPage(),
+            _ => TapPage()
+        };
         var scroller = new ScrollViewer
         {
             Content = Anchor(body, 0, 0, 1, 1),

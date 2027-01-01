@@ -17,7 +17,7 @@ public sealed record LyLinkBatch(uint? Cursor, uint Dropped, int RateHz, LyLinkS
 public enum LyLinkControl : byte { Off = 0, On = 1, Limit = 2, Restore = 3, Rate = 5, ClearCharge = 6 }
 
 /// <summary>One caller at a time. Only explicit user actions can issue a meter control request.</summary>
-public sealed class LyLinkClient(Func<byte[], byte[]> exchange)
+public sealed partial class LyLinkClient(Func<byte[], byte[]> exchange)
 {
     public string Product => Info(2);
     public string Firmware => Info(9);

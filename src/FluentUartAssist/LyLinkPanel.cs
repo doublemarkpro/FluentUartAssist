@@ -156,6 +156,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
                 throw new IOException("此探针已在另一个会话连接。");
             }
             session = c;
+            ResetChannels();
             ActiveSerial = c.Hid.Serial;
             history = new();
             target = "";
@@ -179,6 +180,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         if (ActiveSerial != null) Log("断开", ActiveSerial + "  ·  " + why);
         session?.Dispose();
         session = null;
+        ResetChannels();
         ActiveSerial = null;
         last = null;
         error = failed ? why : "";
@@ -199,26 +201,36 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     {
         try
         {
-            if (!current.HasMeter)
+            bool redraw = await ReadChannels(current);
+            if (disposed || session != current) return;
+            long now = Environment.TickCount64;
+            if (now < nextMeter || !current.HasMeter)
             {
-                if (++scanTicks < 10) return;
-                scanTicks = 0;
-                await Task.Run(() => current.Client.Product);
+                if (!current.HasMeter && now >= nextMeter)
+                {
+                    nextMeter = now + 2200;
+                    await Task.Run(() => current.Client.Product);
+                }
+                if (disposed || session != current) return;
+                if (redraw) Render();
+                else if (visible && page is 2 or 3) foreach (var update in refresh) update();
                 return;
             }
+            nextMeter = now + 190;
             var frame = await Task.Run(current.Capture.Poll);
             if (disposed || session != current) return;
             var m = frame.Meter;
             var prev = last!.Meter;
-            bool redraw = m.Powered != prev.Powered || m.Present != prev.Present || m.Tripped != prev.Tripped ||
-                          m.LimitMa != prev.LimitMa || m.RateHz != prev.RateHz || frame.Source != last.Source;
+            redraw |= m.Tripped != prev.Tripped || page is 0 or 1 &&
+                        (m.Powered != prev.Powered || m.Present != prev.Present ||
+                         m.LimitMa != prev.LimitMa || m.RateHz != prev.RateHz || frame.Source != last.Source);
             if (m.Tripped && !prev.Tripped) Log("保护", "过流保护已触发，请检查负载。");
             if (m.Powered != prev.Powered) { target = ""; Log("供电", m.Powered ? "目标供电已开启" : "目标供电已关闭"); }
             if (frame.Lost != 0)
             {
                 lost += frame.Lost;
                 Log("缺采", $"探针报告丢失 {frame.Lost} 点。");
-                redraw = true;
+                redraw |= page == 4;
             }
             last = frame;
             history.Append(frame.Samples);
