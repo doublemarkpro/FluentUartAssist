@@ -177,6 +177,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     void End(string why, bool failed = false)
     {
+        InvalidateDebug("USB 连接已结束");
         if (ActiveSerial != null) Log("断开", ActiveSerial + "  ·  " + why);
         session?.Dispose();
         session = null;
@@ -224,6 +225,11 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
             redraw |= m.Tripped != prev.Tripped || page is 0 or 1 &&
                         (m.Powered != prev.Powered || m.Present != prev.Present ||
                          m.LimitMa != prev.LimitMa || m.RateHz != prev.RateHz || frame.Source != last.Source);
+            if (m.Powered != prev.Powered || (m.Tripped && !prev.Tripped))
+            {
+                InvalidateDebug("目标供电状态变化，请重新检测");
+                redraw = true;
+            }
             if (m.Tripped && !prev.Tripped) Log("保护", "过流保护已触发，请检查负载。");
             if (m.Powered != prev.Powered) { target = ""; Log("供电", m.Powered ? "目标供电已开启" : "目标供电已关闭"); }
             if (frame.Lost != 0)
@@ -235,7 +241,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
             last = frame;
             history.Append(frame.Samples);
             if (redraw) Render();
-            else if (visible) foreach (var update in refresh) update();
+            else if (visible && page != 6) foreach (var update in refresh) update();
         }
         catch (Exception e)
         {
@@ -273,12 +279,17 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     async void Identify()
     {
+        if (HardwareBusy) { Warn("请先停止变量追踪以释放 SWD。"); return; }
         if (busy || session is not { } c) return;
-        string? result = null;
-        await Run(c, x => result = x.Client.IdentifyTarget(), "识别目标芯片");
-        if (result == null || c != session || disposed) return;
-        target = result;
-        Log("目标", result);
+        LyLinkTargetInfo? result = null;
+        bool completed = false;
+        mcu = null;
+        target = debugNote = "";
+        await Run(c, x => { result = x.Client.ReadTargetInfo(); completed = true; }, "识别目标芯片");
+        if (!completed || c != session || disposed) return;
+        mcu = result;
+        target = result?.Model ?? "未识别到目标";
+        Log("目标", target);
         Render();
     }
 
@@ -306,6 +317,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     async void Control(LyLinkControl kind)
     {
+        if (HardwareBusy) { Warn("请先停止变量追踪再调整供电或采样设置。"); return; }
         if (busy || session is not { } c || Meter is not { Present: true } m) return;
         var (title, help) = kind switch
         {
@@ -348,7 +360,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         LyLinkMeter? actual = null;
         await Run(c, x => actual = x.Client.Apply(kind, number, m), title + (edit == null ? "" : " · " + number), true);
         if (actual == null || session != c || disposed) return;
-        if (m.Powered != actual.Powered) target = "";
+        if (m.Powered != actual.Powered) InvalidateDebug("目标供电状态变化，请重新检测");
         last = last! with { Meter = actual };
         Render();
     }
@@ -378,6 +390,9 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        traceStop?.Cancel();
+        traceDisplay.Stop();
+        traceDisplay.Tick -= DisplayTrace;
         timer.Stop();
         timer.Tick -= OnTimer;
         var previous = session;

@@ -132,6 +132,7 @@ internal sealed partial class LyLinkPanel
 
     async void SendTap()
     {
+        if (HardwareBusy) { Warn("正在使用 SWD，请先停止变量追踪再发送。"); return; }
         if (busy || modal || disposed || session is not { } c || !listening || monitor.Paused ||
             monitor.Last is not { } mode || LyLinkRoute.From(radio) is not { CanSend: true } route) return;
         var original = monitor;

@@ -123,6 +123,7 @@ internal sealed partial class LyLinkPanel
 
     async void WirelessAction(LyLinkWirelessAction action, LyLinkPeer? peer = null)
     {
+        if (HardwareBusy) { Warn("请先停止变量追踪，再变更无线连接。"); return; }
         if (busy || modal || session is not { } c || radio is not { } snapshot) return;
         var (title, help, ok) = action switch
         {

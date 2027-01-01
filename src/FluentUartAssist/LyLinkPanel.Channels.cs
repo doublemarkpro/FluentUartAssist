@@ -61,8 +61,12 @@ internal sealed partial class LyLinkPanel
         radioError = issue;
         if (value == null) diagnostics = "";
         if (issue.Length > 0) Log("无线", issue);
+        if (prior is { State: LyLinkWirelessState.Connected, PeerTarget: true } &&
+            value is { State: LyLinkWirelessState.Connected, PeerTarget: false })
+            InvalidateDebug("无线从机已失去目标，请重新识别");
         if (prior != null && LyLinkRoute.From(prior) != LyLinkRoute.From(value))
         {
+            InvalidateDebug("无线链路已变化");
             target = "";
             tapDraft = "";
             // An old cursor or typed command must not follow a newly selected target.
@@ -87,7 +91,7 @@ internal sealed partial class LyLinkPanel
         if (now >= nextRadio)
         {
             bool detail = page == 2 && visible;
-            nextRadio = now + (detail || listening || page == 3 ? 1050 : 3500);
+            nextRadio = now + (HardwareBusy ? 400 : detail || listening || page == 3 ? 1050 : 3500);
             try
             {
                 var value = await Task.Run(current.Client.ReadWireless);

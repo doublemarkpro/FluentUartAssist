@@ -4,7 +4,7 @@
 
 [下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.30.2 更新说明](docs/发布说明-2.30.2.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
-> [2.32.0 本地预览](docs/发布说明-2.32.0.md) 在 [LY-Link 管理](#ly-link-管理) 中加入无线管理与 UART / RTT 旁路。预览包未签名，尚未发布到 GitHub Releases。
+> [2.33.0 本地预览](docs/发布说明-2.33.0.md) 在 [LY-Link 管理](#ly-link-管理) 中新增「调试接口」和「变量追踪」。预览包未签名，尚未发布到 GitHub Releases。
 
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
@@ -201,7 +201,9 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 
 ## LY-Link 管理
 
-2.32.0 本地预览使用原生 C# 和 WinUI 3，通过 Control HID 直连 LY-Link。按序列号选择探针后，可查看设备概览、监控电流、电压和功率、导出 CSV，并在事件日志中排查连接问题。「无线管理」列出配对节点与实际连接状态。「UART / RTT」跟随探针自动切换，支持独立监听、收发和日志导出，无需占用 COM 口。详见[使用说明](docs/LY-Link.md)和[目标烧录与变量追踪规划](docs/LY-Link-烧录与变量追踪.md)。
+原生 C# 和 WinUI 3 页面通过 Control HID 直连 LY-Link。按序列号选择探针后，可查看设备概览、监控电流、电压和功率、导出 CSV，并在事件日志中排查连接问题。[2.32.0](docs/发布说明-2.32.0.md) 加入无线管理与 UART / RTT 旁路，支持监听、收发和日志导出，无需占用 COM 口。
+
+在 2.33.0 本地预览中，打开「变量追踪 → 运行示例」即可离线体验多变量曲线。有目标板时，先在「调试接口」检测 CMSIS-DAP v2 并识别 MCU，再导入与板上程序匹配的 ELF / AXF。实机已通过接口检测和释放重连，目标 SRAM 读取仍待验证。详见[使用说明](docs/LY-Link.md)和[变量追踪限制与烧录规划](docs/LY-Link-烧录与变量追踪.md)。
 
 LY-Link 原作者 **工程师流云**　[官网](https://lyiot.cn/) · [Gitee](https://gitee.com/cauzyx) · [GitHub](https://github.com/lyiot) · [淘宝商品页](https://item.taobao.com/item.htm?from=detail&id=1105024154457)
 
@@ -251,7 +253,7 @@ LY-Link 原作者 **工程师流云**　[官网](https://lyiot.cn/) · [Gitee](h
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.32.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.33.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

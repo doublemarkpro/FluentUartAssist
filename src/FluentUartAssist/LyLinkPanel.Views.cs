@@ -36,9 +36,9 @@ internal sealed partial class LyLinkPanel
         tools.Children.Add(connection);
         var title = H(10, T("LY-Link 管理", tight ? 19 : 23, true));
         if (!tight) title.Children.Add(online ? Live("已连接") : Badge("未连接", Muted, Bg, true));
-        var nav = H(tight ? 6 : 14);
-        string[] tabs = ["设备概览", "功耗监控", "无线管理", "UART / RTT", "事件日志"];
-        for (int i = 0; i < tabs.Length; i++)
+        var nav = H(tight ? 3 : 11);
+        string[] tabs = ["设备概览", "功耗监控", "无线管理", "UART / RTT", "事件日志", "调试接口", "变量追踪"];
+        foreach (int i in new[] { 0, 1, 2, 3, 5, 6, 4 })
         {
             int k = i;
             var tab = Btn("", () => { page = k; if (k is 2 or 3) nextRadio = 0; Render(); }, "", "flat", tabs[i]);
@@ -46,13 +46,19 @@ internal sealed partial class LyLinkPanel
             tab.Content = T(tabs[i], 14, i == page, i == page ? Blue : Muted);
             nav.Children.Add(V(2, tab, new Border { Height = 3, Width = 28, CornerRadius = new(2), Background = i == page ? B(Blue) : null }));
         }
-        var head = V(5, Between(title, tools), Between(nav, Link("原作者与购买", AuthorDialog)));
+        var navScroll = new ScrollViewer { Content = nav, HorizontalScrollMode = ScrollMode.Enabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var head = V(5, Between(title, tools), Between(navScroll, Link(tight ? "原作者" : "原作者与购买", AuthorDialog)));
+        if (Tracing && page != 6)
+            head.Children.Add(Between(T(simulation ? "模拟变量追踪中" : "调试接口由变量追踪占用", 13, true, Blue),
+                Link("查看追踪", () => { page = 6; Render(); })));
         if (!string.IsNullOrEmpty(error))
             head.Children.Add(Box(Between(Wrap(error, 13, Red), Btn("", () => { error = ""; Render(); }, "\uE711", "flat", "关闭提示")), dark ? "402623" : "FFF0F0", 7));
         else if (hint.Length > 0) head.Children.Add(T(hint, 13, false, Muted));
         if (Meter?.Tripped == true && page != 4)
             head.Children.Add(Box(Wrap("过流保护已触发。请先检查目标板、接线和供电，再解除保护。", 13, Red), dark ? "402623" : "FFF0F0", 9));
-        FrameworkElement body = page == 4 ? Journal() : !online ? Offline() : page switch
+        FrameworkElement body = page == 6 ? WatchPage() : page == 5 ? DebugPage() : page == 4 ? Journal() : !online ? Offline() : page switch
         {
             0 => Overview(),
             1 => PowerPage(),

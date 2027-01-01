@@ -41,12 +41,14 @@ public sealed partial class LyLinkClient(Func<byte[], byte[]> exchange)
     }
 
     // This operation uses SWD. Never issue it in the background polling loop.
-    public string IdentifyTarget()
+    public string IdentifyTarget() => ReadTargetInfo() is { } info ? info.Model : "未识别到目标";
+
+    public LyLinkTargetInfo? ReadTargetInfo()
     {
         var r = Read([0x80, 0x77, (byte)'L', (byte)'Y', (byte)'J', (byte)'1'], 20);
-        if (r[3] == 0) return "未识别到目标";
+        if (r[3] == 0) return null;
         var model = r.Length >= 52 ? Encoding.ASCII.GetString(r, 20, 32).Split('\0')[0].Trim() : "";
-        return model.Length > 0 ? model : "Cortex-M";
+        return new(model.Length > 0 ? model : "Cortex-M", U32(r, 4), U32(r, 8), U32(r, 12), U32(r, 16));
     }
 
     static ushort U16(byte[] b, int i) => BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(i));
