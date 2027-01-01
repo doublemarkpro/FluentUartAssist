@@ -48,6 +48,7 @@ public sealed partial class MainWindow
         Add(NavLogic, "逻辑分析仪", LogicLayout, OpenLogic);
         Add(NavPower, "电源分析仪", PowerLayout, OpenPower);
         Add(NavFlash, "固件烧录", FlashLayout, OpenFlash);
+        Add(NavLyLink, "LY-Link 管理", LyLinkLayout, OpenLyLink);
         Add(NavGerber, "硬件图纸", GerberLayout, OpenGerber);
         WatchHandle(GerberTitle, _targets[GerberLayout]);
         Add(NavSettings, "设置", SettingsLayout, OpenSettings);
@@ -109,7 +110,7 @@ public sealed partial class MainWindow
         RailSwitch.Visibility = ShowFlash(!_editingRail && Root.ActualWidth >= 770);
         ToolTipService.SetToolTip(RailSwitch, hint);
         AutomationProperties.SetName(RailSwitch, hint);
-        foreach (var dot in new[] { SerialDot, BluetoothDot, NetworkDot, BusDot, JointDot })
+        foreach (var dot in new[] { SerialDot, BluetoothDot, NetworkDot, BusDot, JointDot, LyLinkDot })
         {
             dot.Width = dot.Height = _expanded ? 8 : 6;
             dot.Margin = new Thickness(0, 0, _expanded ? 12 : 3, 0);

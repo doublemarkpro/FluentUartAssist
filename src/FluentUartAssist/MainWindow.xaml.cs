@@ -204,6 +204,7 @@ public sealed partial class MainWindow : Window
         ResetJLinkCatalog();
         SavePreferences();
         _closed = true;
+        DisposeLyLink();
         _nRefresh.Stop();
         _nDevice?.Dispose();
         _gerberLoad?.Cancel();

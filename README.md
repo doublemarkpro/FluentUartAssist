@@ -4,13 +4,15 @@
 
 [下载最新正式版](https://github.com/doublemarkpro/FluentUartAssist/releases/latest) · [2.30.2 更新说明](docs/发布说明-2.30.2.md) · [使用指南](docs/使用指南.md) · [编译与测试](#编译与测试)
 
+> [2.31.0 本地预览](docs/发布说明-2.31.0.md) 新增 [LY-Link 管理](#ly-link-管理)。预览包未签名，尚未发布到 GitHub Releases。
+
 ![FluentBench 双通道 UART 解码界面，CH0 发送 AT+READ?，CH1 返回 TEMP=24.6](docs/screenshots/logic.png)
 
 图中是随仓库提供的 [UART 示例波形](docs/examples/uart-read.dsl)。CH0 发出查询，CH1 返回温度。下方选中应答后，可以同时看到字符、原始字节和首应答间隔。
 
 **通信与数据**　[串口终端](#串口终端) · [网络调试](#网络调试) · [蓝牙调试](#蓝牙调试) · [Modbus](#modbus) · [协议解析](#协议解析) · [数据文件](#数据文件)
 
-**分析与烧录**　[联合调试](#联合调试) · [逻辑分析仪](#逻辑分析仪) · [电源分析仪](#电源分析仪) · [固件烧录](#固件烧录) · [硬件图纸](#硬件图纸)
+**分析与烧录**　[联合调试](#联合调试) · [逻辑分析仪](#逻辑分析仪) · [电源分析仪](#电源分析仪) · [固件烧录](#固件烧录) · [LY-Link 管理](#ly-link-管理) · [硬件图纸](#硬件图纸)
 
 ## 安装
 
@@ -21,7 +23,7 @@
 | `*-win-x64-setup.exe` | 日常安装或升级 | 运行安装向导。缺少 .NET 10 或 Windows App Runtime 2.7 时，向导会先询问是否下载。 |
 | `*-win-x64.zip` | 离线环境或没有管理员权限 | 解压整个目录，运行 `FluentUartAssist.exe`。便携版已包含运行库。 |
 
-已有版本可在左下角「关于和更新」检查新版。更新前请先结束采集和烧录，保存临时日志与草稿。项目已签署校验清单，EXE 尚未做 Authenticode 签名。详见[打包与更新](docs/打包与更新.md)。
+已有版本可在左下角「关于和更新」检查新版。更新前请先结束采集和烧录，保存临时日志与草稿。2.30.2 正式版已签署校验清单，EXE 尚未做 Authenticode 签名。详见[打包与更新](docs/打包与更新.md)。
 
 以下截图来自 FluentBench 2.11.5 至 2.13.0 在 Windows 上的实际运行界面。下载示例文件时，打开 GitHub 文件页并选择 **Download raw file**。
 
@@ -197,6 +199,12 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 
 离线检查只能核对文件及地址。连接真实设备前，请按[固件烧录指南](docs/使用指南.md#固件烧录)核对目标芯片、供电方式和实际固件的地址范围。
 
+## LY-Link 管理
+
+2.31.0 本地预览使用原生 C# 和 WinUI 3，通过 Control HID 直连 LY-Link。按序列号选择探针后，可查看设备概览、监控电流、电压和功率、导出 CSV，并在事件日志中排查连接问题。详见[使用说明与后续规划](docs/LY-Link.md)。
+
+LY-Link 原作者 **工程师流云**　[官网](https://lyiot.cn/) · [Gitee](https://gitee.com/cauzyx) · [GitHub](https://github.com/lyiot) · [淘宝商品页](https://item.taobao.com/item.htm?from=detail&id=1105024154457)
+
 ## 硬件图纸
 
 将多份二进制 SchDoc、PcbDoc 和 Gerber 制板 ZIP 一起拖到「硬件图纸」，即可在不同标签页离线查看，无需安装 Altium Designer。也可点击「打开文件」一次多选原理图和 PCB。每页保留自己的视图，重新启动后清空。
@@ -243,7 +251,7 @@ Stream 采集选项分开显示分段缓存和压缩 DSL 的预估大小。停�
 ```powershell
 dotnet build FluentUartAssist.slnx -c Release
 dotnet test tests/FluentUartAssist.Tests -c Release
-dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.30.2-win-x64 -p:DebugType=None -p:DebugSymbols=false
+dotnet publish src/FluentUartAssist/FluentUartAssist.csproj -c Release -r win-x64 --self-contained true --artifacts-path artifacts/build -o artifacts/FluentUartAssist-2.31.0-win-x64 -p:DebugType=None -p:DebugSymbols=false
 ```
 
 Windows App SDK 和 .NET 运行时随目录一起分发。请将整个输出目录压缩，单独复制 EXE 无法运行。部署方式参考 [Windows App SDK 自包含部署说明](https://learn.microsoft.com/zh-cn/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)。

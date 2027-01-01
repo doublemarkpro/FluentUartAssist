@@ -80,6 +80,8 @@ public sealed partial class MainWindow
         if (!_floating.ContainsKey(LogicLayout)) LogicLayout.Visibility = Visibility.Collapsed;
         NavFlash.IsChecked = false;
         if (!_floating.ContainsKey(FlashLayout)) FlashLayout.Visibility = Visibility.Collapsed;
+        NavLyLink.IsChecked = false;
+        if (!_floating.ContainsKey(LyLinkLayout)) LyLinkLayout.Visibility = Visibility.Collapsed;
         NavGerber.IsChecked = false;
         if (!_floating.ContainsKey(GerberLayout)) GerberLayout.Visibility = Visibility.Collapsed;
         NavPower.IsChecked = false;
@@ -265,7 +267,7 @@ public sealed partial class MainWindow
         _drafts.Any(d => d.Length > 0) || _session != null || _job != null || _sending || _record != null ||
         _slave != null || _busCancel != null || _tcp != null || _csv != null || _netCancel != null ||
         _floating.Count > 0 || _networkWindow != null || _networkLog.Count > 0 || NetInput.Text.Length > 0 || _wireRun != null ||
-        _capture != null || _power != null || _bluetooth?.HasContent == true;
+        _capture != null || _power != null || _bluetooth?.HasContent == true || _lyLink?.ActiveSerial != null;
 
     private bool CanExitForInstall()
     {

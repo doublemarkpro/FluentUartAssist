@@ -380,6 +380,12 @@
                             M7.5,1.5 V4.5 M12.5,1.5 V4.5 M7.5,15.5 V18.5 M12.5,15.5 V18.5 M1.5,7.5 H4.5 M1.5,12.5 H4.5 M15.5,7.5 H18.5
                             M15.5,12.5 H18.5 M10.5,7 V12.5 M8,10 L10.5,12.5 13,10"/>
                     </ToggleButton>
+                    <Grid>
+                        <ToggleButton x:Name="NavLyLink" Click="OpenLyLink" AutomationProperties.Name="LY-Link 管理">
+                            <Path Style="{StaticResource RailGlyph}" Data="M8,6 H5.5 A4,4 0 0 0 5.5,14 H8 M12,6 H14.5 A4,4 0 0 1 14.5,14 H12 M6.5,10 H13.5"/>
+                        </ToggleButton>
+                        <Ellipse x:Name="LyLinkDot" Style="{StaticResource RailIndicator}"/>
+                    </Grid>
                     <ToggleButton x:Name="NavGerber" Click="OpenGerber" AutomationProperties.Name="硬件图纸">
                         <Path Style="{StaticResource RailGlyph}" Data="M4.5,2.5 H15.5 Q17.5,2.5 17.5,4.5 V15.5 Q17.5,17.5 15.5,17.5 H4.5 Q2.5,17.5 2.5,15.5 V4.5 Q2.5,2.5 4.5,2.5 Z
                             M2.5,12.5 H6.5 L10.5,8.5 V2.5 M10.5,17.5 V14.5 L13.5,11.5 H17.5
@@ -2324,6 +2330,7 @@
                     <TextBlock Grid.Row="2" x:Name="WireRange" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
                 </Grid>
             </Grid>
+            <Grid x:Name="LyLinkLayout" Grid.Row="2" Visibility="Collapsed"/>
             <Grid x:Name="BluetoothLayout" Grid.Row="2" Visibility="Collapsed"/>
             <Grid x:Name="NetLayout" Grid.Row="2" Visibility="Collapsed">
             <Grid x:Name="NetworkBody" RowDefinitions="Auto,*,Auto" RowSpacing="8" SizeChanged="NetworkResized">
@@ -3125,6 +3132,7 @@
             <TextBlock Grid.Column="1" x:Name="WaveStorage" Style="{StaticResource Caption}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" FontWeight="SemiBold"/>
         </Grid>
         <TextBlock x:Name="NetCounts" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" Text="RX 0 B    TX 0 B" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <TextBlock x:Name="LyLinkFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="BluetoothFooter" Grid.Row="2" Margin="24,0" Visibility="Collapsed" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
         <Grid x:Name="BusFooter" Visibility="Collapsed" Grid.Row="2" ColumnDefinitions="*,Auto" Padding="24,0" ColumnSpacing="12">
             <TextBlock x:Name="BusTotals" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>

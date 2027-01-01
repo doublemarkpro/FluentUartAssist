@@ -178,6 +178,11 @@ public sealed partial class MainWindow
                 status.Foreground = RxMark.Foreground;
                 if (window._session == null) totals.Text = window._bluetooth.Summary;
             }
+            if (window._lyLink?.ActiveSerial is { } serial)
+            {
+                status.Text = $"LY-Link · {serial}  ·  {status.Text}";
+                status.Foreground = RxMark.Foreground;
+            }
         }
     }
 }

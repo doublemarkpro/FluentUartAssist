@@ -62,6 +62,7 @@ public sealed partial class MainWindow
     {
         if (_closed || _exiting) return;
         _exiting = true;
+        DisposeLyLink();
         if (_networkWindow != null) _networkWindow.Surface.IsHitTestVisible = false;
         foreach (var entry in _floating.Values) entry.Window.Surface.IsHitTestVisible = false;
         Root.IsHitTestVisible = false;

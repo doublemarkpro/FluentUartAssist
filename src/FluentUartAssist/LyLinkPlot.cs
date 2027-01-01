@@ -1,0 +1,285 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using FluentUartAssist.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
+using SkiaSharp;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace FluentUartAssist;
+
+// A time window over hardware samples. The caller owns the monotonically ordered UI-thread buffer.
+internal sealed partial class LyLinkPlot : Grid
+{
+    private readonly Image _image = new() { Stretch = Stretch.Fill };
+    private readonly TextBlock _empty = new()
+    {
+        Text = "等待功耗采样",
+        FontSize = 13,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly Canvas _cursor = new() { Visibility = Visibility.Collapsed };
+    private readonly Line _rule = new() { StrokeThickness = 1, Opacity = .7 };
+    private readonly Ellipse _dot = new() { Width = 9, Height = 9, StrokeThickness = 2 };
+    private readonly TextBlock _reading = new() { FontSize = 13 };
+    private readonly Border _tip = new()
+    {
+        Padding = new(10, 5, 10, 6),
+        CornerRadius = new(5),
+        BorderThickness = new(1)
+    };
+    private IReadOnlyList<LyLinkSample> _samples = [];
+    private int _channel, _seconds = 10, _first;
+    private bool _compact, _dark;
+    private const float Left = 71;
+    private float _top, _bottom, _right;
+    private double _end, _low, _span;
+    private Point? _pointer;
+
+    public LyLinkPlot()
+    {
+        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        _tip.Child = _reading;
+        _cursor.Children.Add(_rule);
+        _cursor.Children.Add(_dot);
+        _cursor.Children.Add(_tip);
+        Children.Add(new Canvas { Children = { _image, _cursor }, IsHitTestVisible = false });
+        Children.Add(_empty);
+        SizeChanged += (_, _) => Draw();
+        PointerMoved += (_, e) => { _pointer = e.GetCurrentPoint(this).Position; ReadCursor(); };
+        PointerExited += (_, _) => HideCursor();
+        PointerCanceled += (_, _) => HideCursor();
+        Unloaded += (_, _) => HideCursor();
+    }
+
+    public void Update(IReadOnlyList<LyLinkSample> points, int channel, int seconds, bool compact, bool dark)
+    {
+        _samples = points;
+        _channel = channel;
+        _seconds = Math.Max(1, seconds);
+        _compact = compact;
+        if (_rule.Stroke == null || _dark != dark)
+        {
+            _dark = dark;
+            _dot.Stroke = _rule.Stroke = new SolidColorBrush(dark
+                ? Color.FromArgb(255, 100, 191, 255) : Color.FromArgb(255, 0, 109, 207));
+            _dot.Fill = _tip.Background = new SolidColorBrush(dark
+                ? Color.FromArgb(255, 34, 36, 41) : Microsoft.UI.Colors.White);
+            _tip.BorderBrush = new SolidColorBrush(Color.FromArgb(100, 34, 133, 224));
+            _reading.Foreground = new SolidColorBrush(dark ? Microsoft.UI.Colors.White : Color.FromArgb(255, 27, 46, 71));
+            _empty.Foreground = new SolidColorBrush(dark ? Color.FromArgb(255, 165, 179, 196) : Color.FromArgb(255, 94, 111, 130));
+        }
+        Draw();
+    }
+
+    private double Value(int i)
+    {
+        var s = _samples[i];
+        return _channel switch { 1 => s.Volts, 2 => s.Milliwatts, _ => s.Milliamps };
+    }
+
+    private int LowerBound(double time)
+    {
+        int lo = 0, hi = _samples.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (_samples[mid].Seconds < time) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private float X(int index) => _right + (float)((_samples[index].Seconds - _end) / _seconds * (_right - Left));
+    private float Y(double value) => _bottom - (float)((value - _low) / _span * (_bottom - _top));
+    private (double Factor, string Unit) UnitFor(double magnitude) => _channel switch
+    {
+        1 => (1, "V"),
+        2 => magnitude is > 0 and < 1 ? (1000, "µW") : (1, "mW"),
+        _ => magnitude is > 0 and < 1 ? (1000, "µA") : (1, "mA")
+    };
+
+    private void Draw()
+    {
+        _cursor.Visibility = Visibility.Collapsed;
+        float w = (float)ActualWidth, h = (float)ActualHeight;
+        _right = w - 16;
+        _top = _compact ? 11 : 14;
+        _bottom = h - (_compact ? 24 : 27);
+        if (w < 140 || h < 70 || _samples.Count == 0)
+        {
+            _image.Source = null;
+            _empty.Visibility = Visibility.Visible;
+            return;
+        }
+        _end = _samples[^1].Seconds;
+        _first = LowerBound(_end - _seconds);
+        double min = double.PositiveInfinity, max = double.NegativeInfinity;
+        for (int i = _first; i < _samples.Count; i++)
+        {
+            double value = Value(i);
+            if (!double.IsFinite(value)) continue;
+            min = Math.Min(min, value);
+            max = Math.Max(max, value);
+        }
+        if (min > max)
+        {
+            _image.Source = null;
+            _empty.Visibility = Visibility.Visible;
+            return;
+        }
+        _empty.Visibility = Visibility.Collapsed;
+        var (factor, unit) = UnitFor(Math.Max(Math.Abs(min), Math.Abs(max)));
+        // Use a non-zero scale for flat readings, with enough precision for a single µA or mV.
+        int rows = _bottom - _top >= 92 ? 4 : 2;
+        double padding = Math.Max(_channel == 1 ? .002 : .002 / factor, (max - min) * .10);
+        if (min == max) padding = Math.Max(padding, Math.Abs(max) * .015);
+        double step = Math.Pow(10, Math.Floor(Math.Log10((max - min + 2 * padding) * factor / rows)));
+        _low = Math.Floor((min - padding) * factor / step) * step / factor;
+        if (min >= 0 && _low < 0) _low = 0;
+        double tick = Math.Ceiling((max + padding - _low) * factor / (rows * step)) * step;
+        _span = tick * rows / factor;
+        float dpi = (float)Math.Min(XamlRoot?.RasterizationScale ?? 1, Math.Sqrt(6_000_000 / (w * h)));
+        int width = (int)Math.Ceiling(w * dpi), height = (int)Math.Ceiling(h * dpi);
+        using var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.Transparent);
+        canvas.Scale(dpi);
+        using var grid = new SKPaint { Color = _dark ? new SKColor(218, 230, 255, 27) : new SKColor(53, 85, 127, 27), StrokeWidth = 1 / dpi };
+        using var label = new SKPaint { Color = _dark ? new SKColor(165, 179, 196) : new SKColor(94, 111, 130), IsAntialias = true };
+        using var font = new SKFont(SKTypeface.Default, _compact ? 11 : 12);
+        for (int i = 0; i <= rows; i++)
+        {
+            float y = _bottom - (_bottom - _top) * i / rows;
+            canvas.DrawLine(Left, y, _right, y, grid);
+            string number = (_low * factor + tick * i).ToString("0.####");
+            canvas.DrawText(i == rows ? number + " " + unit : number, Left - 7, y + 4, SKTextAlign.Right, font, label);
+        }
+        int columns = _right - Left < 280 ? 2 : _seconds % 5 == 0 ? 5 : 4;
+        for (int i = 0; i <= columns; i++)
+        {
+            float x = Left + (_right - Left) * i / columns;
+            canvas.DrawLine(x, _top, x, _bottom, grid);
+            double offset = (double)_seconds * (i - columns) / columns;
+            canvas.DrawText($"{offset:0.##} s", x, h - 6, SKTextAlign.Center, font, label);
+        }
+        DrawSignal(canvas, dpi);
+        if (_image.Source is not WriteableBitmap target || target.PixelWidth != width || target.PixelHeight != height)
+            _image.Source = target = new WriteableBitmap(width, height);
+        _image.Width = w;
+        _image.Height = h;
+        using (var stream = target.PixelBuffer.AsStream()) stream.Write(bitmap.GetPixelSpan());
+        target.Invalidate();
+        ReadCursor();
+    }
+
+    private void DrawSignal(SKCanvas canvas, float dpi)
+    {
+        var blue = _dark ? new SKColor(100, 191, 255) : new SKColor(0, 109, 207);
+        using var shade = SKShader.CreateLinearGradient(new SKPoint(0, _top), new SKPoint(0, _bottom),
+            new[] { blue.WithAlpha(_dark ? (byte)86 : (byte)52), blue.WithAlpha(4) }, SKShaderTileMode.Clamp);
+        using var wash = new SKPaint { Shader = shade, IsAntialias = true };
+        using var stroke = new SKPaint
+        {
+            Color = blue,
+            IsAntialias = true,
+            StrokeWidth = 1.65f,
+            Style = SKPaintStyle.Stroke,
+            StrokeJoin = SKStrokeJoin.Round
+        };
+        using var area = new SKPath();
+        using var line = new SKPath();
+        using var dot = new SKPaint { Color = blue, IsAntialias = true };
+        int start = -1, last = -1;
+        void Append(int i)
+        {
+            if (i == last) return;
+            float x = X(i), y = Y(Value(i));
+            if (start < 0)
+            {
+                start = i;
+                area.MoveTo(x, _bottom);
+                line.MoveTo(x, y);
+            }
+            else line.LineTo(x, y);
+            area.LineTo(x, y);
+            last = i;
+        }
+        void Finish()
+        {
+            if (start < 0) return;
+            if (start == last) canvas.DrawCircle(X(last), Y(Value(last)), 1.8f, dot);
+            area.LineTo(X(last), _bottom);
+            area.Close();
+            start = -1;
+        }
+        // Time buckets are one physical pixel wide. Retain first, last and both extrema in acquisition order.
+        for (int i = _first; i < _samples.Count;)
+        {
+            double min = Value(i), max = min;
+            if (!double.IsFinite(min)) { Finish(); i++; continue; }
+            if (_samples[i].Gap) Finish();
+            int bucket = (int)(X(i) * dpi), first = i, low = i, high = i;
+            while (++i < _samples.Count && !_samples[i].Gap && (int)(X(i) * dpi) == bucket)
+            {
+                double value = Value(i);
+                if (!double.IsFinite(value)) break;
+                if (value < min) { min = value; low = i; }
+                if (value > max) { max = value; high = i; }
+            }
+            Append(first);
+            Append(Math.Min(low, high));
+            Append(Math.Max(low, high));
+            Append(i - 1);
+        }
+        Finish();
+        canvas.DrawPath(area, wash);
+        canvas.DrawPath(line, stroke);
+        if (last != _samples.Count - 1) return;
+        float yEnd = Y(Value(last));
+        dot.Color = blue.WithAlpha(42);
+        canvas.DrawCircle(_right, yEnd, 7, dot);
+        dot.Color = _dark ? new SKColor(34, 36, 41) : SKColors.White;
+        canvas.DrawCircle(_right, yEnd, 4.5f, dot);
+        dot.Color = blue;
+        canvas.DrawCircle(_right, yEnd, 3, dot);
+    }
+
+    private void HideCursor()
+    {
+        _pointer = null;
+        _cursor.Visibility = Visibility.Collapsed;
+    }
+
+    private void ReadCursor()
+    {
+        _cursor.Visibility = Visibility.Collapsed;
+        if (_pointer is not Point p || _image.Source == null || _samples.Count <= _first ||
+            p.X < Left || p.X > _right || p.Y < _top || p.Y > _bottom) return;
+        // Snap to a real sample. Do not fabricate values before acquisition or inside a missing block.
+        int next = Math.Clamp(LowerBound(_end + (p.X - _right) * _seconds / (_right - Left)), _first, _samples.Count - 1);
+        int prev = Math.Max(_first, next - 1);
+        int index = Math.Abs(X(prev) - p.X) < Math.Abs(X(next) - p.X) ? prev : next;
+        float x = X(index);
+        if ((next == _first || _samples[next].Gap) && Math.Abs(x - p.X) > 4) return;
+        double value = Value(index);
+        if (!double.IsFinite(value)) return;
+        var (factor, unit) = UnitFor(Math.Abs(value));
+        _rule.X1 = _rule.X2 = x;
+        _rule.Y1 = _top;
+        _rule.Y2 = _bottom;
+        Canvas.SetLeft(_dot, x - 4.5);
+        Canvas.SetTop(_dot, Y(value) - 4.5);
+        _reading.Text = $"{_samples[index].Seconds - _end:0.000} s     {value * factor:0.######} {unit}";
+        _tip.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+        var size = _tip.DesiredSize;
+        double tx = x + 12 + size.Width > _right ? x - 12 - size.Width : x + 12;
+        Canvas.SetLeft(_tip, Math.Clamp(tx, 0, Math.Max(0, ActualWidth - size.Width)));
+        Canvas.SetTop(_tip, Math.Clamp(Y(value) - size.Height - 10, 0, Math.Max(0, _bottom - size.Height)));
+        _cursor.Visibility = Visibility.Visible;
+    }
+}

@@ -61,6 +61,12 @@ public sealed record Preferences
             .Where(remaining.Remove).ToList();
         if (order.Contains("NavNetwork") && remaining.Remove("NavBluetooth"))
             order.Insert(order.IndexOf("NavNetwork") + 1, "NavBluetooth");
+        if (order.Contains("NavFlash") && remaining.Remove("NavLyLink"))
+        {
+            // Even if the user moved Flash to the footer, keep both pinned rows there.
+            int footer = order.Count > 2 ? order.Count - 2 : order.Count;
+            order.Insert(Math.Min(order.IndexOf("NavFlash") + 1, footer), "NavLyLink");
+        }
         int insertAt = order.Count > 2 ? order.Count - 2 : order.Count;
         order.InsertRange(insertAt, defaults.Where(remaining.Contains));
         return order.ToArray();
