@@ -6,7 +6,9 @@ LY-Link 由**工程师流云**开发。了解硬件和原作者可访问 [官网
 
 FluentBench 的「LY-Link 管理」使用原生 C# 和 WinUI 3，无需浏览器、Python 或本地网页服务。设备管理、功耗、无线和 UART / RTT 旁路使用 Control HID，实机变量追踪和在线烧录另用 CMSIS-DAP v2 的 WinUSB 接口。
 
-[2.44.0 更新说明](发布说明-2.44.0.md) · [在线烧录](#在线烧录) · [调试接口](#调试接口) · [变量追踪](#变量追踪) · [独立工具版本计划](LY-Link-版本计划.md)
+[2.50.0 更新说明](发布说明-2.50.0.md) · [在线烧录](#在线烧录) · [调试接口](#调试接口) · [变量追踪](#变量追踪) · [独立工具版本计划](LY-Link-版本计划.md)
+
+**2.50.0 · 外设调试**　[I²C 与 SPI](LY-Link-I2C与SPI.md) · [GPIO 与 PWM](LY-Link-GPIO与PWM.md) · [SPI Flash](LY-Link-SPI-Flash.md) · [Flash 文件](LY-Link-SPI-Flash-文件浏览.md)
 
 **2.44.0 · 独立测量仪器**　[功耗分析](LY-Link-功耗分析仪.md) · [逻辑分析仪](LY-Link-逻辑分析仪.md) · [串口示波器](LY-Link-串口示波器.md)
 

@@ -24,6 +24,7 @@ internal sealed partial class LyLinkPanel
     void Render()
     {
         if (disposed || !loadedOnce) return;
+        if (PinsInUse) page = PinsPage;
         refresh.Clear();
         // A page switch during a background scan renders disabled controls.
         // Redraw them when the scan completes even if the device list is unchanged.
@@ -33,14 +34,16 @@ internal sealed partial class LyLinkPanel
         choose.PlaceholderText = labels.Length == 0 ? "未发现设备" : "请选择探针";
         choose.IsEnabled = !busy && !online && labels.Length > 0;
         var connection = Allow(Btn(online ? "断开" : "连接", Connect, online ? "\uE711" : "\uE71B", online ? "" : "blue"), !busy && (online || selected >= 0));
+        if (PinsInUse) connection.IsEnabled = false;
         var tools = H(7, choose);
         if (!online) tools.Children.Add(Allow(Btn("", () => Scan(), "\uE72C", "", "刷新设备列表"), !busy));
         tools.Children.Add(connection);
         var title = H(10, T("LY-Link 管理", tight ? 19 : 23, true));
         if (!tight) title.Children.Add(online ? Live("已连接") : Badge("未连接", Muted, Bg, true));
-        string[] tabs = ["设备概览", "功耗分析", "无线管理", "UART / RTT", "事件日志", "调试接口", "变量追踪", "在线烧录", "MCU Flash", "离线工程", "离线烧录", "逻辑分析仪", "串口示波器"];
-        (string Name, int[] Pages)[] groups = [("设备管理", [0, 2, 4]), ("烧录工具", [7, 8, 9, 10]),
-            ("测量仪器", [1, 11, 12]), ("通信调试", [3]), ("MCU 调试", [5, 6])];
+        string[] tabs = ["设备概览", "功耗分析", "无线管理", "UART / RTT", "事件日志", "调试接口", "变量追踪", "在线烧录", "MCU Flash", "离线工程", "离线烧录", "逻辑分析仪", "串口示波器",
+            "I²C", "SPI", "GPIO", "PWM", "SPI Flash", "Flash 文件"];
+        (string Name, int[] Pages)[] groups = [("设备管理", [0, 2, 4]), ("烧录工具", [7, 8, 9, 10, 17, 18]),
+            ("测量仪器", [1, 11, 12]), ("通信调试", [3, 13, 14, 15, 16]), ("MCU 调试", [5, 6])];
         int group = Array.FindIndex(groups, g => g.Pages.Contains(page));
         var menu = Select("选择 LY-Link 工具分组", groups.Select(g => g.Name).ToArray(), group,
             i => { page = groups[i].Pages[0]; nextRadio = 0; Render(); }, 123);
@@ -56,7 +59,15 @@ internal sealed partial class LyLinkPanel
         var navScroll = new ScrollViewer { Content = nav, HorizontalScrollMode = ScrollMode.Enabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        nav.IsHitTestVisible = !PinsInUse;
+        menu.IsEnabled = !PinsInUse;
         var head = V(5, Between(title, tools), Cols((-1, Anchor(menu, 0, 0, 12)), (1, navScroll), (-1, Link(tight ? "原作者" : "原作者与购买", AuthorDialog))));
+        if (PinsInUse)
+            head.Children.Add(Wrap("共享引脚正在使用。请先恢复引脚，再切换工具、关闭窗口或断开设备。", 13, Gold));
+        if (NorRunning && page != 17)
+            head.Children.Add(Between(T("SPI Flash 操作进行中", 13, true, Blue), Link("查看进度", () => { page = 17; Render(); })));
+        if (BusRunning && page != busPage)
+            head.Children.Add(Between(T("外设通信进行中", 13, true, Blue), Link("查看外设", () => { page = busPage; Render(); })));
         if (LogicRunning && page != 11)
             head.Children.Add(Between(T("正在采集逻辑信号", 13, true, Blue), Link("查看采集", () => { page = 11; Render(); })));
         if (scopeRunning && page != 12)
@@ -78,6 +89,7 @@ internal sealed partial class LyLinkPanel
             head.Children.Add(Box(Wrap("过流保护已触发。请先检查目标板、接线和供电，再解除保护。", 13, Red), dark ? "402623" : "FFF0F0", 9));
         FrameworkElement body = page switch
         {
+            13 => I2cPage(), 14 => SpiPage(), 15 => GpioPage(), 16 => PwmPage(), 17 => NorPage(), 18 => FatPage(),
             1 => PowerAnalyzerPage(), 11 => LogicPage(), 12 => ScopePage(),
             10 => OfflineDevicePage(), 9 => OfflineJobPage(), 8 => McuFlashPage(), 7 => FlashPage(),
             6 => WatchPage(), 5 => DebugPage(), 4 => Journal(),

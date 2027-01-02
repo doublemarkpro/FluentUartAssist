@@ -43,8 +43,9 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     public Action? StateChanged { get; set; }
     public Action<string>? OpenTerminal { get; set; }
     public string? ActiveSerial { get; private set; }
-    public bool RequiresWait => LogicRunning || modal || McuFlashRunning || OfflineDeviceBusy || FlashRunning;
-    public bool HasContent => ScopeHasData || LogicHasData || offlineRecords.Count > 0 || offlinePackage != null || McuFlashHasData || job != null || ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0 ||
+    public bool RequiresWait => BusRunning || PinsInUse || NorRunning || LogicRunning || modal || McuFlashRunning || OfflineDeviceBusy || FlashRunning;
+    public bool HasContent => fatPath.Length > 0 || BusHasData || norData != null || norImage != null ||
+        ScopeHasData || LogicHasData || offlineRecords.Count > 0 || offlinePackage != null || McuFlashHasData || job != null || ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0 ||
         (!flashExample && flashFiles.Count > 0);
 
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(220) };
@@ -130,6 +131,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     async void Connect()
     {
+        if (PinsInUse) { Warn("请先恢复引脚。"); return; }
         if (busy || disposed || modal) return;
         if (online)
         {
@@ -184,6 +186,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         if (flashReal) { flashStop?.Cancel(); flashReal = false; ResetFlashStatus(); }
         InvalidateDebug("USB 连接已结束");
         if (ActiveSerial != null) Log("断开", ActiveSerial + "  ·  " + why);
+        ReleasePinsAtEnd(session);
         session?.Dispose();
         session = null;
         ResetChannels();
@@ -195,6 +198,8 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     void OnTimer(object? sender, object e)
     {
+        if (NorRunning && page == 17 && !disposed)
+            foreach (var update in refresh) update();
         if (disposed || busy || !polling.IsCompleted) return;
         if (session == null)
         {
@@ -396,6 +401,8 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        CancelBus();
+        norStop?.Cancel();
         CancelLogic();
         DisposeScope();
         CancelMcuFlash();
@@ -411,7 +418,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         var previous = session;
         session = null;
         ActiveSerial = null;
-        if (previous != null) _ = Task.Run(previous.Dispose);
+        if (previous != null) _ = Task.Run(() => { ReleasePinsAtEnd(previous); previous.Dispose(); });
         refresh.Clear();
         StateChanged = null;
         IsClaimed = null;
