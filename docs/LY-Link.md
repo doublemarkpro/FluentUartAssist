@@ -1,12 +1,14 @@
-# LY-Link 管理、变量追踪与在线烧录
+# LY-Link 独立工具指南
 
 [项目首页](../README.md) · [使用指南](使用指南.md)
 
 LY-Link 由**工程师流云**开发。了解硬件和原作者可访问 [官网](https://lyiot.cn/)、[Gitee](https://gitee.com/cauzyx)、[GitHub](https://github.com/lyiot) 和 [淘宝商品页](https://item.taobao.com/item.htm?from=detail&id=1105024154457)。
 
-FluentBench 的「LY-Link 管理」使用原生 C# 和 WinUI 3，无需浏览器、Python 或本地网页服务。设备管理、功耗、无线和 UART / RTT 旁路使用 Control HID，实机变量追踪和在线烧录另用 CMSIS-DAP v2 的 WinUSB 接口。
+FluentBench 的「LY-Link 管理」使用原生 C# 和 WinUI 3，本地调试无需 Python 或网页服务，探针自身固件的刷写和 ROM 恢复通过原作者网页操作。设备管理、功耗、无线和 UART / RTT 旁路使用 Control HID，实机变量追踪和在线烧录另用 CMSIS-DAP v2 的 WinUSB 接口。
 
-[2.50.0 更新说明](发布说明-2.50.0.md) · [在线烧录](#在线烧录) · [调试接口](#调试接口) · [变量追踪](#变量追踪) · [独立工具版本计划](LY-Link-版本计划.md)
+[2.56.0 更新说明](发布说明-2.56.0.md) · [在线烧录](#在线烧录) · [调试接口](#调试接口) · [变量追踪](#变量追踪) · [独立工具版本计划](LY-Link-版本计划.md)
+
+**2.56.0 · 高级调试与探针维护**　[实时调参](LY-Link-实时调参.md) · [FreeRTOS](LY-Link-FreeRTOS.md) · [内存查看](LY-Link-内存查看器.md) · [HardFault](LY-Link-HardFault分析.md) · [探针维护](LY-Link-探针维护.md)
 
 **2.50.0 · 外设调试**　[I²C 与 SPI](LY-Link-I2C与SPI.md) · [GPIO 与 PWM](LY-Link-GPIO与PWM.md) · [SPI Flash](LY-Link-SPI-Flash.md) · [Flash 文件](LY-Link-SPI-Flash-文件浏览.md)
 
@@ -14,7 +16,7 @@ FluentBench 的「LY-Link 管理」使用原生 C# 和 WinUI 3，无需浏览器
 
 **2.40.0 · 烧录与调试**　[MCU Flash](LY-Link-MCU-Flash.md) · [离线工程](LY-Link-离线工程.md) · [离线烧录](LY-Link-离线任务.md) · [变量追踪增强](LY-Link-变量追踪增强.md)
 
-在左上角切换设备管理、烧录工具、测量仪器、通信调试和 MCU 调试分组。
+在左上角切换设备管理、烧录工具、测量仪器、通信调试和 MCU 调试分组。点「全部工具」或窄窗口的放大镜，输入工具名或关键词，回车打开首个匹配项。升级后请参照[分阶段实机验收表](LY-Link-实机验收.md)核对设备。
 
 **没有目标板也能试用。** 在「LY-Link 管理 → 在线烧录」点「运行示例」，查看三个文件的分区和模拟烧录进度。在「变量追踪」点「运行示例」，可查看模拟曲线。
 

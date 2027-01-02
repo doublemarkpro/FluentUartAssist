@@ -41,17 +41,21 @@ internal sealed partial class LyLinkPanel
         var title = H(10, T("LY-Link 管理", tight ? 19 : 23, true));
         if (!tight) title.Children.Add(online ? Live("已连接") : Badge("未连接", Muted, Bg, true));
         string[] tabs = ["设备概览", "功耗分析", "无线管理", "UART / RTT", "事件日志", "调试接口", "变量追踪", "在线烧录", "MCU Flash", "离线工程", "离线烧录", "逻辑分析仪", "串口示波器",
-            "I²C", "SPI", "GPIO", "PWM", "SPI Flash", "Flash 文件"];
-        (string Name, int[] Pages)[] groups = [("设备管理", [0, 2, 4]), ("烧录工具", [7, 8, 9, 10, 17, 18]),
-            ("测量仪器", [1, 11, 12]), ("通信调试", [3, 13, 14, 15, 16]), ("MCU 调试", [5, 6])];
+            "I²C", "SPI", "GPIO", "PWM", "SPI Flash", "Flash 文件",
+            "实时调参", "FreeRTOS", "RTOS Trace", "内存查看", "HardFault", "探针维护"];
+        (string Name, int[] Pages)[] groups = [("设备管理", [0, 2, 24, 4]), ("烧录工具", [7, 8, 9, 10, 17, 18]),
+            ("测量仪器", [1, 11, 12]), ("通信调试", [3, 13, 14, 15, 16]), ("MCU 调试", [5, 6, 19, 20, 21, 22, 23])];
         int group = Array.FindIndex(groups, g => g.Pages.Contains(page));
+        recentTool[groups[group].Name] = page;
+        title.Children.Add(ToolFinder(tabs, groups));
         var menu = Select("选择 LY-Link 工具分组", groups.Select(g => g.Name).ToArray(), group,
-            i => { page = groups[i].Pages[0]; nextRadio = 0; Render(); }, 123);
+            i => { page = recentTool.GetValueOrDefault(groups[i].Name, groups[i].Pages[0]); nextRadio = 0; Render(); }, 123);
         var nav = H(tight ? 3 : 11);
         foreach (int i in groups[group].Pages)
         {
             int k = i;
             var tab = Btn("", () => { page = k; if (k is 2 or 3) nextRadio = 0; Render(); }, "", "flat", tabs[i]);
+            if (i == page) tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
             tab.Padding = new(4, 0, 4, 0); tab.Height = 32;
             tab.Content = T(tabs[i], 14, i == page, i == page ? Blue : Muted);
             nav.Children.Add(V(2, tab, new Border { Height = 3, Width = 28, CornerRadius = new(2), Background = i == page ? B(Blue) : null }));
@@ -64,6 +68,14 @@ internal sealed partial class LyLinkPanel
         var head = V(5, Between(title, tools), Cols((-1, Anchor(menu, 0, 0, 12)), (1, navScroll), (-1, Link(tight ? "原作者" : "原作者与购买", AuthorDialog))));
         if (PinsInUse)
             head.Children.Add(Wrap("共享引脚正在使用。请先恢复引脚，再切换工具、关闭窗口或断开设备。", 13, Gold));
+        if (Maintaining && page != 24)
+            head.Children.Add(Between(T("正在检查探针或固件", 13, true, Blue), Link("查看维护", () => { page = 24; Render(); })));
+        if (MemoryRunning && page != 22)
+            head.Children.Add(Between(T("正在访问目标内存", 13, true, Blue), Link("查看内存", () => { page = 22; Render(); })));
+        if (FaultBusy && page != 23)
+            head.Children.Add(Between(T("正在分析异常", 13, true, Gold), Link("查看异常", () => { page = 23; Render(); })));
+        if (TuneRunning && page != 19)
+            head.Children.Add(Between(T("等待参数回读", 13, true, Gold), Link("查看调参", () => { page = 19; Render(); })));
         if (NorRunning && page != 17)
             head.Children.Add(Between(T("SPI Flash 操作进行中", 13, true, Blue), Link("查看进度", () => { page = 17; Render(); })));
         if (BusRunning && page != busPage)
@@ -89,6 +101,8 @@ internal sealed partial class LyLinkPanel
             head.Children.Add(Box(Wrap("过流保护已触发。请先检查目标板、接线和供电，再解除保护。", 13, Red), dark ? "402623" : "FFF0F0", 9));
         FrameworkElement body = page switch
         {
+            19 => TunePage(), 20 => RtosPage(), 21 => RtosTracePage(),
+            22 => MemoryPage(), 23 => FaultPage(), 24 => MaintenancePage(),
             13 => I2cPage(), 14 => SpiPage(), 15 => GpioPage(), 16 => PwmPage(), 17 => NorPage(), 18 => FatPage(),
             1 => PowerAnalyzerPage(), 11 => LogicPage(), 12 => ScopePage(),
             10 => OfflineDevicePage(), 9 => OfflineJobPage(), 8 => McuFlashPage(), 7 => FlashPage(),

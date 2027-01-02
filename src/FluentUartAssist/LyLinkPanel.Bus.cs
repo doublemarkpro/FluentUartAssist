@@ -40,6 +40,7 @@ internal sealed partial class LyLinkPanel
     private string BusBlocker(BusState b)
     {
         if (!b.Real) return "";
+        if (b == spiState && PortBusy) return "请先断开占用探针的串口会话。";
         if (session == null) return "请先在顶部连接 LY-Link。";
         if (listening) return "请先停止 UART / RTT 旁路监听。";
         if (Meter?.Tripped == true) return "请先检查目标板的供电与过流保护状态。";

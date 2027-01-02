@@ -83,7 +83,7 @@ internal sealed partial class LyLinkPanel
         Render();
     }
 
-    bool PinConflict => Tracing || FlashRunning || listening;
+    bool PinConflict => PortBusy || Tracing || FlashRunning || listening;
     async void ExecutePin(PinTool tool, string action, Action<LyLinkPinSession> operation,
         bool confirm = true, bool restoring = false)
     {
@@ -93,7 +93,7 @@ internal sealed partial class LyLinkPanel
         if (c != null)
         {
             if (c != session || PinsInUse && tool != pinOwner) return;
-            if (!restoring && PinConflict) { Warn("请先结束追踪、烧录及旁路监听。"); return; }
+            if (!restoring && PinConflict) { Warn("请先结束追踪、烧录、串口及旁路监听。"); return; }
             if (!restoring && Meter?.Tripped == true) { Warn("过流保护已触发，请先排查供电。"); return; }
             if (confirm && !await Dialog("确认引脚操作", V(10, Mono(c.Hid.Serial, 14, Blue), Wrap(action, 15, Ink),
                     Wrap("DIO / CLK 与调试接口共用，RX / TX 与串口共用。确认已停止其他工具，核对接线及外部电平，避免输出冲突。"),

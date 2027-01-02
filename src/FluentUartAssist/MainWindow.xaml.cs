@@ -384,6 +384,11 @@ public sealed partial class MainWindow : Window
             Notify("请输入有效的正整数波特率。");
             return;
         }
+        if (_windows.Members.Any(window => window._lyLink?.UsesSharedPins(name) == true))
+        {
+            Notify("该串口引脚正由 LY-Link 使用，请先结束当前操作并恢复引脚。");
+            return;
+        }
         if (!_windows.TryReserve(this, name)) return;
         _busy = true;
         Notice.IsOpen = false;

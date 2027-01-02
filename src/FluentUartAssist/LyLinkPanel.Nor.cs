@@ -101,8 +101,8 @@ internal sealed partial class LyLinkPanel
         if (!NorIdle || action != NorAction.Identify && !NorReady) return;
         var c = norReal ? session : null;
         bool modify = action is NorAction.Erase or NorAction.Program;
-        if (norReal && (c == null || listening || Tracing || FlashRunning || Meter?.Tripped == true))
-        { Warn("请连接本地探针，检查供电并结束旁路、追踪与烧录。"); return; }
+        if (norReal && (c == null || PortBusy || listening || Tracing || FlashRunning || Meter?.Tripped == true))
+        { Warn("请连接本地探针，检查供电并结束串口、旁路、追踪与烧录。"); return; }
         if (modify && !NorBackedUp) { Warn("请先读取并保存涉及的完整扇区。"); return; }
         if (action is NorAction.Verify or NorAction.Program && norImage == null) return;
         string label = action switch
@@ -125,7 +125,7 @@ internal sealed partial class LyLinkPanel
                     $"需先擦除有变化的整扇区，再回填其余字节。中断可能损坏整扇区。请勿拔线。\n备份  {norPath}", 14, Gold));
             else if (action is NorAction.Read or NorAction.Identify && norData != null && norPath == "")
                 body.Children.Add(Wrap("当前未保存的快照将被替换。", 13, Gold));
-            if (!await Dialog(label, Sized(body, 418), label) || session != c || !NorIdle || listening || Tracing || FlashRunning) return;
+            if (!await Dialog(label, Sized(body, 418), label) || session != c || !NorIdle || PortBusy || listening || Tracing || FlashRunning) return;
         }
         if (norReal && !MainWindow.FlashLease.Wait(0)) { Warn("其他会话正在使用调试器。"); return; }
         busy = true;

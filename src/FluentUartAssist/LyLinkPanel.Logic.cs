@@ -107,6 +107,7 @@ internal sealed partial class LyLinkPanel
     }
 
     private string LogicBlocker() => session == null ? "在顶部连接 LY-Link 后可采集实机信号。" :
+        PortBusy ? "请先断开占用探针的串口会话。" :
         listening ? "请先停止 UART / RTT 旁路监听。" :
         Tracing || FlashRunning ? "请先结束变量追踪或烧录任务。" :
         Meter?.Tripped == true ? "请先检查过流保护状态。" : "";

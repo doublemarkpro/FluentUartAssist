@@ -62,8 +62,11 @@ try {
         if ((Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0] -ne $version) { throw 'App version mismatch' }
         Get-ChildItem -LiteralPath docs -Filter 'LY-Link*.md' -File | Copy-Item -Destination $app
         Copy-Item -LiteralPath 'docs/回环示例.csv','docs/设备点表示例.csv','docs/验收-1.0.4.md','packaging/使用说明.txt' -Destination $app
-        if (Test-Path -LiteralPath "docs/发布说明-$version.md") {
-            Copy-Item -LiteralPath "docs/发布说明-$version.md" -Destination $app
+        # The cumulative LY-Link guide links to each milestone, including previous releases.
+        foreach ($noteVersion in (@('2.35.0','2.40.0','2.44.0','2.50.0','2.56.0',$version) | Select-Object -Unique)) {
+            if (Test-Path -LiteralPath "docs/发布说明-$noteVersion.md") {
+                Copy-Item -LiteralPath "docs/发布说明-$noteVersion.md" -Destination $app
+            }
         }
         $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$HOME/.nuget/packages" }
         $deps = (Get-Content "$app/FluentUartAssist.deps.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys

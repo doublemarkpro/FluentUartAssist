@@ -43,8 +43,15 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     public Action? StateChanged { get; set; }
     public Action<string>? OpenTerminal { get; set; }
     public string? ActiveSerial { get; private set; }
-    public bool RequiresWait => BusRunning || PinsInUse || NorRunning || LogicRunning || modal || McuFlashRunning || OfflineDeviceBusy || FlashRunning;
-    public bool HasContent => fatPath.Length > 0 || BusHasData || norData != null || norImage != null ||
+    private bool PortBusy => session?.Device.Port is string port && IsPortInUse?.Invoke(port) == true;
+    internal bool UsesSharedPins(string port) =>
+        session?.Device.Port is string current && string.Equals(current, port, StringComparison.OrdinalIgnoreCase)
+        && (PinsInUse || NorRunning && norReal || LogicRunning || BusRunning && busPage == 14 && spiState.Real ||
+            busy && page is 15 or 16);
+    public bool RequiresWait => Maintaining || TuneRunning || MemoryRunning || FaultBusy ||
+        BusRunning || PinsInUse || NorRunning || LogicRunning || modal || McuFlashRunning || OfflineDeviceBusy || FlashRunning;
+    public bool HasContent => faultSnapshot != null || beforeUpgrade != null || RtosHasData || TuneHasData || MemoryHasData ||
+        fatPath.Length > 0 || BusHasData || norData != null || norImage != null ||
         ScopeHasData || LogicHasData || offlineRecords.Count > 0 || offlinePackage != null || McuFlashHasData || job != null || ActiveSerial != null || Tracing || samples > 0 || Points.Count > 0 || tapDraft.Length > 0 ||
         (!flashExample && flashFiles.Count > 0);
 
@@ -323,7 +330,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
             return await d.ShowAsync() == ContentDialogResult.Primary && !disposed;
         }
         catch (Exception e) { if (!disposed) Warn(e.Message); return false; }
-        finally { modal = false; }
+        finally { modal = false; if (page == 24) Render(); }
     }
 
     async void Control(LyLinkControl kind)
@@ -401,6 +408,12 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        faultStop?.Cancel();
+        maintenanceStop?.Cancel();
+        IsPortInUse = null;
+        CancelTune();
+        DisposeRtos();
+        CancelMemory();
         CancelBus();
         norStop?.Cancel();
         CancelLogic();

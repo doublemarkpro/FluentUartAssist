@@ -12,7 +12,7 @@ public sealed record LyLinkFlashSegment(uint Address, byte[] Data);
 
 /// <summary>Parse a local executable only. Neither ELF nor DWARF supplies a trusted device memory map.
 /// The caller must check the complete ranges against the identified MCU before any target access.</summary>
-public sealed record LyLinkElf(LyLinkSymbol[] Symbols, LyLinkFlashSegment[] FlashSegments)
+public sealed partial record LyLinkElf(LyLinkSymbol[] Symbols, LyLinkFlashSegment[] FlashSegments)
 {
     private const int MaxBytes = 64 * 1024 * 1024;
     private const uint Progbits = 1, Symtab = 2, Strtab = 3, Nobits = 8, Dynsym = 11;

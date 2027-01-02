@@ -18,6 +18,7 @@ public sealed partial class MainWindow
                 IsClaimed = serial => _windows.Members.Any(w => w != this &&
                     string.Equals(w._lyLink?.ActiveSerial, serial, StringComparison.OrdinalIgnoreCase)),
                 StateChanged = LyLinkStateChanged,
+                IsPortInUse = port => _windows.Owner(port) != null,
                 ScopeSerialSource = () => (_session, _vm.Log),
                 OpenTerminal = OpenLyLinkTerminal
             };
