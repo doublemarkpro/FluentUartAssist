@@ -71,7 +71,7 @@ internal sealed partial class LyLinkPanel
                 ((Border)signal.Children[i]).Background = B(i < level ? level >= 3 ? Green : Gold : Line);
         });
         var path = Cols((1, host), (.85, Anchor(Middle(middle), 12, 0, 24)), (1, peerNode));
-        var viewTap = Btn("查看旁路", () => { page = 3; Render(); }, "\uE8A7", "link");
+        var viewTap = Btn("查看监听", () => { page = 3; Render(); }, "\uE8A7", "link");
         var details = Btn("链路诊断", () => ShowDiagnostics(), "\uE9D9", "flat");
         var banner = V(16, Between(H(10, T("无线链路", 17, true), state), H(5, details, reload)),
             Anchor(path, 0, 1, 0, 4), Rule());
@@ -92,6 +92,8 @@ internal sealed partial class LyLinkPanel
         {
             bool current = peer.Connected && linked && peer.Index == info.ActiveIndex;
             var rowTitle = V(4, T(NodeName(peer), 15, true, current ? Blue : Ink), Mono(peer.Mac, 13, Muted));
+            if (!current && peerSeen.TryGetValue(peer.Mac, out var seen))
+                rowTitle.Children.Add(Small($"上次在线 {seen:HH:mm:ss}"));
             var rowState = current ? Live("已连接") : Badge(peer.Active ? "已选中" : "已配对", Muted, Bg);
             string label = current ? "断开" : linked ? "切换" : "连接";
             var select = Allow(Btn(label, () => WirelessAction(current ? LyLinkWirelessAction.Disconnect :
@@ -106,19 +108,23 @@ internal sealed partial class LyLinkPanel
             list.Children.Add(Rule());
             list.Children.Add(Box(Anchor(row, 18, 14, 18, 14), current ? Soft : Card, 0, 5));
         }
-        var note = info.Role == LyLinkWirelessRole.Remote ? "当前探针为无线从机，请在主机管理配对。" :
+        var note = info.Role == LyLinkWirelessRole.Remote ? "当前调试器为无线从机，请在主机管理配对。" :
             "断开无线连接会保留配对记录。移除前请先断开对应从机。";
         var summary = V(12, Panel(banner, 18), Panel(list, 0),
             Anchor(H(9, I("\uE946", 15, Muted), Small(note)), 4, 2));
+        var historyBox = V(6, T("最近的连接变化", 14, true));
+        foreach (var e in events.Where(e => e.Kind == "无线").Take(5))
+            historyBox.Children.Add(Wrap($"{e.At:HH:mm:ss}   {e.Text}", 12));
+        if (historyBox.Children.Count > 1) summary.Children.Add(Panel(historyBox, 13));
         return summary;
     }
 
     async void ShowDiagnostics()
     {
-        var text = Wrap(diagnostics.Length > 0 ? diagnostics : "探针暂未返回无线诊断信息。", 14, Ink);
+        var text = Wrap(diagnostics.Length > 0 ? diagnostics : "调试器暂未返回无线诊断信息。", 14, Ink);
         text.IsTextSelectionEnabled = true;
         text.FontFamily = new("Consolas");
-        await Dialog("无线链路诊断", Sized(V(12, T(RouteName, 15, true), Rule(), text, Small("来自探针的当前快照")), 400));
+        await Dialog("无线链路诊断", Sized(V(12, T(RouteName, 15, true), Rule(), text, Small("来自调试器的当前快照")), 400));
     }
 
     async void WirelessAction(LyLinkWirelessAction action, LyLinkPeer? peer = null)
@@ -131,14 +137,14 @@ internal sealed partial class LyLinkPanel
             LyLinkWirelessAction.Cancel => ("取消配对", "结束当前配对窗口，保留已有配对记录。", "结束配对"),
             LyLinkWirelessAction.Select => ("切换无线目标", "串口和调试请求将转往所选从机。请先结束当前调试和烧录。", "连接从机"),
             LyLinkWirelessAction.Disconnect => ("断开无线连接", "当前串口透传及调试可能中断，配对记录会保留。", "断开无线"),
-            LyLinkWirelessAction.Rename => ("重命名从机", "名称将写入探针，最多 15 个 UTF-8 字节。", "保存名称"),
-            _ => ("移除已配对的从机", "将从探针移除此配对记录。若要重新使用，需要再次配对。", "移除")
+            LyLinkWirelessAction.Rename => ("重命名从机", "名称将写入调试器，最多 15 个 UTF-8 字节。", "保存名称"),
+            _ => ("移除已配对的从机", "将从调试器移除此配对记录。若要重新使用，需要再次配对。", "移除")
         };
         var body = Sized(V(10, T("主机  ·  " + c.Hid.Serial, 14, true)), 390);
         if (peer != null) body.Children.Add(Mono($"{NodeName(peer)}  ·  {peer.Mac}", 14));
         body.Children.Add(Wrap(help, 14, Ink));
         if (monitor.Last != null && action is not (LyLinkWirelessAction.Rename or LyLinkWirelessAction.Remove))
-            body.Children.Add(Wrap("链路变化时会停止旁路，已有记录可在重新监听前导出。", 13, Gold));
+            body.Children.Add(Wrap("连接变化时会停止监听，已有记录可在重新监听前导出。", 13, Gold));
         TextBox? edit = null;
         if (action == LyLinkWirelessAction.Rename && peer != null)
         {

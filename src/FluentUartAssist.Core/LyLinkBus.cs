@@ -20,6 +20,7 @@ public sealed class LyLinkBusRequest
     public bool NoCs { get; }
     public byte[] Tx => (byte[])payload.Clone();
     public string TxHex { get; }
+    public int Padding { get; private init; }
     public string Label => Kind switch
     {
         LyLinkBusKind.Scan => $"地址扫描 · {Clock} kHz",
@@ -56,7 +57,7 @@ public sealed class LyLinkBusRequest
         return (int)number;
     }
 
-    private static byte[] HexBytes(string text)
+    internal static byte[] HexBytes(string text)
     {
         var packet = Packet.Create(text, WireFormat.Hex, LineEnding.None);
         if (packet.Error != null || packet.Bytes.Length == 0)
@@ -96,7 +97,7 @@ public sealed class LyLinkBusRequest
             Array.Resize(ref data, start + dummyCount);
             data.AsSpan(start).Fill((byte)HexNumber(dummy, 255, "填充字节"));
         }
-        return new(LyLinkBusKind.Spi, khz, tx: data, receive: data.Length, mode: mode, noCs: noCs);
+        return new(LyLinkBusKind.Spi, khz, tx: data, receive: data.Length, mode: mode, noCs: noCs) { Padding = dummyCount };
     }
 
     public byte[] Execute(LyLinkClient client) => Kind switch

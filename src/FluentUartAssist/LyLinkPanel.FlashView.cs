@@ -42,6 +42,15 @@ internal sealed partial class LyLinkPanel
                     (1, V(3, Wrap(flashIssue, 14, Red), Wrap("可点击 BIN 起始地址重新设置，或移除冲突的文件。", 13)))),
                     dark ? "402623" : "FFF2F0", 13));
         }
+        if (flashResults.Length != 0 && !FlashRunning)
+        {
+            string rows = string.Join("\n", flashResults.Select(s =>
+                $"#{s.Index:D3}  0x{s.Address:X8}   {s.CheckedBytes,8:N0} B    " +
+                (flashVerify ? "仅比对镜像" : $"保留 {s.RetainedBytes:N0} B")));
+            sections.Children.Add(Panel(V(8, Between(T("回读校验记录", 15, true), Badge($"{flashResults.Length} 个区域通过")),
+                Wrap("仅列出已完整比对的区域。可选中并复制。", 12),
+                new ScrollViewer { Content = FlashText(rows), MaxHeight = 154 }), 12));
+        }
         return sections;
     }
 

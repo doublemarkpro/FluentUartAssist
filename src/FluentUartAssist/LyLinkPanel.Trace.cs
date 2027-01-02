@@ -61,7 +61,7 @@ internal sealed partial class LyLinkPanel
         if (flashReal) ResetFlashStatus();
         busy = true;
         error = "";
-        debugNote = identify ? "正在核对探针并识别目标…" : "正在检查 WinUSB 接口…";
+        debugNote = identify ? "正在核对调试器并识别目标…" : "正在检查 WinUSB 接口…";
         dap = null;
         mcu = null;
         target = "";
@@ -81,7 +81,7 @@ internal sealed partial class LyLinkPanel
             });
             if (disposed || session != c) return;
             dap = result.info;
-            debugNote = "探针身份一致，检测完成后已释放 WinUSB。";
+            debugNote = "已确认是同一台调试器，检测完成后已释放 WinUSB。";
             if (identify)
             {
                 mcu = result.chip;
@@ -106,7 +106,7 @@ internal sealed partial class LyLinkPanel
         if (radio.Role == LyLinkWirelessRole.Remote || radio.State == LyLinkWirelessState.Pairing ||
             radio.State == LyLinkWirelessState.Connected && LyLinkRoute.From(radio)?.CanSend != true ||
             !Enum.IsDefined(radio.State) || !Enum.IsDefined(radio.Role))
-            throw new InvalidOperationException("当前链路不明确，请在「无线管理」核对主机和从机。");
+            throw new InvalidOperationException("暂时无法确认连接对象，请在「无线管理」核对主机和从机。");
     }
 
     private void ResetSeries()
@@ -154,6 +154,7 @@ internal sealed partial class LyLinkPanel
             if (parsed.Symbols.Length == 0)
                 throw new InvalidDataException("未找到可追踪的 SRAM 标量。请使用保留符号表的 ARM 构建文件。");
             imageName = System.IO.Path.GetFileName(file);
+            manualTarget = null;
             imageFile = parsed;
             watches.Clear();
             ResetSeries();
@@ -175,12 +176,14 @@ internal sealed partial class LyLinkPanel
         var route = LyLinkRoute.From(radio);
         var expectedChip = mcu;
         int revision = targetRevision;
-        if (!demo && (c == null || elf == null || watches.Count == 0)) return;
+        if (!demo && (c == null || watches.Count == 0)) return;
+        if (!demo && elf == null && !ManualReady)
+        { Warn("请先识别当前开发板，重新核对手动地址。"); return; }
         if (samples > 0 && !await ReplaceSamples()) return;
         if (!demo)
         {
-            var body = Sized(V(10, T("LY-Link  ·  " + c!.Hid.Serial, 14, true), Wrap(RouteName), Wrap(imageName, 14, Ink),
-                Wrap($"将独占调试口，通过 SWD 比对固件并读取 {watches.Count} 个变量。请先退出其他调试器，确认目标板和文件匹配。"),
+            var body = Sized(V(10, T("LY-Link  ·  " + c!.Hid.Serial, 14, true), Wrap(RouteName), Wrap(elf == null ? $"手动地址 · {expectedChip!.Model}" : imageName, 14, Ink),
+                Wrap(elf == null ? "本次不校验固件，仅按已核对的内存范围只读采样。请确认所选地址属于当前程序。" : $"将独占调试口，通过 SWD 比对固件并读取 {watches.Count} 个变量。请先退出其他调试器，确认目标板和文件匹配。"),
                 Wrap("读取会占用总线，可能暂停 RTT。不会停核、复位或写入目标内存。", 13, Gold)), 405);
             if (!await Dialog("开始只读追踪", body, "核对并开始") || c != session || elf != imageFile) return;
             if (revision != targetRevision || route != LyLinkRoute.From(radio))
@@ -193,6 +196,8 @@ internal sealed partial class LyLinkPanel
         if (disposed || Tracing || busy) return;
         if (demo && elf == null && watches.Count == 0)
         {
+            manualTarget = null;
+            manualSerial = null;
             watches.Add(new(new("motor_rpm", 0x20000008, 4, false, ".bss"), ValueTypeCode.UInt32));
             watches.Add(new(new("temperature_c", 0x20000010, 4, false, ".bss"), ValueTypeCode.Float32));
             watches.Add(new(new("current_ma", 0x20000000, 2, true, ".data"), ValueTypeCode.UInt16));
@@ -205,7 +210,7 @@ internal sealed partial class LyLinkPanel
         simulation = demo;
         cancelledReason = "";
         error = "";
-        traceNote = demo ? "模拟数据 · 未读取目标内存" : "正在核对探针与目标…";
+        traceNote = demo ? "模拟数据 · 未读取目标内存" : "正在核对调试器与目标…";
         verifyPercent = -1;
         traceDisplay.Tick += DisplayTrace;
         traceDisplay.Start();
@@ -248,7 +253,7 @@ internal sealed partial class LyLinkPanel
         CheckRoute(route);
         if (expected is not { CanSend: true } || expected != LyLinkRoute.From(route) ||
             route.State == LyLinkWirelessState.Connected && !route.PeerTarget)
-            throw new InvalidOperationException("尚未确认当前目标。请先在调试接口页检测目标，并核对无线链路。");
+            throw new InvalidOperationException("尚未确认当前开发板。请先在调试接口页检测目标，并核对无线链路。");
         token.ThrowIfCancellationRequested();
         var info = c.Client.ReadTargetInfo() ?? throw new InvalidOperationException("未识别到目标芯片，请核对 SWD 接线和供电。");
         if (expectedChip != null && expectedChip != info)
@@ -262,14 +267,16 @@ internal sealed partial class LyLinkPanel
             dap = identity;
             mcu = info;
             target = info.Model;
-            debugNote = "已核对探针序列号和目标信息。";
+            debugNote = "已核对调试器序列号和目标信息。";
             if (page == 5) Render();
         });
-        using var reader = new LyLinkWatchReader(info, elf!, selection, usb.Exchange, usb.PacketSize);
+        using var reader = elf != null ? new LyLinkWatchReader(info, elf, selection, usb.Exchange, usb.PacketSize)
+            : expectedChip == info ? LyLinkWatchReader.ReadKnownRam(info, selection, usb.Exchange, usb.PacketSize)
+            : throw new InvalidOperationException("开发板已改变，请重新核对地址。");
         reader.Verify(speed, token, p => Volatile.Write(ref verifyPercent, p));
         var verified = c.Client.ReadWireless();
         if (LyLinkRoute.From(verified) != expected || verified.State == LyLinkWirelessState.Connected && !verified.PeerTarget)
-            throw new InvalidOperationException("固件核对期间无线链路已变化。");
+            throw new InvalidOperationException("固件核对期间无线连接已变化。");
         Sample(reader, selection, token);
     }
 
@@ -343,7 +350,7 @@ internal sealed partial class LyLinkPanel
         if (!simulation)
         {
             int percent = Volatile.Read(ref verifyPercent);
-            traceNote = percent switch { < 0 => "正在核对探针与目标…", < 100 => $"核对 ELF 加载段  {percent}%", _ => "固件已匹配 · 只读采样" };
+            traceNote = percent switch { < 0 => "正在核对调试器与目标…", < 100 => $"核对 ELF 加载段  {percent}%", _ => "固件已匹配 · 只读采样" };
         }
         if (page == 6 && visible) foreach (var update in refresh) update();
     }

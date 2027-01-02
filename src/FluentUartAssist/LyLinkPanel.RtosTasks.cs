@@ -68,7 +68,7 @@ internal sealed partial class LyLinkPanel
                 $"批次 #{snapshot.Batch}   ·   " + (!reader.Running ? "已停止" : frozen ? "已冻结" : $"{age / 1000d:0.0} s 前收到");
             details.Text = $"完整 {capture.SnapshotCount:N0} 批    ·    未完成 {capture.Incomplete:N0} 批    ·    异常 {capture.Invalid:N0} 行" +
                 (capture.Expected > 0 ? $"    ·    收集中 {capture.Pending}/{capture.Expected}" : "") +
-                (capture.DroppedBytes > 0 ? $"    ·    旁路丢失 {capture.DroppedBytes:N0} B" : "") +
+                (capture.DroppedBytes > 0 ? $"    ·    接收丢失 {capture.DroppedBytes:N0} B" : "") +
                 (snapshot == null ? "" : $"    ·    目标累计丢弃 {snapshot.TargetDropped:N0} 个切换事件");
             alert.Text = capture.CapacityExceeded ? "任务数量为 0 或超过 256，保留此前完整快照。请检查目标端任务容量。" :
                 reader.Running && !frozen && age > 3000 ? "已有 3 秒未收到新快照，请检查目标输出。下方显示最近一次完整快照。" :
@@ -82,10 +82,18 @@ internal sealed partial class LyLinkPanel
             if (!force && displayed == snapshot) return;
             displayed = snapshot;
             int low = RtosStackThresholds[rtosThreshold];
+            summary.Children.Clear();
             var all = snapshot.Tasks;
+            var recent = capture.RecentBatches.TakeWhile(x => x != snapshot).ToArray();
+            if (frozen && !capture.RecentBatches.Contains(snapshot)) recent = [];
+            if (recent.LastOrDefault() is { } previous)
+            {
+                var oldSet = previous.Tasks.Select(t => (t.Id, t.Name)).ToHashSet();
+                var newSet = all.Select(t => (t.Id, t.Name)).ToHashSet();
+                summary.Children.Add(Small($"相比上一批    新增 {newSet.Except(oldSet).Count()}    ·    消失 {oldSet.Except(newSet).Count()}"));
+            }
             int warningCount = all.Count(task => task.StackBytes < low);
             FrameworkElement Metric(string label, int value, string color) => V(3, Small(label), T(value.ToString("N0"), 20, true, color));
-            summary.Children.Clear();
             summary.Children.Add(Cols((1, Metric("任务", all.Count, Ink)),
                 (1, Metric("运行", all.Count(task => task.State == LyLinkRtosState.Running), Green)),
                 (1, Metric("就绪", all.Count(task => task.State == LyLinkRtosState.Ready), Blue)),
@@ -118,10 +126,14 @@ internal sealed partial class LyLinkPanel
                     _ => Muted
                 };
                 bool warn = task.StackBytes < low;
+                var trend = recent.TakeLast(7).Select(b => b.Tasks.FirstOrDefault(t => t.Id == task.Id && t.Name == task.Name)?.StackBytes)
+                    .Append(task.StackBytes).ToArray();
+                var historyText = string.Join(" → ", trend.Select(x => x?.ToString() ?? "—"));
                 var row = Row(Mono($"#{task.Id}", 13, Muted), T(task.Name == "" ? "未命名" : task.Name, 13, true),
                     Left(Badge(RtosStates[(int)task.State], color, Bg, true)), Mono(task.Priority.ToString(), 13),
-                    T($"{task.StackBytes:N0} B" + (warn ? "  ↓" : ""), 13, warn, warn ? Gold : Ink));
-                ToolTipService.SetToolTip(row, $"#{task.Id}  {task.Name}  ·  优先级 {task.Priority}  ·  最小栈余量 {task.StackBytes:N0} B");
+                    V(1, T($"{task.StackBytes:N0} B" + (warn ? "  ↓" : ""), 13, warn, warn ? Gold : Ink),
+                        Small(string.Join(" → ", trend.TakeLast(3).Select(x => x?.ToString() ?? "—")))));
+                ToolTipService.SetToolTip(row, $"#{task.Id}  {task.Name}  ·  优先级 {task.Priority}  ·  最小栈余量 {historyText} B");
                 rows.Children.Add(Anchor(row, 0, 2, 0, 2));
             }
             if (pages > 1) rows.Children.Add(RtosPages(reader, pages, () => Refresh(true)));

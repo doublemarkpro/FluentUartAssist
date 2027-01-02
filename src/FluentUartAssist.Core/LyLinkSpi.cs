@@ -24,7 +24,7 @@ public sealed partial class LyLinkClient
         var reply = Read(packet, 4);
         int got = U16(reply, 2);
         if (got != tx.Length || reply.Length != 4 + got)
-            throw new InvalidDataException($"SPI 收发长度不符，发送 {tx.Length} B，探针声明 {got} B，收到 {reply.Length - 4} B。");
+            throw new InvalidDataException($"SPI 收发长度不符，发送 {tx.Length} B，调试器声明 {got} B，收到 {reply.Length - 4} B。");
         return reply[4..];
     }
 }

@@ -193,7 +193,7 @@ public sealed partial class MainWindow
         FlashVendor.Visibility = ShowFlash(!msp);
         FlashId.Visibility = ShowFlash(!dsp);
         FlashId.Content = j ? "连接" : "识别";
-        if (!st) ToolTipService.SetToolTip(FlashId, j ? "测试 SWD 连接，无需固件。连接可能暂停或复位目标，测试后释放探针。" : "识别芯片");
+        if (!st) ToolTipService.SetToolTip(FlashId, j ? "测试 SWD 连接，无需固件。连接可能暂停或复位目标，测试后释放调试器。" : "识别芯片");
         FlashFetTools.Visibility = ShowFlash(msp);
         FetStatus.Visibility = Visibility.Collapsed;
         DspSettings.Visibility = ShowFlash(dsp);
@@ -201,15 +201,15 @@ public sealed partial class MainWindow
         SetDspSelection(p?.Model == "F28035" ? 1 : 0, (int)(Enum.IsDefined(probe) ? probe : C2000Probe.Custom));
         FlashProbeRow.Visibility = ShowFlash(!dsp && kind != FlashBackend.CubeJLink);
         Grid.SetColumnSpan(FlashProbe, msp ? 1 : 2);
-        FlashProbe.PlaceholderText = msp ? "FET 端口（自动）" : "探针序列号（单探针可留空）";
+        FlashProbe.PlaceholderText = msp ? "FET 端口（自动）" : "调试器序列号（只有一台时可留空）";
         FlashProbe.Text = p?.Probe ?? "";
         FlashExpected.Text = msp ? p?.Model ?? "" : "";
         FlashHint.Text = kind switch
         {
             FlashBackend.Msp430 => "识别会复位并暂停芯片。外部供电时请连接电压检测线。仅操作主存储区。",
             FlashBackend.JFlash => "安装 SEGGER 软件包和驱动。留空工程，在烧录页选择完整型号，用 JLink.exe 直烧 BIN / HEX。使用 .jflash 工程时请选择 JFlash.exe 并确认授权。无法自动确定擦除布局时请手动核对。",
-            FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。选 XDS 探针后自动生成单芯片配置，请仅连接一支探针。特殊接线或多探针请使用自定义配置。",
-            FlashBackend.CubeJLink => "安装 STM32CubeProgrammer x64 和 J-Link USB 驱动。仅连接一支探针，通过 SWD 操作，无需 .jflash 工程。",
+            FlashBackend.C2000 => "使用 CCS 或 UniFlash 的 DSLite。选 XDS 调试器后自动生成单芯片配置，请仅连接一台调试器。特殊接线或多台调试器请使用自定义配置。",
+            FlashBackend.CubeJLink => "安装 STM32CubeProgrammer x64 和 J-Link USB 驱动。仅连接一台调试器，通过 SWD 操作，无需 .jflash 工程。",
             _ => StConnectionHint()
         };
         if (kind == FlashBackend.CubeJLink)

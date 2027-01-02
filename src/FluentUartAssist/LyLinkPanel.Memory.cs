@@ -8,7 +8,14 @@ namespace FluentUartAssist;
 
 internal sealed partial class LyLinkPanel
 {
-    private LyLinkMemory? memorySnapshot;
+    private LyLinkMemory? memorySnapshot, memoryBaseline;
+    private uint[] memoryDiff = [];
+    private readonly SortedSet<uint> memoryBookmarks = [];
+    private void ClearMemoryBaseline()
+    {
+        memoryBaseline = null;
+        memoryDiff = [];
+    }
     private readonly LyLinkMemoryDemo memoryDemo = new();
     private CancellationTokenSource? memoryStop;
     private bool memoryReal, memoryWriting;
@@ -28,7 +35,7 @@ internal sealed partial class LyLinkPanel
         if (Tracing || FlashRunning) return "请先停止变量追踪或烧录。";
         if (!memoryReal) return "";
         if (session == null || mcu == null) return "请连接 LY-Link 并在「调试接口」识别 MCU。";
-        if (listening) return "请先停止 UART / RTT 旁路监听。";
+        if (listening) return "请先停止 UART / RTT 数据监听。";
         if (Meter?.Tripped == true) return "请先核对目标供电与过流状态。";
         if (LyLinkRoute.From(radio) is not { CanSend: true } ||
             radio is { State: LyLinkWirelessState.Connected, PeerTarget: false })
@@ -53,6 +60,8 @@ internal sealed partial class LyLinkPanel
         if (!MemoryIdle || real == memoryReal) return;
         memoryReal = real;
         memorySnapshot = null;
+        ClearMemoryBaseline();
+        memoryBookmarks.Clear();
         memoryNote = memoryQuery = error = "";
         ResetMemorySearch();
         StateChanged?.Invoke();
@@ -113,7 +122,7 @@ internal sealed partial class LyLinkPanel
                     if (disposed || session != c || revision != targetRevision) throw new IOException("原连接已失效。");
                     var actual = c.Client.ReadWireless();
                     if (LyLinkRoute.From(actual) != route || actual.State == LyLinkWirelessState.Connected && !actual.PeerTarget)
-                        throw new IOException("目标链路变化。");
+                        throw new IOException("目标连接变化。");
                     if (c.HasMeter)
                     {
                         var current = c.Client.ReadMeter();
@@ -125,13 +134,21 @@ internal sealed partial class LyLinkPanel
                 {
                     Guard();
                     using var usb = LyLinkDapUsb.Open(c.Hid.Serial, 1800);
-                    if (c.Client.ReadTargetInfo() != expected) throw new IOException("探针报告的 MCU 已变化。");
+                    if (c.Client.ReadTargetInfo() != expected) throw new IOException("调试器报告的 MCU 已变化。");
                     return edit == null ? LyLinkMemoryAccess.Read(usb, expected, clock, Guard, token, progress.Report) :
                         LyLinkMemoryAccess.Commit(usb, expected, edit, clock, Guard, token);
                 }, token);
             }
             else result = edit == null ? memoryDemo.Read() : memoryDemo.Commit(edit);
             if (disposed) return;
+            if (previous != null && !previous.SameDevice(result)) memoryBookmarks.Clear();
+            memoryBookmarks.RemoveWhere(address => !result.Target.ContainsRam(address, 1));
+            if (memoryBaseline is { } baseline)
+            {
+                if (result.SameDevice(baseline) && baseline.Start < result.End && result.Start < baseline.End)
+                    memoryDiff = result.Differences(baseline);
+                else ClearMemoryBaseline();
+            }
             memorySnapshot = result;
             memoryRevision = revision;
             ResetMemorySearch();

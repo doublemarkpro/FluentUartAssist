@@ -96,13 +96,30 @@ public static class LyLinkPowerAnalysis
             covered > 0 ? integral / covered : null, energy, charge);
     }
 
-    public static LyLinkSample[] Demo()
+    // A 1 µA knee leaves zero and negative (reverse) current visible.
+    public static double SymLog(double milliamps) =>
+        Math.CopySign(Math.Log10(1 + Math.Abs(milliamps) * 1000), milliamps);
+    public static double Unscale(double value) =>
+        Math.CopySign((Math.Pow(10, Math.Abs(value)) - 1) / 1000, value);
+
+    public static double? Hours(LyLinkPowerStats stats, double capacityMah)
     {
+        if (stats.CoveredSeconds <= 0 || stats.ChargeMillicoulombs <= 0 ||
+            !double.IsFinite(capacityMah) || capacityMah <= 0) return null;
+        double hours = capacityMah * stats.CoveredSeconds / stats.ChargeMillicoulombs;
+        return double.IsFinite(hours) ? hours : null;
+    }
+
+    public static LyLinkSample[] Demo() => Demo(60);
+
+    public static LyLinkSample[] Demo(int seconds)
+    {
+        if (seconds is < 60 or > 300) throw new ArgumentOutOfRangeException(nameof(seconds));
         var points = new List<LyLinkSample>();
         // Two missing bursts let users verify blank areas, gap counts and covered time.
-        for (int i = 0; i <= 6000; i++)
+        for (int i = 0; i <= seconds * 100; i++)
         {
-            if (i is >= 1810 and < 1900 or >= 5530 and < 5590) continue;
+            if (i - (seconds - 60) * 100 is >= 1810 and < 1900 or >= 5530 and < 5590) continue;
             double t = i * .01, phase = t % 2.5;
             double ma = phase switch
             {
@@ -111,7 +128,7 @@ public static class LyLinkPowerAnalysis
                 < 1.45 => 8 + 3 * Math.Cos(phase * 78),
                 _ => .042 + .005 * Math.Sin(t * 19)
             };
-            points.Add(new(t, 3.3 - ma * .00045 + .002 * Math.Cos(t * 7), ma, i is 1900 or 5590));
+            points.Add(new(t, 3.3 - ma * .00045 + .002 * Math.Cos(t * 7), ma, i - (seconds - 60) * 100 is 1900 or 5590));
         }
         return [.. points];
     }

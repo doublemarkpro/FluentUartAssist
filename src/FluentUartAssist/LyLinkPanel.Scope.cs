@@ -20,7 +20,7 @@ internal sealed partial class LyLinkPanel
     private LyLinkMonitor? scopeMonitor;
     private LyLinkScopeSample[]? scopeFrozen;
     private LyLinkScopeEdge scopeEdge;
-    private int scopeSource, scopeChannel, scopeRate, scopeWidth = 1, scopeOffset, scopeMask = 255;
+    private int scopeSource = 1, scopeChannel, scopeRate, scopeWidth = 1, scopeOffset, scopeMask = 65535;
     private long scopeInitialBytes;
     private uint scopeBaud;
     private bool scopeRtt, scopeFixed, scopeDemo;
@@ -47,6 +47,7 @@ internal sealed partial class LyLinkPanel
     private void StopScope(string note)
     {
         DisposeScope();
+        ReleaseCapture();
         scopeFrozen = null;
         scopeOffset = 0;
         scopeNote = note;
@@ -73,15 +74,14 @@ internal sealed partial class LyLinkPanel
         if (scopeSource == 0)
         {
             if (ScopeSerialSource?.Invoke() is not { Session: { } current } source || current.Completion.IsCompleted)
-            { Warn("先在本窗口的「串口终端」连接设备。示波器共用已连接的接收流，不会重复打开串口。"); return; }
+            { Warn("先在本窗口的「串口终端」连接设备。示波器共用已连接的数据，不会重复打开串口。"); return; }
             scopeSerial = current;
             cursor = source.Log.State.LastId;
             scopeOrigin = $"{current.Options.PortName}  ·  {current.Options.BaudRate} Bd";
         }
         else if (scopeSource == 1)
         {
-            if (!ScopeTapLocal || monitor.Last is not { } first || first.Syncing || first.LineError)
-            { Warn("请先在「UART / RTT」开启有线旁路监听，并核对接线和波特率。"); return; }
+            if (!await StartCapture(12, true) || monitor.Last is not { } first) return;
             scopeMonitor = monitor;
             scopeInitialBytes = monitor.InitialBytes;
             scopeRtt = first.Rtt;
@@ -94,7 +94,6 @@ internal sealed partial class LyLinkPanel
         scope = new(new(scopeEdge, scopeChannel, scopeLevel, ScopeDepth), cursor);
         if (scopeSource != 2) scope.Discontinuity(); // The first bytes may be the tail of an old line.
         scopeOffset = 0;
-        scopeMask = 255;
         scopeFrozen = null;
         scopeRunning = true;
         scopeClock.Restart();
@@ -121,7 +120,7 @@ internal sealed partial class LyLinkPanel
     {
         if (!scopeRunning || scopeSource != 1 || scope == null || scope.Complete) return;
         if (!ScopeTapLocal || scopeMonitor != monitor || scopeRtt != frame.Rtt || scopeBaud != frame.BaudRate)
-        { StopScope("旁路来源或波特率已变化，已保留原采集。"); return; }
+        { StopScope("监听来源或波特率已变化，已保留原采集。"); return; }
         if (frame.Syncing || frame.LineError || monitor.InitialBytes != scopeInitialBytes)
         {
             scopeInitialBytes = monitor.InitialBytes;
@@ -191,7 +190,7 @@ internal sealed partial class LyLinkPanel
     {
         if (modal || disposed || XamlRoot == null) return;
         var edge = Select("触发方式", ["连续采集", "上升沿", "下降沿"], (int)scopeEdge, _ => { }, 144);
-        var channel = Select("触发通道", Enumerable.Range(1, 8).Select(i => $"CH{i}").ToArray(), scopeChannel, _ => { }, 104);
+        var channel = Select("触发通道", Enumerable.Range(1, LyLinkScope.MaxChannels).Select(i => $"CH{i}").ToArray(), scopeChannel, _ => { }, 104);
         static TextBox Number(string title, double value) => new()
         { Header = title, Text = value.ToString("R", CultureInfo.InvariantCulture), MaxLength = 30, Width = 126 };
         var level = Number("阈值", scopeLevel);

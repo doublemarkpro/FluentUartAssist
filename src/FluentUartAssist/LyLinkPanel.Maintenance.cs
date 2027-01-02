@@ -70,7 +70,7 @@ internal sealed partial class LyLinkPanel
                     return;
                 }
                 var save = new FileSavePicker(window) { SuggestedFileName = $"LY-Link-v{release.Version}", DefaultFileExtension = ".bin" };
-                save.FileTypeChoices.Add("探针镜像", [".bin"]);
+                save.FileTypeChoices.Add("调试器镜像", [".bin"]);
                 modal = true;
                 string? path;
                 try { path = (await save.PickSaveFileAsync())?.Path; }
@@ -126,7 +126,7 @@ internal sealed partial class LyLinkPanel
                 else
                 {
                     beforeUpgrade = snapshot; afterUpgrade = null; baselineConnection = new(c);
-                    maintenanceNote = $"已记录 {snapshot.Fields.Count} 项，升级后请重新连接同一探针。";
+                    maintenanceNote = $"已记录 {snapshot.Fields.Count} 项，升级后请重新连接同一调试器。";
                 }
             }
             finally { busy = false; }
@@ -160,15 +160,15 @@ internal sealed partial class LyLinkPanel
         var selectedDevice = c?.Device ?? devices.ElementAtOrDefault(selected);
         bool PortBusy() => selectedDevice?.Port is string port && IsPortInUse?.Invoke(port) == true;
         bool Claimed() => selectedDevice?.Serial is { Length: > 0 } serial && IsClaimed?.Invoke(serial) == true;
-        if (Claimed()) { Warn("此探针在另一个窗口使用中，请先断开该连接。"); return; }
+        if (Claimed()) { Warn("此调试器在另一个窗口使用中，请先断开该连接。"); return; }
         if (PortBusy()) { Warn($"请先关闭占用 {selectedDevice!.Port} 的串口会话。"); return; }
         string title = recovery ? "打开 ROM 恢复工具" : "转到官方设备升级";
-        var body = V(11, Wrap(selectedDevice == null ? "当前未选择探针，请在官网仔细核对设备。" :
+        var body = V(11, Wrap(selectedDevice == null ? "当前未选择调试器，请在官网仔细核对设备。" :
             $"{selectedDevice.Serial}   ·   {selectedDevice.Port ?? "端口未知"}   ·   {c?.Version ?? "未连接"}", 14, Ink),
             Wrap("将打开 link.lyiot.cn 官方工作台。请在浏览器选择「设备升级」或「设置与升级」，核对固件与硬件版本后，手动授权正确的 ESP32-S3 串口。"),
-            Wrap("请先断开目标板和其他探针，保存离线工程与生产计数，关闭占用该串口的程序。刷写过程中保持供电，不要拔线。", 13, Gold));
-        if (c != null) body.Children.Add(Wrap("继续会释放本窗口的 Control HID，保持探针当前供电状态。"));
-        if (c != null && beforeUpgrade?.Serial != c.Hid.Serial) body.Children.Add(Wrap("没有这台探针的升级前快照，之后无法自动对照计数。", 13, Gold));
+            Wrap("请先断开目标板和其他调试器，保存离线工程与生产计数，关闭占用该串口的程序。刷写过程中保持供电，不要拔线。", 13, Gold));
+        if (c != null) body.Children.Add(Wrap("继续会释放本窗口的 Control HID，保持调试器当前供电状态。"));
+        if (c != null && beforeUpgrade?.Serial != c.Hid.Serial) body.Children.Add(Wrap("没有这台调试器的升级前快照，之后无法自动对照计数。", 13, Gold));
         if (!await Dialog(title, Sized(body, 410), "打开官方工具") || !ProbeIdle || c != session) return;
         await Maintain(title, async token =>
         {
@@ -176,7 +176,7 @@ internal sealed partial class LyLinkPanel
             try
             {
                 await polling;
-                if (disposed || c != session) throw new IOException("探针连接已变化，请重新核对。");
+                if (disposed || c != session) throw new IOException("调试器连接已变化，请重新核对。");
                 token.ThrowIfCancellationRequested();
                 if (c == null && selectedDevice != null)
                 {
@@ -187,10 +187,10 @@ internal sealed partial class LyLinkPanel
                 }
                 if (disposed || Claimed() || PortBusy() || (session?.Device ?? devices.ElementAtOrDefault(selected)) != selectedDevice)
                     throw new IOException("设备或串口状态变化，请重新核对。");
-                if (c != null) End("已释放探针，请在官方工具中继续。");
+                if (c != null) End("已释放调试器，请在官方工具中继续。");
                 if (!await Launcher.LaunchUriAsync(new Uri("https://link.lyiot.cn/flash")))
                     throw new IOException("无法启动浏览器。请手动打开 https://link.lyiot.cn/flash。");
-                maintenanceNote = "已打开官网。请等待探针重启后刷新列表，重新连接并核对版本、任务和计数。";
+                maintenanceNote = "已打开官网。请等待调试器重启后刷新列表，重新连接并核对版本、任务和计数。";
             }
             finally { busy = false; }
         });

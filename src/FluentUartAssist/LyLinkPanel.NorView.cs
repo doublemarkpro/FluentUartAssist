@@ -10,7 +10,7 @@ internal sealed partial class LyLinkPanel
     {
         var source = Segments(["模拟", "实机"], norReal ? 1 : 0, NorSwitch);
         var header = V(10, Between(H(8, I("\uE950", 18, Blue), T("SPI Flash 编程器", 17, true),
-            Badge("SPI 0   ·   1 MHz")), source),
+            Badge("模式 0")), source),
             Between(V(4, T(NorReady ? norPart!.ToString() : "等待识别 · W25Q16 / 32 / 64 / 128", 15, true),
                     Wrap(norReal ? "CLK → CLK     DIO → DI     RX ← DO     TX → CS     ·     请先断开其他主机" : "模拟芯片为 2 MiB，前两个扇区预置测试数据。")),
                 Allow(Btn("识别芯片", () => NorRun(NorAction.Identify), "\uE721", "blue"), NorIdle && (!norReal || online))),
@@ -22,6 +22,11 @@ internal sealed partial class LyLinkPanel
             header.Children.Add(Between(Middle(bar), Anchor(Btn("停止", () => norStop?.Cancel(), "", "red"), 14)));
         }
         bool ready = NorReady && NorIdle;
+        var rates = Select("SPI 时钟", NorRates.Select(k => $"{k} kHz").ToArray(), norRate,
+            i => { if (NorIdle) { norRate = i; norState = ""; Render(); } }, 126);
+        rates.IsEnabled = NorIdle;
+        header.Children.Add(H(8, Small("时钟"), rates, Allow(Link("读状态", () => NorRun(NorAction.Status)), ready)));
+        if (NorReady && norState.Length > 0) header.Children.Add(Mono(norState, 13, Blue));
         var range = V(12, Between(T("01    选择范围", 15, true), Allow(Link("修改范围", NorRange), ready)),
             Mono(NorBounds, 15, Blue), Small($"{norLength:N0} B    ·    读取、备份按 4 KiB 扇区对齐"),
             Box(V(4, Small("受影响的完整扇区"), Mono(NorAffected, 13, Gold),
@@ -51,13 +56,17 @@ internal sealed partial class LyLinkPanel
         var preview = V(10, Between(T("读取快照", 16, true), Badge(norData == null ? "暂无数据" : $"{norData.Length:N0} B")));
         if (norData is { } data)
         {
-            var hex = new StringBuilder("ADDRESS    00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F\n");
+            var hex = new StringBuilder("ADDRESS    00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F  ASCII\n");
             for (int i = norView; i < Math.Min(norView + 256, data.Length); i += 16)
             {
                 hex.Append($"{norStart + i:X6}     ");
                 for (int j = 0; j < 16; j++) hex.Append((j == 8 ? " " : "") + $"{data[i + j]:X2} ");
+                hex.Append(' ');
+                for (int j = 0; j < 16; j++) hex.Append(data[i + j] is >= 32 and < 127 ? (char)data[i + j] : '.');
                 hex.AppendLine();
             }
+            preview.Children.Add(H(5, Allow(Link("跳转地址", NorJump), NorIdle),
+                Allow(Link("查看扇区差异", NorChanges), NorIdle && norStart == NorFirst && data.Length == NorEnd - NorFirst)));
             var text = Mono(hex.ToString().TrimEnd(), 13); text.IsTextSelectionEnabled = true;
             preview.Children.Add(Between(Mono($"0x{norStart:X6} — 0x{norStart + data.Length - 1:X6}"),
                 H(6, Allow(Btn("", () => { norView -= 256; Render(); }, "\uE76B", "flat", "上一页"), norView >= 256),

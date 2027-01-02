@@ -35,6 +35,27 @@ public sealed class LyLinkMemory
     public string Serial { get; }
     public bool Simulated { get; }
     public DateTimeOffset Time { get; }
+    private readonly Dictionary<uint, DateTimeOffset> refreshed = [];
+
+    public DateTimeOffset ReadAt(uint address)
+    {
+        if (!Target.ContainsRam(address, 1)) throw new ArgumentOutOfRangeException(nameof(address));
+        return refreshed.GetValueOrDefault(address, Time);
+    }
+
+    public bool SameDevice(LyLinkMemory other) => Simulated == other.Simulated && Serial == other.Serial &&
+        Identity == other.Identity && Target.CpuId == other.Target.CpuId && Target.DpId == other.Target.DpId;
+
+    public uint[] Differences(LyLinkMemory baseline)
+    {
+        if (!SameDevice(baseline)) throw new InvalidOperationException("开发板不同，请重新设置对比基准。");
+        uint first = Math.Max(Start, baseline.Start), end = Math.Min(End, baseline.End);
+        if (first >= end) throw new ArgumentException("两次读取没有共同的地址。");
+        List<uint> changed = [];
+        for (uint at = first; at < end; at++)
+            if (this[at] != baseline[at]) changed.Add(at);
+        return changed.ToArray();
+    }
 
     internal LyLinkMemory(LyLinkTargetInfo target, string serial, string identity, byte[] bytes,
         bool simulated = false, DateTimeOffset? time = null)
@@ -148,7 +169,11 @@ public sealed class LyLinkMemory
         if (edit.Owner != this) throw new InvalidOperationException("正在编辑的快照已失效。");
         byte[] copy = data.ToArray();
         edit.Bytes.CopyTo(copy, edit.Address - Start);
-        return new(Target, Serial, Identity, copy, Simulated, Time);
+        var result = new LyLinkMemory(Target, Serial, Identity, copy, Simulated, Time);
+        foreach (var (key, val) in refreshed) result.refreshed.Add(key, val);
+        var time = DateTimeOffset.Now;
+        for (uint offset = 0; offset < edit.Width; offset++) result.refreshed[edit.Address + offset] = time;
+        return result;
     }
 }
 

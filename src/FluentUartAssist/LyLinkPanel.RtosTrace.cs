@@ -22,8 +22,9 @@ internal sealed partial class LyLinkPanel
     static string RtosGapName(LyLinkRtosGap reason) => reason switch
     {
         LyLinkRtosGap.Sequence => "序号缺失",
-        LyLinkRtosGap.Transport => "旁路中断",
+        LyLinkRtosGap.Transport => "监听中断",
         LyLinkRtosGap.Invalid => "异常事件",
+        LyLinkRtosGap.Unrecorded => "未记录",
         LyLinkRtosGap.Restart => "重新分段",
         _ => ""
     };
@@ -40,8 +41,8 @@ internal sealed partial class LyLinkPanel
         var export = Btn("导出 CSV", () => RtosCsv(true), "\uE74E", "link");
         ToolTipService.SetToolTip(export, "导出点击时保留的全部区间和缺失记录，不受当前筛选影响");
         export.IsEnabled = capture?.Count > 0;
-        var files = H(6, Allow(Btn("打开 CSV", () => RtosCsv(false), "\uE8E5", "link"), !live), export);
-        note.Text = "最多保留 20,000 个完整区间。可打开本工具导出的 CSV。";
+        var files = H(6, Allow(Btn("打开 CSV", () => RtosCsv(false), "\uE8E5", "link"), !live), export, Allow(Link("官网三列", () => RtosCsv(true, true)), capture?.Count > 0));
+        note.Text = "可打开完整记录或官网三列 CSV，最多保留 20,000 个区间。";
         body.Children.Add(tight ? V(5, files, note) : Between(note, files));
         if (capture == null)
         {
@@ -58,7 +59,7 @@ internal sealed partial class LyLinkPanel
             void WaitForEvents()
             {
                 if (capture.Count > 0) { Render(); return; }
-                waiting.Text = $"完整快照 {capture.SnapshotCount:N0} 批  ·  异常 {capture.Invalid:N0} 行  ·  旁路丢失 {capture.DroppedBytes:N0} B";
+                waiting.Text = $"完整快照 {capture.SnapshotCount:N0} 批  ·  异常 {capture.Invalid:N0} 行  ·  接收丢失 {capture.DroppedBytes:N0} B";
             }
             reader.Paint = WaitForEvents;
             WaitForEvents();
@@ -161,7 +162,25 @@ internal sealed partial class LyLinkPanel
         controls.Children.Add(plot);
         controls.Children.Add(legend);
         controls.Children.Add(measure);
-        if (!live) controls.Children.Add(transport);
+        if (!live)
+        {
+            controls.Children.Add(transport);
+            var gaps = initial.Where(r => r.Segment == rtosSegment && r.IsGap).ToArray();
+            if (gaps.Length > 0)
+            {
+                int index = -1;
+                var caption = Small($"本段有 {gaps.Length} 处缺失");
+                void Jump(int step)
+                {
+                    EndPlayback();
+                    index = index < 0 ? (step > 0 ? 0 : gaps.Length - 1) : (index + step + gaps.Length) % gaps.Length;
+                    var gap = gaps[index];
+                    caption.Text = $"{index + 1}/{gaps.Length}  ·  {gap.StartUs:N0} µs  ·  {RtosGapName(gap.Gap)}";
+                    Seek(gap.StartUs - (shown?.WidthUs ?? 0) / 3);
+                }
+                controls.Children.Add(Between(caption, H(5, Link("上一处缺失", () => Jump(-1)), Link("下一处缺失", () => Jump(1)))));
+            }
+        }
         controls.Children.Add(lanePaging);
         body.Children.Add(Panel(controls, 13));
         body.Children.Add(Panel(V(9, summary, stats,
@@ -171,7 +190,7 @@ internal sealed partial class LyLinkPanel
         {
             note.Text = $"保留 {capture.Count:N0} / {capture.Total:N0} 条    ·    缺失或分段 {capture.Gaps:N0} 次" +
                 (capture.Invalid > 0 ? $"    ·    异常 {capture.Invalid:N0} 行" : "") +
-                (capture.DroppedBytes > 0 ? $"    ·    旁路丢失 {capture.DroppedBytes:N0} B" : "") +
+                (capture.DroppedBytes > 0 ? $"    ·    接收丢失 {capture.DroppedBytes:N0} B" : "") +
                 (capture.Snapshot is { TargetDropped: > 0 } snapshot ? $"    ·    目标累计丢弃 {snapshot.TargetDropped:N0} 个事件" : "");
             if (!force && last == capture.Total && displayedSnapshots == capture.SnapshotCount) return;
             last = capture.Total;
@@ -196,7 +215,9 @@ internal sealed partial class LyLinkPanel
             reader.ListIndex = Math.Clamp(reader.ListIndex, 0, pages - 1);
             var lanes = matching.Skip(reader.ListIndex * laneLimit).Take(laneLimit).ToArray();
             plot.Update(window, lanes, dark, !live);
-            header.Text = $"段 {window.Segment:N0}    ·    {window.StartUs:N0} — {window.EndUs:N0} µs    ·    窗口 {window.WidthUs:N0} µs";
+            long longest = window.Rows.Where(r => !r.IsGap && RtosMatches(reader.Filter, r.TaskId, r.Name))
+                .Select(r => Math.Min(window.EndUs, r.EndUs) - Math.Max(window.StartUs, r.StartUs)).DefaultIfEmpty().Max();
+            header.Text = $"段 {window.Segment:N0}    ·    {window.StartUs:N0} — {window.EndUs:N0} µs    ·    窗口 {window.WidthUs:N0} µs    ·    最长连续运行 {longest:N0} µs";
             string unknown = $"缺失 {window.UnknownUs:N0} µs";
             legend.Text = $"显示 {lanes.Length} / {matching.Length} 个匹配任务    ·    {window.Rows.Length:N0} 条记录    ·    {unknown}" +
                 (window.Rows.Any(row => row.Gap == LyLinkRtosGap.Restart) ? "    ·    计时或序号重置" : "");
@@ -209,7 +230,7 @@ internal sealed partial class LyLinkPanel
                 summary.Children.Add(Between(T("可见任务 · 窗口占比", 14, true), T(unknown, 13, true, window.UnknownUs > 0 ? Gold : Muted)));
                 if (lanes.Length == 0)
                 {
-                    stats.Children.Add(Center(Small("窗口内没有匹配的任务区间")));
+                    stats.Children.Add(Center(Small("当前时间范围内没有匹配任务")));
                     return;
                 }
                 Grid Row(FrameworkElement name, FrameworkElement bar, FrameworkElement ratio, FrameworkElement time, FrameworkElement count) =>

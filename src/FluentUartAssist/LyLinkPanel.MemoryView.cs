@@ -85,6 +85,7 @@ internal sealed partial class LyLinkPanel
                 Allow(Btn("", () => Step(-1), "\uE76B", "flat", "上一个匹配"), enable),
                 Allow(Btn("", () => Step(1), "\uE76C", "flat", "下一个匹配"), enable))));
         }
+        summary.Children.Add(MemoryComparison(snap));
         var hex = MemoryGrid(snap);
         var details = MemoryValues(snap);
         summary.Children.Add(Rule());
@@ -104,62 +105,15 @@ internal sealed partial class LyLinkPanel
             value.IsTextSelectionEnabled = true;
             box.Children.Add(Between(Small(MemoryTypes[i]), value));
         }
-        box.Children.Add(Wrap("从选中字节按小端解析。末尾不足一个值时显示横线。", 12));
-        return box;
-    }
-
-    private FrameworkElement MemoryGrid(LyLinkMemory snap)
-    {
-        int width = tight ? 8 : 16, window = width * (tall ? 10 : 8);
-        uint first = snap.Start + (memoryCursor - snap.Start) / (uint)window * (uint)window;
-        long previous = (long)first - window, next = (long)first + window;
-        Button Step(string icon, string hint, long at) => Allow(Btn("", () => MoveMemory((uint)at), icon, "flat", hint),
-            MemoryIdle && at >= snap.Start && at < snap.End);
-        var nav = H(2, Step("\uE76B", "上一页", previous),
-            Mono($"{1 + (first - snap.Start) / window:N0} / {(snap.Length + window - 1) / window:N0}", 13),
-            Step("\uE76C", "下一页", next));
-        var heading = Between(T("HEX 与 ASCII", 15, true), nav);
-        var grid = new Grid { ColumnSpacing = 1, RowSpacing = 2 };
-        for (int i = 0; i < width + 2; i++)
-            grid.ColumnDefinitions.Add(new() { Width = new GridLength(i == 0 ? 82 : i == width + 1 ? width * 8.5 : 24) });
-        grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        Add(grid, Mono("ADDRESS", 12, Muted), 0);
-        Add(grid, Mono("  ASCII", 12, Muted), width + 1);
-        for (int i = 0; i < width; i++) Add(grid, Center(Mono($"+{i:X}", 12, Muted)), i + 1);
-        int row = 0;
-        var match = memoryMatches.Length > 0 ? memoryMatches[memoryHit] : (uint?)null;
-        for (uint start = first; start < Math.Min((long)snap.End, first + window); start += (uint)width)
+        if (memoryBaseline is { } baseline)
         {
-            grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            row++;
-            Add(grid, Mono($"{start:X8}", 13, memoryCursor >= start && memoryCursor < start + width ? Blue : Muted), 0, row);
-            var ascii = new char[width];
-            for (int i = 0; i < width && start + i < snap.End; i++)
-            {
-                uint at = start + (uint)i;
-                byte value = snap[at];
-                bool selectedByte = memoryCursor == at;
-                bool found = match.HasValue && at >= match.Value && at < match.Value + memoryPattern.Length;
-                ascii[i] = value is >= 32 and <= 126 ? (char)value : '.';
-                var button = new Button
-                {
-                    MinHeight = 0, MinWidth = 0, Padding = new(0), Width = 24, Height = 23, IsEnabled = MemoryIdle,
-                    BorderThickness = new(0), CornerRadius = new(4),
-                    Content = Mono($"{value:X2}", 13, selectedByte ? "FFFFFF" : found ? Blue : Ink),
-                    Background = B(selectedByte ? "086CCB" : found ? Soft : Bg)
-                };
-                AutomationProperties.SetName(button, $"0x{at:X8}  {value:X2}");
-                button.Click += (_, _) => MoveMemory(at);
-                Add(grid, button, i + 1, row);
-            }
-            Add(grid, Mono("  " + new string(ascii).TrimEnd('\0'), 13, Muted), width + 1, row);
+            box.Children.Add(Rule());
+            box.Children.Add(baseline.Target.ContainsRam(memoryCursor, 1)
+                ? Mono($"0x{baseline[memoryCursor]:X2}  →  0x{snap[memoryCursor]:X2}", 16, baseline[memoryCursor] == snap[memoryCursor] ? Muted : Gold)
+                : Small("此地址未比较"));
         }
-        var scroll = new ScrollViewer
-        {
-            Content = Left(grid), HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollMode = ScrollMode.Disabled
-        };
-        return V(7, heading, Box(scroll, Bg, 7, 6), Small("点击任一字节可查看数值或编辑。"));
+        box.Children.Add(Small($"该字节读取于 {snap.ReadAt(memoryCursor):HH:mm:ss.fff}"));
+        box.Children.Add(Wrap("从选中字节按低位在前解析。末尾不足一个值时显示横线。", 12));
+        return box;
     }
 }

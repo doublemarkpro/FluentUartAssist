@@ -73,7 +73,7 @@ public sealed partial class LyLinkClient
     {
         var route = OfflineLocalRoute();
         var snapshot = ReadMaintenance(serial);
-        if (route != OfflineLocalRoute()) throw new InvalidOperationException("读取时探针链路已发生变化。");
+        if (route != OfflineLocalRoute()) throw new InvalidOperationException("读取时调试器链路已发生变化。");
         return snapshot;
     }
 
@@ -82,7 +82,7 @@ public sealed partial class LyLinkClient
         var radio = ReadWireless();
         var route = LyLinkRoute.From(radio);
         if (route is not { CanSend: true, Mac: null } || radio.Peers.Any(p => p.Connected) || radio.PeerTarget)
-            throw new InvalidOperationException("离线任务仅支持本地有线探针，请断开无线链路后重新核对。");
+            throw new InvalidOperationException("离线任务仅支持本地有线调试器，请断开无线链路后重新核对。");
         return route;
     }
 
@@ -108,10 +108,10 @@ public sealed partial class LyLinkOfflineDevice
         _route = client.OfflineLocalRoute();
         Snapshot = client.ReadMaintenance(serial);
         if (string.IsNullOrWhiteSpace(Snapshot.Product) || string.IsNullOrWhiteSpace(Snapshot.Firmware))
-            throw new InvalidOperationException("未能读取探针产品或固件版本。");
+            throw new InvalidOperationException("未能读取调试器产品或固件版本。");
         Progress = client.ReadOfflineProgress();
         if (!Progress.Idle)
-            throw new InvalidOperationException("探针仍在执行、排队或未报告完整的空闲状态，请稍后查询。");
+            throw new InvalidOperationException("调试器仍在执行、排队或未报告完整的空闲状态，请稍后查询。");
         if (hasMeter)
         {
             var meter = client.ReadMeter();
@@ -135,7 +135,7 @@ public sealed partial class LyLinkOfflineDevice
         if (_route != next._route || _powered != next._powered || Target != next.Target || Progress != next.Progress ||
             Snapshot.Firmware != next.Snapshot.Firmware || Snapshot.Product != next.Snapshot.Product ||
             Snapshot.Compare(next.Snapshot).Count != 0 || _client.OfflineLocalRoute() != _route)
-            throw new InvalidOperationException("任务、计数、目标或探针状态已变化，未提交。请重新核对。");
+            throw new InvalidOperationException("任务、计数、目标或调试器状态已变化，未提交。请重新核对。");
     }
 
     // The example publishes no fixed field schema. Allow only explicit, unambiguous name labels.
@@ -157,7 +157,7 @@ public sealed partial class LyLinkOfflineDevice
     {
         _client.CheckOfflineSerial(Snapshot.Serial);
         if (_client.OfflineLocalRoute() != _route)
-            throw new InvalidOperationException("探针链路发生变化，无法确定本次结果。");
+            throw new InvalidOperationException("调试器链路发生变化，无法确定本次结果。");
         return _client.ReadOfflineProgress();
     }
 

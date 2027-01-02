@@ -35,7 +35,7 @@ internal sealed partial class LyLinkPanel
     int rtosRefresh = 1, rtosSort, rtosThreshold = 1;
     LyLinkRtosSnapshot? rtosFrozen;
     bool RtosHasData => rtosTrace.HasData || rtosTasks.HasData;
-    bool RtosWired => listening && LyLinkRoute.From(radio) is { CanSend: true, Mac: null };
+    bool RtosConnected(RtosReader reader) => listening && LyLinkRoute.From(radio) is { CanSend: true } route && (!reader.Trace || route.Mac == null);
     bool RtosCurrent(RtosReader reader) => !disposed && !modal && reader.Page == page;
 
     void DisposeRtos()
@@ -67,9 +67,6 @@ internal sealed partial class LyLinkPanel
     {
         if (!RtosCurrent(reader) || reader.Running) return;
         bool demo = example || reader.Source == 1;
-        if (!demo && (!RtosWired || monitor.Last is not { LineError: false, Syncing: false }))
-        { Warn("请连接本地探针，在「UART / RTT」开启有线旁路监听并检查线路状态。"); return; }
-        var existing = monitor;
         if (reader.HasData && !await Dialog("重新采集", Wrap(reader.Trace ?
             "这将替换当前 Trace 区间。如需保留，请先导出 CSV。" : "这将清除当前任务快照并等待新的完整批次。"), "重新开始")) return;
         if (!RtosCurrent(reader) || reader.Running) return;
@@ -83,14 +80,13 @@ internal sealed partial class LyLinkPanel
         }
         else
         {
-            if (!RtosWired || monitor != existing || monitor.Last is not { LineError: false, Syncing: false } frame)
-            { Warn("旁路状态已改变，请重新确认来源。"); return; }
+            if (!await StartCapture(reader.Page, reader.Trace) || monitor.Last is not { } frame) return;
             reader.Monitor = monitor;
             reader.InitialBytes = monitor.InitialBytes;
             reader.Rtt = frame.Rtt;
             reader.Baud = frame.BaudRate;
             capture.Discontinuity(); // Start on a clean LF boundary, excluding any fragment in progress.
-            RtosSet(reader, capture, $"{session?.Hid.Serial}  ·  " + (frame.Rtt ? "RTT" : $"UART {frame.BaudRate} Bd"));
+            RtosSet(reader, capture, $"{RouteName}  ·  {session?.Hid.Serial}  ·  " + (frame.Rtt ? "RTT" : $"UART {frame.BaudRate} Bd"));
         }
         error = "";
         reader.Running = true;
@@ -105,6 +101,7 @@ internal sealed partial class LyLinkPanel
     void RtosStop(RtosReader reader, string reason = "已停止，记录保留在本窗口。")
     {
         reader.Running = false;
+        ReleaseCapture();
         reader.Demo = null;
         reader.Monitor = null;
         reader.Status = reason;
@@ -120,7 +117,7 @@ internal sealed partial class LyLinkPanel
     async void RtosClear(RtosReader reader)
     {
         if (!RtosCurrent(reader) || reader.Running) return;
-        if (reader.HasData && !await Dialog("清空记录", Wrap("只清空本页记录，旁路日志与其他页面保持不变。"), "清空")) return;
+        if (reader.HasData && !await Dialog("清空记录", Wrap("只清空本页记录，监听日志与其他页面保持不变。"), "清空")) return;
         if (!RtosCurrent(reader) || reader.Running) return;
         RtosSet(reader, null, "");
         Render();
@@ -131,7 +128,7 @@ internal sealed partial class LyLinkPanel
         void Feed(RtosReader reader)
         {
             if (!reader.Running || reader.Demo != null || reader.Capture is not { } active) return;
-            if (!RtosWired || monitor != reader.Monitor || reader.Baud != frame.BaudRate || reader.Rtt != frame.Rtt)
+            if (!RtosConnected(reader) || monitor != reader.Monitor || reader.Baud != frame.BaudRate || reader.Rtt != frame.Rtt)
             { RtosStop(reader, "监听来源、通道或波特率已更改，原记录已保留。"); return; }
             if (frame.Syncing || frame.LineError || reader.InitialBytes != monitor.InitialBytes)
             {
@@ -154,8 +151,8 @@ internal sealed partial class LyLinkPanel
         {
             if (!reader.Running || reader.Capture == null) return;
             if (reader.Demo != null) reader.Demo.Step(reader.Capture, now, reader.Trace);
-            else if (!RtosWired || monitor != reader.Monitor)
-            { RtosStop(reader, "旁路已停止或切换来源，记录已保留。"); return; }
+            else if (!RtosConnected(reader) || monitor != reader.Monitor)
+            { RtosStop(reader, "接收已停止或切换来源，记录已保留。"); return; }
             if (!visible || page != reader.Page || modal || now < reader.NextPaint) return;
             reader.NextPaint = now + (reader.Trace ? 200 : rtosRefreshMs[rtosRefresh]);
             reader.Paint?.Invoke();
@@ -164,10 +161,11 @@ internal sealed partial class LyLinkPanel
         Update(rtosTrace);
     }
 
-    async void RtosCsv(bool save)
+    async void RtosCsv(bool save, bool simple = false)
     {
         var reader = rtosTrace;
         if (!RtosCurrent(reader) || XamlRoot == null || !save && reader.Running) return;
+        if (simple && !await Dialog("导出官网三列格式", Wrap("仅保存开始、结束时间和任务名。同名任务合并显示，任务编号、事件序号和丢失原因将省略。需要完整记录时请选择「导出 CSV」。"), "继续")) return;
         if (!save && reader.HasData && !await Dialog("打开调度记录", Wrap("打开后替换当前 Trace 记录。任务快照页保持不变。"), "选择文件")) return;
         if (!RtosCurrent(reader) || XamlRoot == null) return;
         modal = true;
@@ -184,7 +182,7 @@ internal sealed partial class LyLinkPanel
                 if (await picker.PickSaveFileAsync() is not { Path: string path } || disposed) return;
                 if (!path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) || File.Exists(path))
                     throw new IOException("请选择新的 .csv 文件。");
-                byte[] bytes = await Task.Run(() => Encoding.UTF8.GetBytes("\uFEFF" + LyLinkRtos.Csv(rows)));
+                byte[] bytes = await Task.Run(() => Encoding.UTF8.GetBytes("\uFEFF" + (simple ? LyLinkRtos.SimpleCsv(rows) : LyLinkRtos.Csv(rows))));
                 await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 await file.WriteAsync(bytes);
                 await file.FlushAsync();
@@ -198,6 +196,7 @@ internal sealed partial class LyLinkPanel
                 var archive = await Task.Run(() => LyLinkRtos.OpenCsv(path));
                 if (disposed) return;
                 RtosSet(reader, archive, "离线 · " + Path.GetFileName(path));
+                if (archive.FromSimpleTable) reader.Status = "官网三列格式 · 同名任务按名称归组，图中编号为本地分组编号。空档按未记录处理。";
             }
             error = "";
         }
@@ -216,7 +215,7 @@ internal sealed partial class LyLinkPanel
             body.Children.Add(Box(FlashText("@LY1,E,30,1000,1,300,2,700,1"), Bg, 10));
             body.Children.Add(Wrap("切入钩子记录任务 ID 和微秒计时，监视任务批量输出 E 行。间隔按相邻切入时间计算，含中断及内核开销，序号中断时不归属任何任务。", 13));
         }
-        body.Children.Add(Wrap("在「UART / RTT」开启有线旁路后回到本页开始接收。此处只读取已有流，不会切换目标通道或改变任务。", 13, Blue));
+        body.Children.Add(Wrap("直接在本页接收串口或 RTT 数据。无线模式仅支持查看任务，实时记录调度请用 USB 直连。", 13, Blue));
         await Dialog("接入说明", Sized(body, 402));
     }
 
@@ -226,7 +225,7 @@ internal sealed partial class LyLinkPanel
         var title = H(8, T(reader.Trace ? "RTOS Trace" : "FreeRTOS 任务", 17, true),
             Badge(running ? reader.Demo == null ? "监听中" : "模拟" : reader.Capture?.IsArchive == true ? "离线" :
                 reader.HasData ? "已停止" : "待采集", running ? Green : Blue, Bg, true));
-        var input = Select("RTOS 数据来源", ["有线 UART / RTT", "单核示例"], reader.Source,
+        var input = Select("RTOS 数据来源", [reader.Trace ? "LY-Link 有线" : "LY-Link 有线 / 无线", "单核示例"], reader.Source,
             i => { if (!reader.Running) reader.Source = i; Render(); }, 155);
         input.IsEnabled = !running;
         var controls = H(6, input, running
@@ -238,8 +237,8 @@ internal sealed partial class LyLinkPanel
         if (reader.Origin.Length > 0)
             info.Children.Add(Wrap("记录来源  " + reader.Origin + (reader.Running ? "   ·   仅接收" : ""), 12));
         if (reader.Status != "") info.Children.Add(Wrap(reader.Status, 13, Blue));
-        if (!running && reader.Source == 0 && !RtosWired)
-            info.Children.Add(Between(Wrap("实机采集需要本地探针开启有线旁路。", 13), Link("前往 UART / RTT", () => { page = 3; Render(); })));
+        if (!running && reader.Source == 0 && !RtosConnected(reader))
+            info.Children.Add(Wrap(reader.Trace ? "在顶部连接有线 LY-Link 后，直接开始接收。" : "在顶部连接 LY-Link 即可接收任务列表，支持已连接的无线设备。", 13));
         return Panel(info, 13);
     }
 

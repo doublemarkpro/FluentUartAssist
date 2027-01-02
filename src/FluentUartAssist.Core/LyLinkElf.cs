@@ -14,6 +14,7 @@ public sealed record LyLinkFlashSegment(uint Address, byte[] Data);
 /// The caller must check the complete ranges against the identified MCU before any target access.</summary>
 public sealed partial record LyLinkElf(LyLinkSymbol[] Symbols, LyLinkFlashSegment[] FlashSegments)
 {
+    public uint? RttAddress { get; private init; }
     private const int MaxBytes = 64 * 1024 * 1024;
     private const uint Progbits = 1, Symtab = 2, Strtab = 3, Nobits = 8, Dynsym = 11;
     private const uint Write = 1, Alloc = 2, Execute = 4, Tls = 0x400, Compressed = 0x800;
@@ -59,9 +60,11 @@ public sealed partial record LyLinkElf(LyLinkSymbol[] Symbols, LyLinkFlashSegmen
                 sections[i] = sections[i] with { Name = Name(names, U32(data, sh + 40 * i)) };
         }
 
-        var symbols = LyLinkDwarf.Expand(Objects(data, sections), Debug(".debug_info"), Debug(".debug_abbrev"),
+        var objects = Objects(data, sections);
+        var symbols = LyLinkDwarf.Expand(objects, Debug(".debug_info"), Debug(".debug_abbrev"),
             Debug(".debug_addr"), Debug(".debug_str"), Debug(".debug_str_offsets"));
-        return new(symbols, flash);
+        var rtt = objects.Where(s => s.Name == "_SEGGER_RTT").ToArray();
+        return new(symbols, flash) { RttAddress = rtt.Length == 1 ? rtt[0].Address : null };
 
         ReadOnlySpan<byte> Debug(string name)
         {

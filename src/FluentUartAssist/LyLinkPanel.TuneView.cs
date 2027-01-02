@@ -21,17 +21,16 @@ internal sealed partial class LyLinkPanel
         modes.Opacity = modes.IsHitTestVisible ? 1 : .7;
         var toggle = Allow(Btn(tuneActive ? "停止接收" : "开始接收", () =>
         {
-            if (tuneActive) StopTune("已停止调参接收。旁路监听状态保持不变。");
+            if (tuneActive) StopTune("已停止接收，参数已保留。");
             else StartTune();
-        }, tuneActive ? "\uE71A" : "\uE768", tuneActive ? "" : "blue"), TuneIdle && (tuneActive || !tuneReal || listening));
+        }, tuneActive ? "\uE71A" : "\uE768", tuneActive ? "" : "blue"), TuneIdle);
         var tools = H(6, modes, toggle, Allow(Btn("导出", ExportTune, "\uE74E"), TuneIdle && TuneHasData));
         var title = H(8, T("实时调参", 17, true), Badge("@LY1"),
             tuneActive ? Live("接收中") : Badge(TuneHasData ? "已冻结" : "待接收", Muted, Bg));
         var head = V(7, tight ? V(8, title, tools) : Between(title, tools));
         if (tuneOrigin != "") head.Children.Add(Wrap(tuneOrigin, 13));
         if (tuneReal && !tuneActive && !listening)
-            head.Children.Add(Between(Wrap("先开启 UART / RTT 旁路监听，再接收参数。", 13),
-                Link("打开旁路", () => { page = 3; nextRadio = 0; Render(); })));
+            head.Children.Add(Wrap("在顶部连接 LY-Link 后可直接接收串口或 RTT 参数，默认只读。", 13));
         if (tuneNote != "") head.Children.Add(Wrap(tuneNote, 13, Gold));
         if (tune.Feedback != "") head.Children.Add(Wrap(tune.Feedback, 13,
             tune.Result == LyLinkTuneResult.Matched ? Green : Gold));
@@ -100,6 +99,7 @@ internal sealed partial class LyLinkPanel
         }
         var editor = TuneEditor(tune.Get(tuneName)!);
         pageBox.Children.Add(tight ? V(10, Panel(list, 13), editor) : Cols((1.23, Anchor(Panel(list, 13), 0, 0, 10)), (1, editor)));
+        pageBox.Children.Add(TuneChart());
         pageBox.Children.Add(Wrap("记录保留最近 4096 次上报。调参只发送参数名和整数值，目标程序仍须自行检查权限与范围。", 12));
         return pageBox;
     }
@@ -138,7 +138,7 @@ internal sealed partial class LyLinkPanel
             authorize.IsChecked = tune.Armed;
             hintText.Text = !fresh ? "参数已过期，等待新的上报。" :
                 TuneRunning ? "正在等待调参结果。" :
-                !enabled ? "请核对旁路状态，实机写入需要实时游标。" :
+                !enabled ? "请核对监听状态，实机写入需要最新接收位置。" :
                 !valid ? "请输入范围内的有符号整数。" : !tune.Armed ? "勾选授权后，仍需逐次确认。" :
                 n == v?.Value ? "新值与当前值相同。" : "发送后以目标重新上报的值为准。";
         }

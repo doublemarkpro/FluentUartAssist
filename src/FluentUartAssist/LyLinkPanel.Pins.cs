@@ -26,6 +26,9 @@ internal sealed partial class LyLinkPanel
         public readonly bool[] Servo = new bool[4];
         public LyLinkPwmSignal? Signal;
         public int MeasuredPin;
+        public bool Outdated;
+        public LyLinkPinReadings Readings = new();
+        public readonly LyLinkServoRange[] Limits = [new(), new(), new(), new()];
     }
 
     PinTool gpioTool = new(), pwmTool = new();
@@ -44,12 +47,13 @@ internal sealed partial class LyLinkPanel
     static void ValidatePinRoute(Connection connection)
     {
         if (LyLinkRoute.From(connection.Client.ReadWireless()) is not { CanSend: true, Mac: null })
-            throw new InvalidOperationException("请先结束无线配对或连接，确认本地探针后重试。");
+            throw new InvalidOperationException("请先结束无线配对或连接，确认本地 LY-Link 后重试。");
     }
 
     // End owns a failed connection. Dispose can run concurrently with a pending command.
     void ReleasePinsAtEnd(Connection? c)
     {
+        try { pinReadStop?.Cancel(); } catch (ObjectDisposedException) { }
         if (c == null) return;
         lock (pinIo)
         {
@@ -75,7 +79,7 @@ internal sealed partial class LyLinkPanel
     void SelectPinSource(int index)
     {
         if (busy || modal || PinsInUse) return;
-        if (index == 1 && session == null) { Warn("请先连接本地 LY-Link 探针。"); return; }
+        if (index == 1 && session == null) { Warn("请先连接本地 LY-Link。"); return; }
         Connection? c = index == 0 ? null : session;
         if (page == 15 && gpioTool.Device != c) gpioTool = new(c);
         if (page == 16 && pwmTool.Device != c) pwmTool = new(c);
@@ -93,11 +97,11 @@ internal sealed partial class LyLinkPanel
         if (c != null)
         {
             if (c != session || PinsInUse && tool != pinOwner) return;
-            if (!restoring && PinConflict) { Warn("请先结束追踪、烧录、串口及旁路监听。"); return; }
+            if (!restoring && PinConflict) { Warn("请先结束追踪、烧录、串口及数据监听。"); return; }
             if (!restoring && Meter?.Tripped == true) { Warn("过流保护已触发，请先排查供电。"); return; }
             if (confirm && !await Dialog("确认引脚操作", V(10, Mono(c.Hid.Serial, 14, Blue), Wrap(action, 15, Ink),
                     Wrap("DIO / CLK 与调试接口共用，RX / TX 与串口共用。确认已停止其他工具，核对接线及外部电平，避免输出冲突。"),
-                    Wrap("操作后请先恢复引脚，再切换页面或断开连接。", 13, Gold)), "在探针上执行")) return;
+                    Wrap("操作后请先恢复引脚，再切换页面或断开连接。", 13, Gold)), "在调试器上执行")) return;
             if (disposed || busy || c != session || page != (gpio ? 15 : 16)) return;
         }
         error = "";
@@ -132,6 +136,7 @@ internal sealed partial class LyLinkPanel
                 });
                 if (disposed || c != session) return;
             }
+            tool.Outdated = false;
             tool.Note = $"{DateTime.Now:HH:mm:ss}  ·  {action}";
             if (gpio) tool.ReadAt = tool.Pins.Levels == null ? "" : DateTime.Now.ToString("HH:mm:ss");
             if (c != null) Log(gpio ? "GPIO" : "PWM", action);
@@ -140,6 +145,7 @@ internal sealed partial class LyLinkPanel
         {
             if (disposed) return;
             error = ex.Message;
+            tool.Outdated = true;
             tool.Note = "未确认  ·  " + action;
             Log(gpio ? "GPIO" : "PWM", error);
         }
@@ -178,7 +184,7 @@ internal sealed partial class LyLinkPanel
         string note = pins.Uncertain ? "输出可能仍在继续。请恢复引脚，核对实际电平后再操作。"
             : pins.Simulated ? "示例仅在本机运行。切换数据源时将清空配置和读数。"
             : pins.Claimed ? "正在占用设备。请先恢复引脚，再切换工具或断开。"
-            : "仅限本地探针。请先停止外部调试器、串口及占用引脚的其他工具。";
+            : "仅限本地 LY-Link。请先停止外部调试器、串口及占用引脚的其他工具。";
         var b = V(8, header, Wrap(note, 13, pins.Uncertain ? Red : pins.Claimed ? Gold : Muted));
         if (tool.Note != "") b.Children.Add(Wrap(tool.Note, 13, tool.Note.Contains("未确认") || tool.Note.Contains("中断") ? Red : Blue));
         return Panel(b, 14);
@@ -199,22 +205,26 @@ internal sealed partial class LyLinkPanel
     {
         var tool = gpioTool;
         var pins = tool.Pins;
+        if (pinReadStop != null && (pinOwner == tool || tool.Device == null))
+            return PinReadPanel(tool);
         bool can = !busy && !pins.Uncertain;
         var read = Allow(Btn("读取电平", () => ExecutePin(tool, "读取四路电平", p => p.ReadLevels(), false), "\uE72C"), can);
         var lines = V(12, Between(V(4, T("引脚状态", 16, true),
-            Small(pins.Levels == null ? "等待读取" : $"上次回读  ·  {tool.ReadAt}")), read));
+            Small(tool.Outdated || pins.Levels == null ? "等待读取" : $"上次回读  ·  {tool.ReadAt}")), H(4, read,
+                Allow(Btn("连续读取", () => MonitorPins(tool), kind: "blue"), can))));
         for (int i = 0; i < 4; i++)
         {
             int k = i;
             string pin = PinNames[i];
-            bool? high = pins.Levels is byte bits ? (bits & (1 << i)) != 0 : null;
+            bool? high = !tool.Outdated && pins.Levels is byte bits ? (bits & (1 << i)) != 0 : null;
             var level = high switch
             {
                 true => Live("高  1"),
                 false => Badge("低  0", Blue, Soft, true),
                 _ => Badge("未读", Muted, Bg, true)
             };
-            string mode = pins.Mode(k) is { } m && !pins.Uncertain ? "已设  ·  " + PinModes[(int)m] : "未设置";
+            string mode = tool.Outdated || pins.Uncertain ? "待核对" :
+                pins.Mode(k) is { } m ? "已设  ·  " + PinModes[(int)m] : "未设置";
             var identity = Between(H(10, Sized(Mono(pin, 17, Blue), 44), level), Small(mode));
             var draft = Fill(Select($"{pin} 模式", PinModes, tool.Modes[i], value => tool.Modes[k] = value));
             var apply = Allow(Btn("应用", () =>
@@ -243,6 +253,9 @@ internal sealed partial class LyLinkPanel
             PinWave(500, true, tool.PulseHigh),
             length, Between(H(5, Link("10 ms", () => length.Text = "10"), Link("100 ms", () => length.Text = "100")), fire),
             Rule(), Wrap("电平取自命令回读。短脉冲结束后，回读值可能已回到原电平。开漏高为释放状态，实际电平取决于外部电路。", 13)));
-        return V(12, PinHeader(tool, "GPIO 控制"), PinSplit(Panel(lines), V(12, pulse)));
+        var result = V(12, PinHeader(tool, "GPIO 控制"));
+        if (tool.Readings.Total != 0) result.Children.Add(PinReadPanel(tool));
+        result.Children.Add(PinSplit(Panel(lines), V(12, pulse)));
+        return result;
     }
 }

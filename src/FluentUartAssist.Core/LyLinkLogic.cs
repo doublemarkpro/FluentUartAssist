@@ -11,14 +11,17 @@ public sealed record LyLinkLogicSettings(int Rate = 2_000_000, int Depth = 65_53
     LyLinkLogicTrigger Rx = 0, LyLinkLogicTrigger Tx = 0)
 {
     public LyLinkLogicTrigger[] Triggers => [Dio, Clk, Rx, Tx];
-    public bool Triggered => Triggers.Any(t => t != LyLinkLogicTrigger.Ignore);
+    public LyLinkLogicPattern? Pattern { get; init; }
+    public bool ExtendedDepth { get; init; }
+    public bool Triggered => Pattern != null || Triggers.Any(t => t != LyLinkLogicTrigger.Ignore);
+    public int MaxDepth => ExtendedDepth ? LyLinkLogic.WindowLimit : 262_144;
 
     internal byte[] Command()
     {
-        if (Rate is < 10_000 or > 20_000_000 || Depth is < 256 or > 262_144 ||
+        if (Rate is < 10_000 or > 20_000_000 || Depth < 256 || Depth > MaxDepth ||
             PreTrigger is < 0 or > 90 || TimeoutMs is < 100 or > 15_000 || Triggers.Any(t => !Enum.IsDefined(t)))
             throw new ArgumentException("请检查采样率、深度、触发条件、预触发比例与等待时间。");
-        var packet = new byte[21];
+        var packet = new byte[Pattern == null ? 21 : 32];
         packet[0] = 0x80;
         packet[1] = 0x50;
         BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(2), Rate);
@@ -29,6 +32,11 @@ public sealed record LyLinkLogicSettings(int Rate = 2_000_000, int Depth = 65_53
         packet[15] = 0; // Default pulls.
         packet[16] = 1; // Allow RLE. The status reply selects the actual encoding.
         BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(17), TimeoutMs);
+        if (Pattern != null)
+        {
+            packet[16] |= 2;
+            Pattern.Encode(packet, Rate, Triggers);
+        }
         return packet;
     }
 }
@@ -57,11 +65,11 @@ public sealed partial class LyLinkClient
                 restore = true; // The start may have reached the probe even when its reply was lost.
                 throw;
             }
-            if (ack[2] != 0) throw new InvalidOperationException($"探针拒绝逻辑采集，错误码 0x{ack[2]:X2}。请检查占用与固件版本。");
+            if (ack[2] != 0) throw new InvalidOperationException($"LY-Link 拒绝逻辑采集，错误码 0x{ack[2]:X2}。请检查占用与固件版本。");
             restore = true;
             uint rate = U32(ack, 4), count = U32(ack, 8);
-            if (rate is 0 or > 20_000_000 || count is 0 or > 262_144)
-                throw new InvalidDataException("探针返回的实际采集参数无效。");
+            if (rate is 0 or > 20_000_000 || count == 0 || count > settings.MaxDepth)
+                throw new InvalidDataException("LY-Link 返回的实际采集参数无效。");
             // A slow, deep acquisition can itself take 26 s after the trigger.
             var limit = TimeSpan.FromMilliseconds(settings.TimeoutMs + 2000 + count * 1000d / rate);
             long started = Stopwatch.GetTimestamp();
@@ -69,7 +77,7 @@ public sealed partial class LyLinkClient
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                if (Stopwatch.GetElapsedTime(started) > limit) throw new TimeoutException("等待探针完成逻辑采集超时。");
+                if (Stopwatch.GetElapsedTime(started) > limit) throw new TimeoutException("等待 LY-Link 完成逻辑采集超时。");
                 status = Read([0x80, 0x51], 22);
                 if (status[2] == 5) break;
                 if (status[2] == 6) throw new TimeoutException("触发超时，未检测到匹配的边沿或电平。");
@@ -80,7 +88,7 @@ public sealed partial class LyLinkClient
             rate = U32(status, 5);
             count = U32(status, 9);
             uint trigger = U32(status, 13), size = U32(status, 17);
-            if (rate is 0 or > 20_000_000 || count is 0 or > 262_144 ||
+            if (rate is 0 or > 20_000_000 || count == 0 || count > settings.MaxDepth ||
                 status[3] > 1 || size == 0 || size > 4 * count ||
                 status[3] == 0 && size != (count + 1) / 2 ||
                 settings.Triggered && trigger >= count)
@@ -122,7 +130,7 @@ public sealed partial class LyLinkClient
                 catch (Exception ex)
                 {
                     string prior = captureError == null ? "" : captureError.Message + " ";
-                    throw new IOException(prior + "无法确认 SWD / UART1 引脚恢复，请检查探针连接。 " + ex.Message, ex);
+                    throw new IOException(prior + "无法确认 SWD / UART1 引脚恢复，请检查 LY-Link 连接。 " + ex.Message, ex);
                 }
             }
         }
@@ -134,6 +142,7 @@ public sealed record LyLinkLogicStats(int Edges, double Duty, double? Frequency)
 
 public static partial class LyLinkLogic
 {
+    public const int WindowLimit = 768 * 1024;
     public static string Pin(int id) => id switch
     {
         0 => "DIO", 1 => "CLK", 2 => "RX", 3 => "TX", _ => throw new ArgumentOutOfRangeException(nameof(id))
@@ -142,7 +151,7 @@ public static partial class LyLinkLogic
     public static LogicCapture Unpack(ReadOnlySpan<byte> data, int encoding, int count, int rate, int? trigger,
         CancellationToken token = default)
     {
-        if (count is < 1 or > 262_144 || rate is < 1 or > 20_000_000 || trigger < 0 || trigger >= count ||
+        if (count is < 1 or > WindowLimit || rate is < 1 or > 20_000_000 || trigger < 0 || trigger >= count ||
             encoding is not (0 or 1) || encoding == 0 && data.Length != (count + 1) / 2)
             throw new InvalidDataException("逻辑波形参数无效。");
         List<long>[] edges = [[], [], [], []];

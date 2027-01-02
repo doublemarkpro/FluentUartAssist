@@ -85,7 +85,7 @@ public sealed partial class MainWindow
                 FlashLine($"SWD · {StLinkConnection.Modes[(int)o.StMode]} · {StLinkConnection.RateLabel(o.SwdKHz)} · {StConnectionNote(o.StMode)}");
                 FlashStatus.Text = "读取芯片与扇区…";
                 var detected = await StmDevice.Inspect(o, token);
-                if (detected.SelectedKHz is int khz) FlashLine($"探针所选 SWD 频率 · {khz} kHz");
+                if (detected.SelectedKHz is int khz) FlashLine($"调试器所选 SWD 频率 · {khz} kHz");
                 FlashTarget.Text = detected.Label;
                 ToolTipService.SetToolTip(FlashTarget,detected.Label);
                 FlashLine(detected.Label, "成功");
@@ -146,10 +146,10 @@ public sealed partial class MainWindow
             if (!msp && flow?.Has(MspStep.Erase | MspStep.Write) == true)
             {
                 string connection = IsDsp ? plan.ConnectionInfo : string.Join("\n",
-                    new[] { plan.ConnectionInfo, o.Config, o.Probe.Length > 0 ? "SN " + o.Probe : "请只连接一支探针" }
+                    new[] { plan.ConnectionInfo, o.Config, o.Probe.Length > 0 ? "SN " + o.Probe : "请只连接一台调试器" }
                         .Where(s => s.Length > 0));
                 if (IsDsp) connection += "\n使用当前 TI 工具的默认 Flash 时钟设置，请确认与板卡相符。";
-                string caution = $"请核对实际芯片与探针。{(plan.Warning.Length > 0 ? plan.Warning : "仅执行所选步骤，写入前不会自动擦除。")}\n{connection}";
+                string caution = $"请核对实际芯片与调试器。{(plan.Warning.Length > 0 ? plan.Warning : "仅执行所选步骤，写入前不会自动擦除。")}\n{connection}";
                 if (!await ConfirmFlash($"{verb} · {plan.Target}", $"{caution.Trim()}\n\n{files}\n\n工具  {o.Tool}", "确认执行"))
                     throw new OperationCanceledException();
             }
@@ -209,7 +209,7 @@ public sealed partial class MainWindow
             FlashProgress.Value = 100;
             FlashPercent.Text = "100%";
             string result = op == FlashOperation.Identify && o.Backend == FlashBackend.JFlash
-                ? "连接测试通过 · 已释放探针" : verb + "完成";
+                ? "连接测试通过 · 已释放调试器" : verb + "完成";
             FlashStatus.Text = flow != null && MspWorkflow.Order.Count(flow.Has) > 1 ? $"已完成 · {MspWorkflow.Order.Count(flow.Has)} 步" : result;
             FlashLine($"{result} · {timer.Elapsed.TotalSeconds:F2} s", "成功");
             if (selfTest)

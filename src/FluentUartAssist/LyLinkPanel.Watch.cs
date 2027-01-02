@@ -12,19 +12,23 @@ internal sealed partial class LyLinkPanel
         var demo = Allow(Btn(imageFile == null ? "运行示例" : "模拟追踪", () => BeginTrace(true), "\uE768", "link"),
             !Tracing && !busy && (imageFile == null || watches.Count > 0));
         var run = Tracing ? Btn("停止追踪", () => StopTrace("用户已停止追踪"), "\uE71A") :
-            Allow(Btn("开始追踪", () => BeginTrace(false), "\uE768", "blue"), online && !busy && imageFile != null && watches.Count != 0);
+            Allow(Btn("开始追踪", () => BeginTrace(false), "\uE768", "blue"), online && !busy && (imageFile != null || ManualReady) && watches.Count != 0);
         var rate = Select("采样间隔", Periods.Select(ms => ms + " ms").ToArray(), Array.IndexOf(Periods, period),
             i => period = Periods[i], 110);
         rate.IsEnabled = !Tracing;
         var actions = H(7, rate, import);
         if (!Tracing) actions.Children.Add(demo);
         actions.Children.Add(run);
-        string filename = imageFile == null ? (watches.Count == 0 ? "尚未导入文件" : "内置示例 · 不使用目标板") :
+        string filename = imageFile == null && manualTarget != null ? (ManualReady ? "手动地址 · 只读" : "请重新核对地址") : imageFile == null ? (watches.Count == 0 ? "尚未导入文件" : "内置示例 · 不使用目标板") :
             $"{imageName}  ·  {imageFile.Symbols.Length:N0} 个可追踪标量";
         var source = simulation ? Badge("模拟数据", Gold, dark ? "493C24" : "FFF2D6", true) :
-            HardwareBusy ? Live("SWD") : Badge(online ? "已连接探针" : "离线", Muted, Bg, true);
+            HardwareBusy ? Live("SWD") : Badge(online ? "已连接调试器" : "离线", Muted, Bg, true);
         var label = Middle(V(5, H(10, T("变量追踪", 17, true), source), T(filename, 13, false, Muted)));
-        var top = Panel(tight ? V(9, label, Left(actions)) : Between(label, actions), 14);
+        var top = Panel(V(6, tight ? V(9, label, Left(actions)) : Between(label, actions),
+            H(5, Allow(Link("手动地址", AddKnownAddress), !Tracing && !busy),
+                Allow(Link("保存列表", () => WatchFile(true)), !Tracing && !busy && imageFile != null && watches.Count > 0),
+                Allow(Link("打开列表", () => WatchFile(false)), !Tracing && !busy && imageFile != null),
+                Link("实验对比", () => Experiments(false)))), 12);
         var note = Wrap("", 13, Muted);
         var elapsed = Small("");
         var add = Allow(Btn("添加变量", ChooseWatch, "\uE710", "link"), !Tracing && !busy && imageFile != null && watches.Count < 8);
@@ -156,7 +160,7 @@ internal sealed partial class LyLinkPanel
             string rateText = samples > 1 && lastTime > firstTime ? $"{(samples - 1) / (lastTime - firstTime):0.0} Hz" : "—";
             elapsed.Text = $"   {rateText}  ·  {samples:N0} 批";
             note.Text = series.Paused ? "曲线和数值已冻结" + (Tracing ? " · 仍在采样" : "") :
-                traceNote.Length > 0 ? traceNote : online ? "实机追踪将核对板上程序。" : "离线 · 可使用模拟追踪";
+                traceNote.Length > 0 ? traceNote : ManualReady ? "仅按地址读取，不校验固件。" : online ? "实机追踪将核对板上程序。" : "离线 · 可使用模拟追踪";
         });
         return Rows((-1, top), (-1, Anchor(Panel(rows, 13), 0, 12, 0, 12)), (1, Panel(area, 14)));
     }

@@ -15,10 +15,12 @@ internal sealed partial class LyLinkPanel
     private LyLinkFlashProgress? flashUpdate;
     private bool flashReal, flashExample, flashVerify, flashFailed;
     private string flashResult = "", flashIssue = "";
+    private LyLinkSectorResult[] flashResults = [];
     public bool FlashRunning => flashStop != null;
 
     private void ResetFlashStatus()
     {
+        flashResults = [];
         flashResult = "";
         flashFailed = flashVerify = false;
         flashUpdate = null;
@@ -31,7 +33,7 @@ internal sealed partial class LyLinkPanel
         var ranges = verify ? "" : SectorRanges(plan);
         var summary = new ScrollViewer { MaxHeight = 118, Content = FlashText(files) };
         var body = V(9, T($"{plan.Chip}  ·  {plan.Capacity / 1024} KiB", 17, true),
-            Wrap($"探针 {c.Hid.Serial}  ·  {RouteName}\n目标报告 {chip.Model}  ·  SWD {speed / 1000} kHz"),
+            Wrap($"调试器 {c.Hid.Serial}  ·  {RouteName}\n目标报告 {chip.Model}  ·  SWD {speed / 1000} kHz"),
             Rule(), T($"{flashFiles.Count} 个文件  ·  {plan.DataBytes:N0} B", 14, true), summary,
             Small(flashFiles.Count == 1 ? "文件 SHA-256" : "组合镜像 SHA-256"), FlashText(plan.Image.Digest, 12),
             T(verify ? "只比较镜像数据，跳过空洞" :
@@ -73,7 +75,7 @@ internal sealed partial class LyLinkPanel
         if (!flashReal) return "";
         if (flashExample) return "内置示例仅供模拟。";
         if (session == null) return "请先在顶部连接 LY-Link，然后在「调试接口」识别目标。";
-        if (listening) return "请先停止 UART / RTT 旁路监听。";
+        if (listening) return "请先停止 UART / RTT 数据监听。";
         if (Meter?.Tripped == true) return "过流保护已触发，请检查目标供电。";
         if (mcu == null) return "尚未识别 MCU，请在「调试接口」识别目标并核对型号。";
         if (LyLinkRoute.From(radio) is not { CanSend: true } || radio is { State: LyLinkWirelessState.Connected, PeerTarget: false })
@@ -121,7 +123,7 @@ internal sealed partial class LyLinkPanel
                     if (disposed || c != session) throw new IOException("控制连接已断开。");
                     var actual = c.Client.ReadWireless();
                     if (LyLinkRoute.From(actual) != route || actual.State == LyLinkWirelessState.Connected && !actual.PeerTarget)
-                        throw new IOException("当前目标链路已变化。");
+                        throw new IOException("当前目标连接已变化。");
                     if (c.HasMeter)
                     {
                         var power = c.Client.ReadMeter();
@@ -133,7 +135,7 @@ internal sealed partial class LyLinkPanel
                     token.ThrowIfCancellationRequested();
                     usb = LyLinkDapUsb.Open(c.Hid.Serial, 1800);
                     Guard();
-                    if (c.Client.ReadTargetInfo() != expected) throw new IOException("探针报告的 MCU 已变化，请重新识别。");
+                    if (c.Client.ReadTargetInfo() != expected) throw new IOException("调试器报告的 MCU 已变化，请重新识别。");
                     return LyLinkFlashSession.Open(plan, verify, usb, expected, clock, Guard, token);
                 });
                 token.ThrowIfCancellationRequested();
@@ -162,6 +164,29 @@ internal sealed partial class LyLinkPanel
             }));
             flashResult = $"{mode}{run}通过  ·  已校验 {flashUpdate?.VerifiedBytes:N0} B  ·  {elapsed.Elapsed.TotalSeconds:0.0} 秒" +
                 (real && !verify ? "  ·  请手动复位" : real ? "  ·  未写入" : "  ·  未访问目标板");
+            if (real && !verify && c != null && !disposed && !token.IsCancellationRequested && revision == targetRevision &&
+                await Dialog("完整校验通过", Sized(V(10, T($"{plan.Chip}  ·  {c.Hid.Serial}", 15, true),
+                Wrap("现在复位开发板会运行新程序，可能立即驱动外设。取消则保持原状态，稍后自行复位。", 13, Gold)), 394), "复位并运行"))
+            {
+                try
+                {
+                    await Task.Run(() =>
+                    {
+                        job.CheckCompletedTarget(token);
+                        token.ThrowIfCancellationRequested();
+                        if (session != c || disposed || revision != targetRevision) throw new IOException("连接已变化。");
+                        job.Dispose(); usb!.Dispose();
+                        token.ThrowIfCancellationRequested();
+                        if (session != c || disposed || revision != targetRevision) throw new IOException("连接已变化。");
+                        c.Client.ResetTarget();
+                    });
+                    flashResult = flashResult.Replace("请手动复位", "已请求复位，请确认运行状态");
+                }
+                catch (Exception reset)
+                {
+                    flashResult = flashResult.Replace("请手动复位", "未确认复位，请先检查开发板。") + reset.Message;
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -174,6 +199,7 @@ internal sealed partial class LyLinkPanel
         }
         finally
         {
+            flashResults = job?.Results.ToArray() ?? [];
             try { await Task.Run(() => { try { job?.Dispose(); } finally { usb?.Dispose(); } }); }
             catch (Exception ex) { flashFailed = true; flashResult += " · 释放调试接口失败，" + ex.Message; }
             finally { if (real) MainWindow.FlashLease.Release(); }

@@ -22,19 +22,36 @@ public sealed record LyLinkJob
     public string Algorithm { get; }
     public uint Base => ReadUInt32LittleEndian(code.AsSpan(48));
     public uint Capacity => ReadUInt32LittleEndian(code.AsSpan(52));
+    public uint? BoardCapacity { get; init; }
+    public uint EffectiveCapacity => BoardCapacity ?? Capacity;
     public FlashBlock[] Regions { get; init; }
     public int RegionCount => Regions.Length;
     public uint RunLimit { get; init; }
     public LyLinkJobSerial? A { get; init; }
     public LyLinkJobSerial? B { get; init; }
+    public int PackageBytes => Header + code.Length + Regions.Sum(r => r.Data.Length);
+    public string AlgorithmSha256 => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(code));
+
+    // Reuse an operator-approved algorithm without retaining any production inputs, names or counters.
+    public LyLinkJob NewProject()
+    {
+        if (!Editable) throw new InvalidDataException(Mode);
+        return new("NewJob", Algorithm, code.ToArray(), Standard, 0, false, []);
+    }
+
     public bool AutoFlash => (flags & 64) != 0;
     public bool Editable => !reserved && (flags & ~0x100u) == Standard && extra <= 1 &&
         A?.Step is null or 0 or 1 && B?.Step is null or 0 or 1;
     public bool CanDeploy => Editable && Problem() == null;
     public string Mode => Editable ? "扇区擦除 · 写后校验 · 软件复位 · 4 MHz" :
         (AutoFlash ? "自动触发 · " : "") + $"未支持的配置 0x{flags:X8}，仅预览";
+    public string SerialDescription(bool second)
+    {
+        var sn = second ? B : A;
+        return sn == null ? "关闭" : Editable ? sn.ToString() : $"0x{sn.Address:X8} · 配置未确认";
+    }
     public string Summary => string.Join("\n", new[] { $"{Name}  ·  {Algorithm}  ·  {(RunLimit == 0 ? "不限次" : $"限 {RunLimit} 次")}", Mode }
-        .Concat(Regions.Select((r, i) => $"{i + 1:D2}    {r}")).Append($"SN A   {A?.ToString() ?? "关闭"}\nSN B   {B?.ToString() ?? "关闭"}"));
+        .Concat(Regions.Select((r, i) => $"{i + 1:D2}    {r}")).Append($"SN A   {SerialDescription(false)}\nSN B   {SerialDescription(true)}"));
 
     LyLinkJob(string name, string algorithm, byte[] code, uint flags, uint extra, bool reserved, FlashBlock[] regions)
     {
@@ -96,19 +113,23 @@ public sealed record LyLinkJob
         if (string.IsNullOrWhiteSpace(Name) || Name.Any(char.IsControl) || Utf8.GetByteCount(Name) > 31)
             return "工程名不能为空或含控制字符，UTF-8 最多 31 字节。";
         if (Regions.Length is < 1 or > 4) return "请添加 1–4 个连续数据分区。";
+        if (EffectiveCapacity == 0 || EffectiveCapacity > Capacity)
+            return "开发板 Flash 容量应为正数且不超过算法上限。";
         long end = Base, size = Header + code.Length;
         foreach (var r in Regions.OrderBy(r => r.Address))
         {
-            if (r.Address < end || r.Data.Length == 0 || (long)r.Address + r.Data.Length > (long)Base + Capacity)
+            if (r.Address < end || r.Data.Length == 0 || (long)r.Address + r.Data.Length > (long)Base + EffectiveCapacity)
                 return $"0x{r.Address:X8} 处分区重叠、为空或超出算法地址范围。";
             end = r.End; size += r.Data.Length;
         }
         if (size > MaxLength) return "工程超出支持的大小。";
+        // Do not interpret an unknown format as two 32-bit counters. These packages cannot be exported or deployed.
+        if (!Editable) return null;
         if (A != null && B?.Address == A.Address) return "两组序列号地址不能相同。";
         foreach (var sn in new[] { A, B })
         {
             if (sn == null) continue;
-            if (sn.Address % 4 != 0 || sn.Address < Base || (long)sn.Address + 4 > (long)Base + Capacity)
+            if (sn.Address % 4 != 0 || sn.Address < Base || (long)sn.Address + 4 > (long)Base + EffectiveCapacity)
                 return "序列号需位于算法范围内并按 4 字节对齐。";
             if (RunLimit > 0 && ((long)sn.Initial + (RunLimit - 1L) * sn.Step) is < 0 or > uint.MaxValue)
                 return "序列号在指定次数内会溢出。";

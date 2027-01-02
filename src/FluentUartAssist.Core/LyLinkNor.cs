@@ -34,6 +34,12 @@ public sealed class LyLinkNor(Func<byte[], byte[]> transfer)
         return new(0xEF4000 | id[3], 1 << id[3]);
     }
 
+    public byte[] Status(LyLinkNorPart part)
+    {
+        if (Identify() != part) throw new IOException("芯片标识已变化，请重新识别。");
+        return [Tx(0x05, 0)[1], Tx(0x35, 0)[1], Tx(0x15, 0)[1]];
+    }
+
     void Check(LyLinkNorPart part)
     {
         if (Identify() != part) throw new IOException("芯片标识已变化，请重新识别并备份。");
@@ -162,6 +168,7 @@ public sealed class LyLinkNorSample
         {
             case 0x9F: return [0, 0xEF, 0x40, 0x15];
             case 5: result[1] = enabled ? (byte)2 : (byte)0; break;
+            case 0x35: case 0x15: break;
             case 6: enabled = true; break;
             case 4: enabled = false; break;
             case 3: data.AsSpan(offset, result.Length - 4).CopyTo(result.AsSpan(4)); break;

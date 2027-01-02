@@ -156,7 +156,7 @@ internal sealed partial class LyLinkPanel
         }
         var side = Panel(library, 13);
         var layout = V(10, BusHeader(spiState), tight ? V(10, main, side) : BusFields((1.58, main), (1, side)), BusResult(spiState));
-        if (!BusRunning) layout.Children.Add(BusHistory(spiState));
+        if (!BusRunning) { layout.Children.Add(BusPlanPanel(spiState)); layout.Children.Add(BusHistory(spiState)); }
         return layout;
     }
 }

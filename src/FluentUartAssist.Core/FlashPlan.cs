@@ -129,7 +129,7 @@ public sealed partial class FlashPlan : IDisposable
             if (o.Slots == 0 && Blocks.Length > 0 && Blocks[0].Address == StmFlash.Start &&
                 (steps & (MspStep.Write | MspStep.Erase)) != 0)
                 Warning = "APP 从 0x08000000 开始，将操作首扇区。若板上有独立 BOOT，请取消并核对固件地址。\n" + Warning;
-            Details.Add(Target + (o.Probe.Length == 0 ? " · 请仅连接一个探针" : $" · SN {o.Probe}"));
+            Details.Add(Target + (o.Probe.Length == 0 ? " · 请仅连接一个调试器" : $" · SN {o.Probe}"));
         }
     }
 

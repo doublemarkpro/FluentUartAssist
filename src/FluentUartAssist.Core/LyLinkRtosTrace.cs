@@ -64,7 +64,7 @@ public sealed partial class LyLinkRtos
         int count = 0;
         foreach (var row in rows)
         {
-            if (++count > Capacity || !ValidName(row.Name)) throw new InvalidDataException("调度区间数量或任务名无效。");
+            if (++count > Capacity || !ArchiveName(row.Name)) throw new InvalidDataException("调度区间数量或任务名无效。");
             // The fixed prefix keeps untrusted, printable task names literal in spreadsheet software.
             string name = row.IsGap ? "" : "\"Task:" + row.Name.Replace("\"", "\"\"") + "\"";
             string id = row.IsGap ? "" : row.TaskId.ToString(CultureInfo.InvariantCulture);
@@ -85,14 +85,16 @@ public sealed partial class LyLinkRtos
     {
         if (csv.Length > MaxCsvBytes) throw new InvalidDataException("Trace CSV 超过 4 MiB。");
         using var reader = new StringReader(csv.TrimStart('\uFEFF'));
-        if (reader.ReadLine() != Header) throw new InvalidDataException("请选择由 FluentBench 导出的 RTOS Trace CSV。");
+        var header = reader.ReadLine();
+        if (header == SimpleHeader) return OpenSimple(reader);
+        if (header != Header) throw new InvalidDataException("请选择完整记录或官网三列文件 start_us,end_us,task。");
         var capture = new LyLinkRtos { IsArchive = true };
         LyLinkRtosInterval? previous = null;
         while (reader.ReadLine() is { } line)
         {
             if (capture.Count >= Capacity) throw new InvalidDataException("Trace CSV 超过 20,000 行。");
             InvalidDataException Bad() => new($"Trace CSV 第 {capture.Count + 2} 行无效，检查字段、事件序号及时间连续性。");
-            if (line.Length is 0 or > 200) throw Bad();
+            if (line.Length is 0 or > 256) throw Bad();
             string[] cells = line.Split(',');
             if (cells.Length != 8 || !PositiveOrZero(cells[0], out long segment) || segment is < 1 or > int.MaxValue ||
                 !Number(cells[1], out uint sequence) || !PositiveOrZero(cells[2], out long start) ||
@@ -104,6 +106,7 @@ public sealed partial class LyLinkRtos
                 "Sequence" => LyLinkRtosGap.Sequence,
                 "Transport" => LyLinkRtosGap.Transport,
                 "Invalid" => LyLinkRtosGap.Invalid,
+                "Unrecorded" => LyLinkRtosGap.Unrecorded,
                 "Restart" => LyLinkRtosGap.Restart,
                 _ => throw Bad()
             };
@@ -115,7 +118,7 @@ public sealed partial class LyLinkRtos
                 string field = cells[6];
                 if (!field.StartsWith("\"Task:", StringComparison.Ordinal) || !field.EndsWith('"') || field.Length < 7) throw Bad();
                 name = field[6..^1].Replace("\"\"", "\"");
-                if (!ValidName(name) || field[6..^1] != name.Replace("\"", "\"\"")) throw Bad();
+                if (!ArchiveName(name) || field[6..^1] != name.Replace("\"", "\"\"")) throw Bad();
             }
             else if (cells[5] != "" || cells[6] != "" || gap == LyLinkRtosGap.Sequence && missing == 0 ||
                      gap == LyLinkRtosGap.Restart && (start != end || missing != 0)) throw Bad();

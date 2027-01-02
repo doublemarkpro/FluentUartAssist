@@ -46,7 +46,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     private bool PortBusy => session?.Device.Port is string port && IsPortInUse?.Invoke(port) == true;
     internal bool UsesSharedPins(string port) =>
         session?.Device.Port is string current && string.Equals(current, port, StringComparison.OrdinalIgnoreCase)
-        && (PinsInUse || NorRunning && norReal || LogicRunning || BusRunning && busPage == 14 && spiState.Real ||
+        && (PinsInUse || NorRunning && (norReal || fatScanning) || LogicRunning || BusRunning && busPage == 14 && spiState.Real ||
             busy && page is 15 or 16);
     public bool RequiresWait => Maintaining || TuneRunning || MemoryRunning || FaultBusy ||
         BusRunning || PinsInUse || NorRunning || LogicRunning || modal || McuFlashRunning || OfflineDeviceBusy || FlashRunning;
@@ -60,7 +60,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
     readonly List<Action> refresh = [];
     LyLinkDevice[] devices = [];
     Connection? session;
-    LyLinkHistory history = new();
+    LyLinkHistory history = new(300);
     LyLinkFrame? last;
     LyLinkMeter? Meter => last?.Meter;
     Task polling = Task.CompletedTask;
@@ -76,6 +76,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     public LyLinkPanel()
     {
+        ReadDisplayChoices();
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         ActualThemeChanged += (_, _) => Render();
@@ -144,18 +145,18 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         {
             busy = true;
             await polling;
-            if (!disposed) End("已释放 Control HID，探针供电保持不变。");
+            if (!disposed) End("已断开 USB 监听，调试器供电保持不变。");
             busy = false;
             Render();
             return;
         }
-        if (devices.ElementAtOrDefault(selected) is not { } device) { Warn("请先选择一台探针。"); return; }
-        if (IsClaimed?.Invoke(device.Serial) == true) { Warn("此探针已在另一个会话连接。"); return; }
+        if (devices.ElementAtOrDefault(selected) is not { } device) { Warn("请先选择一台调试器。"); return; }
+        if (IsClaimed?.Invoke(device.Serial) == true) { Warn("此调试器已在另一个会话连接。"); return; }
         busy = true;
         ActiveSerial = device.Serial;
         StateChanged?.Invoke();
         error = "";
-        hint = "正在连接并同步采样…";
+        hint = "正在连接并读取采样…";
         Render();
         try
         {
@@ -165,12 +166,13 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
             if (IsClaimed?.Invoke(c.Hid.Serial) == true)
             {
                 c.Dispose();
-                throw new IOException("此探针已在另一个会话连接。");
+                throw new IOException("此调试器已在另一个会话连接。");
             }
             session = c;
             ResetChannels();
             ActiveSerial = c.Hid.Serial;
-            history = new();
+            knownIds.Add(c.Hid.Serial);
+            history = new(300);
             target = "";
             lost = 0;
             last = c.First;
@@ -205,7 +207,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
 
     void OnTimer(object? sender, object e)
     {
-        if (NorRunning && page == 17 && !disposed)
+        if (NorRunning && page is 17 or 18 && !disposed)
             foreach (var update in refresh) update();
         if (disposed || busy || !polling.IsCompleted) return;
         if (session == null)
@@ -252,7 +254,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
             if (frame.Lost != 0)
             {
                 lost += frame.Lost;
-                Log("缺采", $"探针报告丢失 {frame.Lost} 点。");
+                Log("缺采", $"调试器报告丢失 {frame.Lost} 点。");
                 redraw |= page == 4;
             }
             last = frame;
@@ -264,7 +266,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         {
             if (!disposed && session == current)
             {
-                End("读取中断，已释放探针 · " + e.Message, true);
+                End("读取中断，已释放调试器 · " + e.Message, true);
                 Render();
             }
         }
@@ -340,11 +342,11 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         var (title, help) = kind switch
         {
             LyLinkControl.Limit => ("调整过流阈值", "请确认目标允许的最大电流。提高阈值会降低保护灵敏度。"),
-            LyLinkControl.Rate => ("设置采样率", "更改探针采样率会影响同时使用它的其他程序。"),
+            LyLinkControl.Rate => ("设置采样率", "更改调试器采样率会影响同时使用它的其他程序。"),
             LyLinkControl.Off => ("关闭目标供电", "目标板可能立即断电，运行中的调试和写入会中断。"),
             LyLinkControl.On => ("开启目标供电", "将开启 3.3 V 输出。请先核对接线并确认没有其他电源同时供电。"),
             LyLinkControl.Restore => ("解除过流保护", "该操作可能恢复 3.3 V 输出。请先排除短路或过载，并确认目标没有其他供电。"),
-            _ => ("清零累计电量", "将清除探针中的累计电量，操作无法撤销。")
+            _ => ("清零累计电量", "将清除调试器中的累计电量，操作无法撤销。")
         };
         var body = V(12, T("LY-Link  ·  " + c.Hid.Serial, 14, true), Wrap(help, 14, Ink));
         if (kind is LyLinkControl.On or LyLinkControl.Restore && m.LimitMa is null or 0)
@@ -367,7 +369,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
             };
             body.Children.Add(edit);
         }
-        if (!await Dialog(title, body, edit == null ? title : "应用到探针") || c != session || disposed) return;
+        if (!await Dialog(title, body, edit == null ? title : "应用到调试器") || c != session || disposed) return;
         int number = 0;
         if (edit != null)
         {
@@ -412,6 +414,7 @@ internal sealed partial class LyLinkPanel : UserControl, IDisposable
         maintenanceStop?.Cancel();
         IsPortInUse = null;
         CancelTune();
+        SaveDisplayChoices();
         DisposeRtos();
         CancelMemory();
         CancelBus();

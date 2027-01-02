@@ -38,6 +38,7 @@ internal sealed partial class LyLinkPanel
         {
             if (!BusIdle || state.Real == (i == 1)) return;
             state.Real = i == 1;
+            state.ReadBack = false;
             state.Note = error = "";
             if (!spi) { i2cScanResult = null; i2cScanConnection = null; }
             Render();
@@ -47,7 +48,7 @@ internal sealed partial class LyLinkPanel
         var header = V(7, Between(title, mode), Wrap(BusPins(spi), 13));
         if (BusRunning && busPage == state.Page)
         {
-            var line = T("等待探针应答…", 13, true, Blue);
+            var line = T("等待调试器应答…", 13, true, Blue);
             var data = Mono("", 13);
             var stop = Btn("停止", CancelBus, "\uE71A", "red");
             header.Children.Add(Between(V(4, line, data), stop));
@@ -83,6 +84,7 @@ internal sealed partial class LyLinkPanel
         if (item.Error != "") card.Children.Add(Wrap(item.Error, 13, Red));
         if (item.Command.TxHex.Length > 0) card.Children.Add(BusBytes(state, "TX", item.Command.TxHex, Muted));
         if (item.Rx.Length > 0) card.Children.Add(BusBytes(state, "RX", item.RxHex, Blue));
+        if (item.Command.Kind != LyLinkBusKind.Scan && item.Rx.Length > 0 && !BusRunning) BusInspect(card, state, item);
         if (state == spiState && item.Rx.Length > 0)
         {
             string ascii = new(item.Rx.Select(b => b is >= 32 and <= 126 ? (char)b : '·').ToArray());
@@ -139,7 +141,11 @@ internal sealed partial class LyLinkPanel
                         body.Children.Add(T(role, 13, true, Blue));
                         body.Children.Add(new ScrollViewer { Content = data, MaxHeight = 112 });
                     }
-                    await Dialog("操作详情", body);
+                    if (entry.Command.Kind != LyLinkBusKind.Scan && entry.Rx.Length > 0)
+                    {
+                        if (await Dialog("操作详情", body, "作为对比基准")) { state.Baseline = entry; Render(); }
+                    }
+                    else await Dialog("操作详情", body);
                 }
                 var button = Allow(Btn("", Details, "", "flat", "查看操作详情 · " + entry.Command.Label), BusIdle);
                 button.HorizontalAlignment = button.HorizontalContentAlignment = HorizontalAlignment.Stretch;

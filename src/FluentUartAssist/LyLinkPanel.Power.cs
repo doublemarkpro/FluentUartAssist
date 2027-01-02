@@ -9,8 +9,11 @@ namespace FluentUartAssist;
 
 internal sealed partial class LyLinkPanel
 {
-    private static readonly double[] PowerDurations = [.1, .25, .5, 1, 2, 5, 10, 20, 30, 60];
-    private readonly Lazy<LyLinkSample[]> powerDemoData = new(LyLinkPowerAnalysis.Demo);
+    private static readonly double[] PowerDurations = [.1, .25, .5, 1, 2, 5, 10, 20, 30, 60, 120, 300];
+    private readonly Lazy<LyLinkSample[]> powerDemoData = new(() => LyLinkPowerAnalysis.Demo(300));
+    private bool powerLog;
+    private double powerCapacity = 1000;
+    private readonly List<double> powerMarks = [];
     private IReadOnlyList<LyLinkSample>? powerSource;
     private int powerScale = 6;
     private double powerOffset;
@@ -23,7 +26,7 @@ internal sealed partial class LyLinkPanel
         powerPickB = powerSelection = false;
     }
 
-    private static string PowerDurationLabel(double duration) => duration < 1 ? $"{duration * 1000:0} ms" : $"{duration:0} 秒";
+    private static string PowerDurationLabel(double duration) => duration >= 120 ? $"{duration / 60:0} 分钟" : duration < 1 ? $"{duration * 1000:0} ms" : $"{duration:0} 秒";
 
     private FrameworkElement PowerAnalyzerPage()
     {
@@ -34,6 +37,7 @@ internal sealed partial class LyLinkPanel
         if (!ReferenceEquals(data, powerSource))
         {
             powerSource = data;
+            powerMarks.Clear();
             powerOffset = 0;
             ClearMeasurement();
         }
@@ -81,6 +85,19 @@ internal sealed partial class LyLinkPanel
         var channels = Segments(["电流", "电压", "功率"], channel, i => { channel = i; Render(); });
         var extent = Small("");
         var chart = new LyLinkPlot { MinHeight = tall ? 255 : 205 };
+        chart.Logarithmic = powerLog && channel == 0;
+        chart.Marks = powerMarks;
+        chart.Range = (start, finish) =>
+        {
+            var range = LyLinkPowerAnalysis.Slice(data, start, finish);
+            if (range.Length < 2) return;
+            Pin();
+            powerA = range[0];
+            powerB = range[^1];
+            powerPickB = false;
+            powerSelection = true;
+            Render();
+        };
         chart.Zoom = (step, pos) => Zoom(powerScale - step, pos);
         chart.Mark = (time, tolerance) =>
         {
@@ -98,18 +115,38 @@ internal sealed partial class LyLinkPanel
         if (connected)
             chartBody.Children.Add(Cols((1, Reading("实时电流", 0)), (1, Reading("实时电压", 1)), (1, Reading("实时功率", 2))));
         else if (demo)
-            chartBody.Children.Add(Wrap(online ? "探针未提供功耗读数，当前展示模拟波形。" :
-                "离线示例含两处缺采。连接带功耗传感器的探针后切换到实测数据。", 13));
-        else chartBody.Children.Add(Wrap("探针已断开。当前保留上次会话的样本，重新连接前请先导出。", 13));
+            chartBody.Children.Add(Wrap(online ? "LY-Link 未提供功耗读数，当前展示模拟波形。" :
+                "离线示例含两处缺采。连接带功耗传感器的 LY-Link 后切换到实测数据。", 13));
+        else chartBody.Children.Add(Wrap("LY-Link 已断开。当前保留上次会话的样本，重新连接前请先导出。", 13));
         chartBody.Children.Add(controls);
+        var axis = Allow(Btn(powerLog && channel == 0 ? "对数电流" : "线性刻度", () =>
+        {
+            powerLog = !powerLog;
+            Render();
+        }, "", "flat", "切换电流刻度，保留零点和反向电流"), channel == 0);
+        var mark = Btn("添加标记", () =>
+        {
+            if (data.Count == 0) return;
+            var point = powerA ?? data[^1];
+            Pin();
+            if (!powerMarks.Contains(point.Seconds)) powerMarks.Add(point.Seconds);
+            Render();
+        }, "", "flat", "记录游标 A 的时间，尚未设置游标时标记最新读数");
+        mark.IsEnabled = powerMarks.Count < 12;
+        var tools = H(5, axis, mark,
+            Allow(Link("清除标记", () => { powerMarks.Clear(); Render(); }), powerMarks.Count != 0));
+        chartBody.Children.Add(Between(tools, Link("保存图片", () => SavePowerPlot(chart, demo))));
         chartBody.Children.Add(chart);
+        if (powerMarks.Count > 0) chartBody.Children.Add(Wrap(string.Join("    ",
+            powerMarks.Select((time, i) => $"M{i + 1}  {time:0.######} s")), 12));
+        if (chart.Logarithmic) chartBody.Children.Add(Wrap("对称对数刻度保留零点与负值。读数和统计仍使用原始电流。", 12));
         chartBody.Children.Add(navigator);
 
         var selectMarker = Segments(["定位 A", "定位 B"], powerPickB ? 1 : 0,
             i => { powerPickB = i == 1; Render(); });
         var markerActions = H(4, selectMarker, Allow(Link("清除", () => { ClearMeasurement(); Render(); }),
             powerA != null || powerB != null));
-        chartBody.Children.Add(Between(Small("滚轮缩放，单击曲线放置游标"), markerActions));
+        chartBody.Children.Add(Between(Small("拖动框选，单击放游标，滚轮缩放"), markerActions));
         string MarkerText(LyLinkSample? sample) => sample is { } point
             ? $"{point.Seconds:0.######} s   {ReadingText(ValueAt(point))}" : "未设置";
         bool pair = powerA.HasValue && powerB.HasValue;
@@ -163,6 +200,9 @@ internal sealed partial class LyLinkPanel
         statistics.Children.Add(summary);
         statistics.Children.Add(H(5, save, report));
 
+        var battery = T("—", 16, true, Blue);
+        var estimate = V(6, Between(T("估算续航", 15, true), Link($"{powerCapacity:G6} mAh", EditPowerBattery)),
+            battery, Wrap("按所选区间的平均净电流估算，假设负载不变。不含缺采、转换损耗或电池衰减。", 12));
         void UpdateView()
         {
             double end = End();
@@ -173,6 +213,9 @@ internal sealed partial class LyLinkPanel
                 ? LyLinkPowerAnalysis.Slice(data, left.Seconds, right.Seconds) : view;
             stats = LyLinkPowerAnalysis.Measure(samplesToSave, channel);
             save.IsEnabled = report.IsEnabled = stats != null;
+            var hours = stats == null ? null : LyLinkPowerAnalysis.Hours(stats, powerCapacity);
+            battery.Text = hours == null ? "需有正向净电流" :
+                hours >= 48 ? $"约 {hours / 24:G4} 天" : $"约 {hours:G4} 小时";
             minimum.Text = stats != null ? ReadingText(stats.Minimum) : "—";
             maximum.Text = stats != null ? ReadingText(stats.Maximum) : "—";
             average.Text = stats?.Mean is { } mean ? ReadingText(mean) : "—";
@@ -212,9 +255,43 @@ internal sealed partial class LyLinkPanel
         });
         var plot = Panel(chartBody, 14);
         var body = tight ? (FrameworkElement)V(11, plot, Cols((1, Anchor(Panel(statistics, 14), 0, 0, 10)),
-            (1, Panel(markers, 14)))) : Cols((1, Anchor(plot, 0, 0, 12)),
-                (-1, Sized(V(12, Panel(statistics, 14), Panel(markers, 14)), 254)));
+            (1, V(10, Panel(markers, 14), Panel(estimate, 14))))) : Cols((1, Anchor(plot, 0, 0, 12)),
+                (-1, Sized(V(12, Panel(statistics, 14), Panel(markers, 14), Panel(estimate, 14)), 254)));
         return connected ? V(12, body, Controls(false)) : body;
+    }
+
+    private async void EditPowerBattery()
+    {
+        if (modal || disposed) return;
+        var capacity = new TextBox { Header = "可用容量（mAh）", MaxLength = 10, Text = powerCapacity.ToString() };
+        if (!await Dialog("估算电池续航", Sized(V(10, capacity,
+            Wrap("仅影响此处的估算，不改变 LY-Link 的供电设置。", 13)), 320), "应用") || disposed) return;
+        if (!double.TryParse(capacity.Text, out double value) || value is not (>= .01 and <= 1000000))
+        { Warn("请输入 0.01 至 1000000 mAh。"); return; }
+        powerCapacity = value;
+        Render();
+    }
+
+    private async void SavePowerPlot(LyLinkPlot plot, bool demo)
+    {
+        if (disposed || modal || XamlRoot == null) return;
+        modal = true;
+        try
+        {
+            byte[] snapshot = plot.Png();
+            var picker = new FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId)
+            {
+                SuggestedFileName = $"LY-Link-{(demo ? "SIM" : "Power")}-{DateTime.Now:yyyyMMdd-HHmmss}",
+                DefaultFileExtension = ".png"
+            };
+            picker.FileTypeChoices.Add("波形图片", new[] { ".png" });
+            if (await picker.PickSaveFileAsync() is not { Path: string path } || disposed) return;
+            if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) throw new IOException("请选择 .png 文件。");
+            await File.WriteAllBytesAsync(path, snapshot);
+            Log("导出", "已保存功耗波形 · " + Path.GetFileName(path));
+        }
+        catch (Exception ex) { if (!disposed) Warn(ex.Message); }
+        finally { modal = false; }
     }
 
     private async void ExportPower(LyLinkSample[] snapshot, LyLinkPowerStats? stats, bool demo)

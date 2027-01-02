@@ -44,7 +44,7 @@ public class LyLinkScopeTests
     {
         var scope = Scope();
         scope.Push(Encoding.ASCII.GetBytes(new string('2', 1100)), 0);
-        scope.Push("\nNaN\n-Infinity\n1e999\n1,2,3,4,5,6,7,8,9\n1,,2\n3,\n\0\n"u8, 0);
+        scope.Push("\nNaN\n-Infinity\n1e999\n1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17\n1,,2\n3,\n\0\n"u8, 0);
         Assert.Equal(8, scope.InvalidLines);
         Assert.Equal(0, scope.Count);
         scope.Push("1 2 3 4 5 6 7 8\n"u8, 0);

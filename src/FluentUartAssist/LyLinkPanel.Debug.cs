@@ -23,13 +23,19 @@ internal sealed partial class LyLinkPanel
         clock.IsEnabled = !HardwareBusy && !busy;
         FrameworkElement Field(string key, string value) => V(5, Small(key), Mono(value, 15, Ink));
         var header = V(15, tight ? V(10, title, Left(commands)) : Between(title, commands), Rule(),
-            Cols((1, Field("探针序列号", session?.Hid.Serial ?? "—")),
+            Cols((1, Field("调试器序列号", session?.Hid.Serial ?? "—")),
                  (1, Field("DAP 产品", dap?.Product ?? "—")),
-                 (.8, Field("探针固件", string.IsNullOrWhiteSpace(dap?.Version) ? "—" : dap.Version)),
+                 (.8, Field("调试器固件", string.IsNullOrWhiteSpace(dap?.Version) ? "—" : dap.Version)),
                  (.75, Field("最大包长", dap == null ? "—" : $"{dap.Size} B")),
                  (-1, V(3, Small("SWD 时钟"), clock))));
-        string note = online ? debugNote.Length > 0 ? debugNote : "点击「检测接口」验证探针和调试接口是否匹配。" :
+        string note = online ? debugNote.Length > 0 ? debugNote : "点击「检测接口」验证调试器和调试接口是否匹配。" :
             "请先在顶部连接 LY-Link。未连接时也可以在「变量追踪」导入 ELF 或运行示例。";
+        FrameworkElement Stage(string title, bool ok, string pending) => V(5, Small(title),
+            T(ok ? "已确认" : pending, 13, true, ok ? Green : Muted));
+        header.Children.Add(Cols((1, Stage("01   USB 连接", online, "请连接")),
+            (1, Stage("02   调试接口", dap != null, "请检测")),
+            (1, Stage("03   SWD 通信", mcu != null, "待识别")),
+            (1, Stage("04   芯片型号", !string.IsNullOrWhiteSpace(mcu?.Model) && mcu.Model != "Cortex-M", "待核对"))));
         header.Children.Add(Box(Wrap(note, 13, Ink), Bg, 12));
         var openTrace = Btn("变量追踪", () => { page = 6; Render(); }, "\uE9D9", "link", "前往变量追踪");
         var board = V(14, Between(H(9, T("目标 MCU", 17, true),
@@ -40,7 +46,7 @@ internal sealed partial class LyLinkPanel
                  (1, Field("SRAM 起始地址", mcu == null ? "—" : $"0x{mcu.RamStart:X8}")),
                  (.8, Field("SRAM 容量", mcu == null ? "—" : $"{mcu.RamSize:N0} B"))));
         var notices = V(9, H(9, I("\uE946", 16, Blue), T("接口使用说明", 15, true)),
-            Wrap("检测接口只查询探针信息，完成后立即释放。识别目标和追踪会使用 SWD，请先关闭占用调试口的 IDE 或下载工具。", 13),
+            Wrap("检测接口只查询调试器信息，完成后立即释放。识别目标和追踪会使用 SWD，请先关闭占用调试口的 IDE 或下载工具。", 13),
             Wrap("追踪期间由当前会话独占调试口，停止后自动释放。连接失败时请检查 WinUSB 驱动、目标供电和 SWD 接线。", 13));
         return V(12, Panel(header, 18), Panel(board, 18), Panel(notices, 17));
     }

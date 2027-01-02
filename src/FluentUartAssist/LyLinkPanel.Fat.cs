@@ -14,7 +14,7 @@ internal sealed partial class LyLinkPanel
     string fatPath = "", fatOffset = "", fatFilter = "", fatStatus = "";
     bool fatFirst = true;
     int fatPageIndex;
-    bool FatIdle => !disposed && page == 18 && !modal;
+    bool FatIdle => !disposed && page == 18 && !modal && !busy && !NorRunning;
 
     static string FatSize(int bytes) => bytes switch
     {
@@ -25,6 +25,7 @@ internal sealed partial class LyLinkPanel
 
     void FatUse(LyLinkFatImage? image, string path = "")
     {
+        fileHints = [];
         fatFirst = false;
         fatImage = image;
         fatPath = path;
@@ -62,10 +63,8 @@ internal sealed partial class LyLinkPanel
             error = "";
             fatStatus = "正在核对引导扇区、分配表与目录…";
             Render();
-            var image = await Task.Run(() => LyLinkFatImage.Open(path, offset));
-            if (disposed) return;
-            FatUse(image, path);
-            Log("文件", $"已打开 {Path.GetFileName(path)} · FAT{image.FatBits} · {image.FileCount:N0} 个文件");
+            var bytes = await Task.Run(() => FirmwareFile.ReadLimited(path, LyLinkFatImage.MaxBytes));
+            await OpenFatBytes(bytes, path, offset);
         }
         catch (Exception e)
         {
@@ -163,7 +162,9 @@ internal sealed partial class LyLinkPanel
                 Wrap($"{entry.Length:N0} B   ·   起始簇 {entry.FirstCluster}   ·   {entry.Modified?.ToString("yyyy-MM-dd HH:mm:ss") ?? "时间未知"}", 13),
                 Between(note, modes), Box(new ScrollViewer { Content = preview, MaxHeight = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, Bg, 10),
                 Small("完整文件 SHA-256"), digest, Wrap("另存为新文件并回读核对。未知文件类型默认使用 .bin。", 12));
-            if (await Dialog("文件预览", Sized(body, 396), "导出…")) FatExport(image, entry);
+            if (Path.GetExtension(entry.Name).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp")
+                PreviewFatImage(image, entry, body);
+            if (await Dialog("文件预览", Sized(new ScrollViewer { Content = body, MaxHeight = 475 }, 396), "导出…")) FatExport(image, entry);
         }
         catch (Exception e) { Warn("文件预览失败。" + e.Message); }
     }
@@ -222,15 +223,18 @@ internal sealed partial class LyLinkPanel
         var trail = Cols((-1, Anchor(H(3,
             Allow(Btn("", () => MoveTo(1), "\uE80F", "flat", "根目录"), fatTrail.Count > 1),
             Allow(Btn("", () => MoveTo(fatTrail.Count - 1), "\uE74A", "flat", "上一级"), fatTrail.Count > 1)), 0, 0, 6)), (1, path));
-        var filter = new TextBox { PlaceholderText = "查找当前目录", Text = fatFilter, Width = tight ? 150 : 205, MaxLength = 255 };
-        AutomationProperties.SetName(filter, "筛选当前目录中的名称");
+        var filter = new TextBox { PlaceholderText = fatEverywhere ? "查找整个卷" : "查找当前目录", Text = fatFilter, Width = tight ? 150 : 205, MaxLength = 255 };
+        AutomationProperties.SetName(filter, "按名称查找文件与目录");
         var list = V(5);
         FrameworkElement Columns(FrameworkElement name, FrameworkElement size, FrameworkElement modified, FrameworkElement action) =>
             tight ? Cols((1, name), (-1, Sized(size, 83)), (-1, Sized(action, 62))) :
                     Cols((1, name), (-1, Sized(size, 98)), (-1, Sized(modified, 146)), (-1, Sized(action, 118)));
         void RefreshList()
         {
-            var matches = folder.Children.Where(e => e.Name.Contains(fatFilter.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            bool all = fatEverywhere && fatFilter.Trim().Length != 0;
+            var matches = all ? image.Find(fatFilter.Trim()).ToArray() : folder.Children
+                .Where(e => e.Name.Contains(fatFilter.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(e => new LyLinkFatHit(e, [])).ToArray();
             int pages = Math.Max(1, (matches.Length + perPage - 1) / perPage);
             fatPageIndex = Math.Clamp(fatPageIndex, 0, pages - 1);
             list.Children.Clear();
@@ -241,16 +245,22 @@ internal sealed partial class LyLinkPanel
             }
             list.Children.Add(Columns(Small($"名称 · {matches.Length:N0} 项"), Small("大小"), Small("修改时间"), Small("操作")));
             list.Children.Add(Rule());
-            foreach (var entry in matches.Skip(fatPageIndex * perPage).Take(perPage))
+            foreach (var match in matches.Skip(fatPageIndex * perPage).Take(perPage))
             {
+                var entry = match.Entry;
                 bool directory = entry.IsDirectory;
                 void Open()
                 {
-                    if (directory) MoveTo(fatTrail.Count, entry);
+                    if (directory && all && FatIdle && image == fatImage)
+                    {
+                        fatTrail.Clear(); fatTrail.AddRange(match.Folders);
+                        MoveTo(fatTrail.Count, entry);
+                    }
+                    else if (directory) MoveTo(fatTrail.Count, entry);
                     else FatPreview(image, entry);
                 }
-                var file = T(entry.Name, 13, directory);
-                ToolTipService.SetToolTip(file, entry.Name);
+                var file = T(all ? match.Path : entry.Name, 13, directory);
+                ToolTipService.SetToolTip(file, file.Text);
                 var label = Cols((-1, Anchor(I(directory ? "\uE8B7" : "\uE8A5", 16, directory ? Gold : Blue), 0, 0, 9)), (1, Anchor(file, 0, 0, 9)));
                 label.DoubleTapped += (_, _) => Open();
                 var actions = H(2, Link(directory ? "打开" : "预览", Open));
@@ -274,24 +284,45 @@ internal sealed partial class LyLinkPanel
             RefreshList();
         };
         RefreshList();
-        return Panel(V(11, Between(trail, filter), list));
+        var scope = Segments(["此处", "全卷"], fatEverywhere ? 1 : 0, i => { fatEverywhere = i == 1; fatPageIndex = 0; Render(); });
+        return Panel(V(11, Between(trail, H(7, scope, filter)), list));
     }
 
     private FrameworkElement FatPage()
     {
         if (fatFirst) FatUse(LyLinkFatImage.Example());
+        if (norStop is { } stop)
+        {
+            var bar = new ProgressBar { Maximum = 100, Height = 6 };
+            var note = Small("");
+            refresh.Add(() =>
+            {
+                int total = Volatile.Read(ref norTotal), done = Volatile.Read(ref norProgress);
+                bar.IsIndeterminate = total == 0;
+                bar.Value = total == 0 ? 0 : done * 100d / total;
+                note.Text = total == 0 || total == done ? fatStatus : $"只读扫描  ·  {FatSize(done)} / {FatSize(total)}";
+            });
+            return Panel(V(10, T("读取外部存储", 16, true), bar, Between(note, Btn("停止", () => norStop?.Cancel(), "", "red"))));
+        }
         var actions = H(7,
+            Allow(Btn("扫描芯片", FatScan), FatIdle && online),
             Allow(Btn("打开备份", FatOpen, "\uE8E5", "blue"), !modal),
             Allow(Btn("示例", () => { if (FatIdle) { FatUse(LyLinkFatImage.Example()); error = ""; Render(); } }), !modal),
             Allow(Btn(fatOffset == "" ? "自动定位" : $"偏移 {fatOffset}", FatChooseOffset), !modal),
-            Allow(Btn("", () => { if (FatIdle) { FatUse(null); error = ""; Render(); } }, "\uE711", "flat", "关闭镜像"), fatImage != null && !modal));
-        var title = H(9, T("SPI Flash 文件浏览", 16, true), Badge(fatPath.Length == 0 && fatImage != null ? "示例 · 只读" : "本地 · 只读", Green, Bg, true));
+            Allow(Btn("", () => { if (FatIdle) { FatUse(null); error = ""; Render(); } }, "\uE711", "flat", "关闭镜像"), (fatImage != null || fileHints.Length > 0) && !modal));
+        var title = H(9, T("SPI Flash 文件浏览", 16, true), Badge(fatPath.Length == 0 && fatImage != null ? "示例 · 只读" : fatPath.StartsWith("芯片快照") ? "设备 · 只读" : "本地 · 只读", Green, Bg, true));
         var pageBody = V(11, tight || narrow ? V(9, title, actions) : Between(title, actions));
         if (fatStatus.Length > 0) pageBody.Children.Add(Wrap(fatStatus, 13, Blue));
         if (fatImage is { } image)
         {
             pageBody.Children.Add(FatSummary(image));
             pageBody.Children.Add(FatDirectory(image));
+        }
+        else if (fileHints.Length > 0)
+        {
+            var hints = V(9, Wrap("地址指向名称文本。未验证目录结构或文件内容，请勿当作已恢复文件。", 13, Gold));
+            foreach (var item in fileHints) hints.Children.Add(V(5, T($"0x{item.Address:X8}    {item.Text}", 13, true), FlashText(item.Hex, 12)));
+            pageBody.Children.Add(Panel(new ScrollViewer { MaxHeight = 425, Content = hints }));
         }
         else pageBody.Children.Add(Panel(Center(V(12, Center(I("\uE8B7", 38, Blue)), Center(T("打开 FAT 镜像", 18, true)),
             Wrap("选择 SPI Flash 备份或查看示例。读取仅在内存中进行。", 13))), 36));

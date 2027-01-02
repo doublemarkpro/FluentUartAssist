@@ -9,7 +9,10 @@ internal sealed partial class LyLinkPanel
 {
     private FrameworkElement LogicPage()
     {
-        var run = Allow(Btn("单次采集", StartLogic, "\uE768", "blue"), LogicIdle && LogicBlocker() == "");
+        var acquisition = Select("采集模式", LogicAcquisitions, logicAcquisition,
+            i => { logicAcquisition = i; Render(); }, 118);
+        acquisition.IsEnabled = LogicIdle;
+        var run = Allow(Btn("开始", StartLogic, "\uE768", "blue"), LogicIdle && LogicBlocker() == "");
         var setup = Allow(Btn("采集设置", EditLogicSettings, "\uE713"), LogicIdle);
         var example = Allow(Btn("载入示例", ShowLogicExample, "", online ? "" : "blue"), LogicIdle);
         var open = Allow(Btn("打开", OpenLogic, "\uE8E5", "", "打开四通道 DSL 波形"), LogicIdle);
@@ -17,11 +20,11 @@ internal sealed partial class LyLinkPanel
         var menu = new MenuFlyout();
         void ExportItem(string label, LyLinkLogicExport format)
         {
-            var item = new MenuFlyoutItem { Text = label, IsEnabled = format != LyLinkLogicExport.Frames || logicMatches.Length != 0 };
-            if (format == LyLinkLogicExport.Frames)
+            var item = new MenuFlyoutItem { Text = label, IsEnabled = format is not (LyLinkLogicExport.Frames or LyLinkLogicExport.Json) || logicMatches.Length != 0 };
+            if (format is LyLinkLogicExport.Frames or LyLinkLogicExport.Json)
                 menu.Opening += (_, _) =>
                 {
-                    item.Text = $"筛选帧  ·  CSV  ({logicMatches.Length:N0})";
+                    item.Text = $"筛选帧  ·  {(format == LyLinkLogicExport.Json ? "JSON" : "CSV")}  ({logicMatches.Length:N0})";
                     item.IsEnabled = logicMatches.Length != 0;
                 };
             item.Click += (_, _) => SaveLogic(format);
@@ -31,15 +34,19 @@ internal sealed partial class LyLinkPanel
         ExportItem("仿真波形  ·  VCD", LyLinkLogicExport.Vcd);
         ExportItem("全部样点  ·  CSV", LyLinkLogicExport.Samples);
         ExportItem($"筛选帧  ·  CSV  ({logicMatches.Length:N0})", LyLinkLogicExport.Frames);
+        ExportItem("筛选帧  ·  JSON", LyLinkLogicExport.Json);
         save.Flyout = menu;
 
         var protocol = Select("总线协议", LogicModes, (int)LogicMode,
-            i => RecodeLogic(LyLinkLogic.DefaultPlan((LogicKind)i)), 98);
+            i => RecodeLogic(LyLinkLogic.DefaultPlan((LogicKind)i)), 138);
         protocol.IsEnabled = LogicIdle;
-        var capture = H(7, setup, run);
+        var capture = H(7, setup, acquisition, run);
         var files = H(7, protocol, example, open, save);
-        var bar = V(8, tight ? V(7, capture, files) : Between(capture, files),
-            Wrap("下次采集   " + LogicSummary(logicSettings), 13));
+        var settings = logicAcquisition == 2 ?
+            $"实时流式   ·   {LyLinkLogicPlot.Hz(logicSettings.Rate)}   ·   保留最近 {logicSettings.Depth:N0} 点，不使用触发条件" :
+            "下次采集   " + LogicSummary(logicSettings);
+        var advanced = Allow(Btn("高级触发", () => EditLogicPattern(false), "", "link"), LogicIdle && logicAcquisition != 2);
+        var bar = V(8, narrow ? V(7, capture, files) : Between(capture, files), Between(Wrap(settings, 13), advanced));
         if (LogicRunning)
         {
             var progress = new ProgressBar { Maximum = 100, Height = 5 };
@@ -52,17 +59,37 @@ internal sealed partial class LyLinkPanel
                 progress.IsIndeterminate = p.Percent == 0;
                 progress.Value = p.Percent;
             });
-            bar.Children.Add(Between(V(4, label, progress), Anchor(Btn("取消任务", CancelLogic, "", "red"), 14)));
+            bar.Children.Add(Between(V(4, label, progress), Anchor(Btn(logicLive ? "停止并保留" : "取消任务", CancelLogic, "", "red"), 14)));
         }
-        else if (logicNote.Length != 0) bar.Children.Add(Wrap(logicNote, 13, Green));
+        else if (logicNote.Length != 0) bar.Children.Add(Wrap(logicNote, 13, error.Length > 0 ? Gold : Green));
         else if (LogicBlocker() is { Length: > 0 } why && (online || !LogicHasData)) bar.Children.Add(Wrap(why, 13));
         var content = V(10, Panel(bar, 13));
+        if (logicLive)
+        {
+            var detail = Wrap(logicSummary, 14, Ink);
+            var preview = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            LyLinkLogicSlice? displayed = null;
+            void Show()
+            {
+                detail.Text = logicSummary;
+                if (logicPreview is not { } latest || latest == displayed) return;
+                displayed = latest;
+                var previewPlot = new LyLinkLogicPlot(latest.Wave, dark)
+                    { Height = tall ? 290 : 224, IsHitTestVisible = false };
+                previewPlot.Update(new(0, latest.Wave.Count), 0, latest.Wave.Count - 1, 0);
+                preview.Content = previewPlot;
+            }
+            refresh.Add(Show);
+            Show();
+            content.Children.Add(Panel(V(10, detail, preview, Wrap("实时预览仅显示当前片段。停止后可测量、查找、解码或导出。", 13)), 14));
+            return content;
+        }
         if (logicWave is not { } wave || logicReport is not { } report)
         {
             var pins = H(16);
             for (int i = 0; i < 4; i++) pins.Children.Add(H(6, Dot(LyLinkWatchPlot.ColorHex(i, dark)), T(LogicPinLabel(i), 13, true)));
             content.Children.Add(Panel(V(13, Center(I("\uE9D9", 30, Blue)), Center(T("四通道逻辑分析仪", 19, true)),
-                Center(pins), Center(Wrap("选择 UART、SPI 或 I²C 并载入示例，或打开已保存的 DSL。", 14)),
+                Center(pins), Center(Wrap("选择 UART、SPI、I²C 或 Modbus RTU 并载入示例，或打开已保存的 DSL。", 14)),
                 Center(Allow(Btn("解码设置", EditLogicDecoder, "\uE9E9"), LogicIdle))), 32));
             return content;
         }
@@ -71,7 +98,8 @@ internal sealed partial class LyLinkPanel
             Small(LogicPulse.Duration(wave.Count, wave.Rate)));
         var source = T(logicSource + (logicDirty ? "   ·   未保存" : ""), 13, true, logicDirty ? Gold : Muted);
         ToolTipService.SetToolTip(source, source.Text);
-        var plot = new LyLinkLogicPlot(wave, dark) { Height = tall ? 292 : 250 };
+        var plot = new LyLinkLogicPlot(wave, dark) { Height = tall ? 330 : 286 };
+        plot.SetFrames(logicMatches);
         var readout = Wrap("", 13, Ink);
         var position = Small("");
         void Move(LogicViewport view) => plot.Update(view, logicA, logicB, logicActive);
@@ -112,8 +140,10 @@ internal sealed partial class LyLinkPanel
         };
         Move(logicView);
         var stats = Wrap(string.Join("    ·    ", wave.Channels.Select(c => $"CH{c.Id}  {c.Edges.Length:N0} 次跳变")), 12);
+        var finds = H(5, Allow(Btn("查找脉冲", () => EditLogicPattern(true)), LogicIdle),
+            Allow(Link("下一处", NextLogicPattern), LogicIdle && logicFindFrom > 0));
         content.Children.Add(Panel(V(7, Between(source, summary), Rule(), plot, readout,
-            narrow ? V(6, zoom, move) : Between(zoom, move), position, stats,
+            narrow ? V(6, zoom, move) : Between(zoom, move), position, Between(stats, finds),
             Wrap("滚轮缩放，拖动平移，单击交替放置 A / B。点击边沿附近将吸附。左侧为全段高电平占比与平均频率。", 12)), 13));
         content.Children.Add(LogicFrames(wave, report, plot));
         return content;
@@ -122,8 +152,13 @@ internal sealed partial class LyLinkPanel
     private FrameworkElement LogicFrames(LogicCapture wave, LogicReport report, LyLinkLogicPlot plot)
     {
         var note = Wrap(string.Join("    /    ", report.Plan.Buses.Select(b => b.Label)), 13, Blue);
+        var edits = H(4, Allow(Btn("多协议", EditLogicLayers), LogicIdle));
+        var kinds = report.Plan.Buses.Select(b => b.Kind).Distinct().ToArray();
+        foreach (var kind in kinds)
+            edits.Children.Add(Allow(Btn(kinds.Length == 1 ? "解码设置" : LogicModes[(int)kind],
+                () => EditLogicDecoder(kind), kinds.Length == 1 ? "\uE713" : "", "flat"), LogicIdle));
         var body = V(8, Between(H(10, T("协议帧", 16, true), Badge($"{report.Frames.Length:N0} 帧")),
-            Allow(Btn("解码设置", EditLogicDecoder, "\uE713"), LogicIdle)), note);
+            edits), note);
         if (report.TrialNotice.Length != 0) body.Children.Add(Wrap(report.TrialNotice + "建议提高采样率。", 13, Gold));
         if (report.EmptyReason is string empty)
         {
@@ -132,9 +167,12 @@ internal sealed partial class LyLinkPanel
         }
         var query = new TextBox
         {
-            PlaceholderText = "文本、HEX 或 ch:2", Text = logicDraft, MaxLength = 128, IsEnabled = LogicIdle,
+            PlaceholderText = "文本、HEX、ch:2 或 type:RTU", Text = logicDraft, MaxLength = 128, IsEnabled = LogicIdle,
             FontSize = 13
         };
+        var buses = report.Frames.Select(f => f.Bus).Distinct().ToArray();
+        var visibleBuses = new HashSet<string>(buses.Where(b => !logicHiddenBuses.Contains(b)));
+        var busToggles = H(5);
         var errors = new CheckBox { Content = "仅异常", IsChecked = logicErrors, IsEnabled = LogicIdle };
         var rows = V(2);
         var exportFrames = Allow(Btn("导出帧", () => SaveLogic(LyLinkLogicExport.Frames)), LogicIdle);
@@ -171,6 +209,33 @@ internal sealed partial class LyLinkPanel
                     detail.Children.Clear();
                     string lead = $"{frame.Source}   ·   {frame.Symbols.Length:N0} B   ·   {frame.Meaning}   {frame.Status}";
                     detail.Children.Add(Wrap(lead, 13, Ink));
+                    if (LyLinkLogic.I2cHint(frame) is { Length: > 0 } hint)
+                        detail.Children.Add(Wrap(hint, 13, Gold));
+                    var bytes = H(4);
+                    int firstByte = 0;
+                    void ShowBytes()
+                    {
+                        bytes.Children.Clear();
+                        bytes.Children.Add(Allow(Btn("", () => { firstByte -= 8; ShowBytes(); }, "\uE76B", "flat", "上一组字节"), firstByte > 0));
+                        bytes.Children.Add(Small($"#{firstByte + 1}"));
+                        for (int i = firstByte; i < Math.Min(firstByte + 8, frame.Symbols.Length); i++)
+                        {
+                            var symbol = frame.Symbols[i];
+                            var cell = Btn($"{symbol.Value:X2}", () =>
+                            {
+                                plot.Update(LogicViewport.Fit(wave.Count, (symbol.Start + symbol.End) / 2d,
+                                    Math.Max(24, (symbol.End - symbol.Start) * 2.2)),
+                                    symbol.Start, Math.Min(wave.Count - 1, symbol.End), 0);
+                                plot.StartBringIntoView();
+                            }, "", "flat", $"第 {i + 1} 字节，样点 {symbol.Start} – {symbol.End - 1}" +
+                                (symbol.Nack ? " · NACK" : "") + (symbol.Error == null ? "" : $" · {symbol.Error}"));
+                            cell.Background = B(symbol.Error != null || symbol.Nack ? Bg : Soft);
+                            bytes.Children.Add(cell);
+                        }
+                        bytes.Children.Add(Allow(Btn("", () => { firstByte += 8; ShowBytes(); }, "\uE76C", "flat", "下一组字节"), firstByte + 8 < frame.Symbols.Length));
+                    }
+                    ShowBytes();
+                    detail.Children.Add(bytes);
                     var text = Wrap(hex + (frame.Bus == "UART" ? "\n" + frame.Text : ""), 13, Blue);
                     text.IsTextSelectionEnabled = true;
                     detail.Children.Add(new ScrollViewer { Content = text, MaxHeight = 116 });
@@ -184,7 +249,8 @@ internal sealed partial class LyLinkPanel
             if (!LogicIdle) return;
             logicErrors = errors.IsChecked == true;
             logicQuery = query.Text.Trim();
-            logicMatches = report.Filter(0, wave.Count, -1, logicErrors, logicQuery).ToArray();
+            logicMatches = report.Filter(0, wave.Count, -1, logicErrors, logicQuery).Where(f => visibleBuses.Contains(f.Bus)).ToArray();
+            plot.SetFrames(logicMatches);
             logicRow = 0;
             ShowRows();
         }
@@ -192,10 +258,30 @@ internal sealed partial class LyLinkPanel
         query.KeyDown += (_, args) => { if (args.Key == VirtualKey.Enter) { args.Handled = true; Filter(); } };
         errors.Click += (_, _) => Filter();
         var search = Between(query, H(4, Allow(Btn("搜索", Filter), LogicIdle),
-            Allow(Link("清空", () => { query.Text = ""; errors.IsChecked = false; Filter(); }), LogicIdle), errors));
+            Allow(Link("清空", () =>
+            {
+                query.Text = "";
+                errors.IsChecked = false;
+                logicHiddenBuses.Clear();
+                visibleBuses.UnionWith(buses);
+                foreach (var element in busToggles.Children.OfType<CheckBox>()) element.IsChecked = true;
+                Filter();
+            }), LogicIdle), errors));
         var paging = H(4, Btn("", () => { if (logicRow > 0) { logicRow--; ShowRows(); } }, "\uE76B", "flat", "上一页"),
             Btn("", () => { if ((logicRow + 1) * LogicRows < logicMatches.Length) { logicRow++; ShowRows(); } }, "\uE76C", "flat", "下一页"),
             exportFrames);
+        foreach (string busName in buses)
+        {
+            var box = new CheckBox { Content = busName, IsChecked = visibleBuses.Contains(busName), IsEnabled = LogicIdle, MinWidth = 0 };
+            box.Click += (_, _) =>
+            {
+                if (box.IsChecked == true) { visibleBuses.Add(busName); logicHiddenBuses.Remove(busName); }
+                else { visibleBuses.Remove(busName); logicHiddenBuses.Add(busName); }
+                Filter();
+            };
+            busToggles.Children.Add(box);
+        }
+        if (buses.Length > 1) body.Children.Add(busToggles);
         body.Children.Add(search);
         body.Children.Add(Rule());
         body.Children.Add(rows);

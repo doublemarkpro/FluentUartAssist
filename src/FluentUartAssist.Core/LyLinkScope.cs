@@ -14,7 +14,7 @@ public readonly record struct LyLinkScopeStats(double Minimum, double Maximum, d
 /// <summary>Single-reader scope. Never infer the target's sampling rate from a USB arrival time.</summary>
 public sealed class LyLinkScope
 {
-    public const int MaxChannels = 8, Capacity = 32768, MaxLine = 512;
+    public const int MaxChannels = 16, Capacity = 32768, MaxLine = 512;
     private const int MaxBatch = 65536;
     private readonly LyLinkScopeSample?[] _ring = new LyLinkScopeSample[Capacity];
     private readonly byte[] _line = new byte[MaxLine];
@@ -28,6 +28,7 @@ public sealed class LyLinkScope
     public long? TriggerIndex { get; private set; }
     public long Total { get; private set; }
     public long InvalidLines { get; private set; }
+    public string LastRejected { get; private set; } = "";
     public long MissedBlocks { get; private set; }
     public long DroppedBytes { get; private set; }
     public bool Complete { get; private set; }
@@ -100,6 +101,8 @@ public sealed class LyLinkScope
                 if (_length >= MaxLine || b is < 32 and not 9 or > 126)
                 {
                     InvalidLines++;
+                    LastRejected = (_length >= MaxLine ? "超过 512 字节" : $"非文本字节 0x{b:X2}") + " · " +
+                        Encoding.ASCII.GetString(_line, 0, Math.Min(_length, 64));
                     Discontinuity();
                 }
                 else _line[_length++] = b;
@@ -113,8 +116,9 @@ public sealed class LyLinkScope
         if (line.Length == 0) return;
         var parts = line.Contains(',') ? line.Split(',', StringSplitOptions.TrimEntries)
             : line.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length is < 1 or > MaxChannels || _names.Length != 0 && parts.Length != _names.Length)
-        { Reject(); return; }
+        if (parts.Length is < 1 or > MaxChannels) { Reject("每行最多 16 路"); return; }
+        if (_names.Length != 0 && parts.Length != _names.Length)
+        { Reject($"应有 {_names.Length} 列，收到 {parts.Length} 列"); return; }
         bool named = parts[0].Contains('=');
         if (_names.Length != 0 && named != _named) { Reject(); return; }
         string[] names = _names.Length == 0 ? new string[parts.Length] : _names;
@@ -125,7 +129,7 @@ public sealed class LyLinkScope
             if (named)
             {
                 int split = number.IndexOf('=');
-                if (split <= 0) { Reject(); return; }
+                if (split <= 0) { Reject("缺少名称或等号"); return; }
                 var key = number[..split].Trim();
                 if (_names.Length == 0)
                 {
@@ -133,7 +137,7 @@ public sealed class LyLinkScope
                         key.ContainsAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_".AsSpan()))
                     { Reject(); return; }
                     names[i] = key.ToString();
-                    if (Array.IndexOf(names, names[i], 0, i) >= 0) { Reject(); return; }
+                    if (Array.IndexOf(names, names[i], 0, i) >= 0) { Reject("名称重复"); return; }
                 }
                 else if (!key.SequenceEqual(names[i])) { Reject(); return; }
                 number = number[(split + 1)..].Trim();
@@ -141,12 +145,17 @@ public sealed class LyLinkScope
             else if (_names.Length == 0) names[i] = $"CH{i + 1}";
             if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) ||
                 !double.IsFinite(values[i]) || Math.Abs(values[i]) > 1e100)
-            { Reject(); return; }
+            { Reject($"第 {i + 1} 列数字无效"); return; }
         }
         _named = named;
         _names = names;
         Add(values, seconds);
-        void Reject() { InvalidLines++; _gap = true; }
+        void Reject(string reason = "检查通道名称和顺序")
+        {
+            InvalidLines++;
+            LastRejected = reason + " · " + (line.Length > 80 ? line[..80] + "…" : line);
+            _gap = true;
+        }
     }
 
     private void Add(double[] values, double seconds)
@@ -215,5 +224,30 @@ public sealed class LyLinkScope
             text.AppendLine();
         }
         return text.ToString();
+    }
+}
+
+public sealed record LyLinkScopeScale(string Unit = "", double? Low = null, double? High = null)
+{
+    public bool IsValid => Unit is { Length: <= 10 } && !Unit.Any(char.IsControl) &&
+        (Low == null && High == null || Low is >= -1e100 && High is <= 1e100 && Low < High);
+
+    public (double Low, double High) Resolve(LyLinkScopeStats stats)
+    {
+        if (!IsValid) throw new InvalidDataException("请检查通道单位与量程。");
+        if (Low is { } low && High is { } high) return (low, high);
+        double pad = stats.Span == 0 ? Math.Max(1e-9, Math.Abs(stats.Maximum) * .12) : stats.Span * .08;
+        return (stats.Minimum - pad, stats.Maximum + pad);
+    }
+}
+
+public sealed record LyLinkScopeProfile(string[] Channels, LyLinkScopeScale[] Scales, int Visible, bool Separate)
+{
+    public void Validate(IReadOnlyList<string> names)
+    {
+        if (Channels is not { Length: > 0 and <= LyLinkScope.MaxChannels } || !Channels.SequenceEqual(names) ||
+            Scales == null || Scales.Length != Channels.Length || Scales.Any(s => s == null || !s.IsValid) ||
+            Visible <= 0 || Visible >= 1 << Channels.Length)
+            throw new InvalidDataException("显示设置与当前通道不匹配，或量程无效。");
     }
 }

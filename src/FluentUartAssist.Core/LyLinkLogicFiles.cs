@@ -4,7 +4,7 @@ using System.Text;
 
 namespace FluentUartAssist.Core;
 
-public enum LyLinkLogicExport { Dsl, Vcd, Samples, Frames }
+public enum LyLinkLogicExport { Dsl, Vcd, Samples, Frames, Json }
 
 public static partial class LyLinkLogic
 {
@@ -19,9 +19,9 @@ public static partial class LyLinkLogic
         foreach (var entry in zip.Entries)
             if ((budget -= entry.Length) < 0) throw new InvalidDataException("文件展开后过大，请使用逻辑分析工作台。");
         var wave = LogicCapture.Read(zip, token);
-        if (wave.Count > 262_144 || wave.Rate > 20_000_000 ||
+        if (wave.Count > WindowLimit || wave.Rate > 20_000_000 ||
             !wave.Channels.Select(c => c.Id).SequenceEqual([0, 1, 2, 3]))
-            throw new InvalidDataException("此处仅回放 CH0–3、20 MHz 以内、最多 262144 点的四通道 DSL。其他波形请用逻辑分析工作台打开。");
+            throw new InvalidDataException("此处仅回放 CH0–3、20 MHz 以内、最多 786432 点的四通道 DSL。其他波形请用逻辑分析工作台打开。");
         return wave with { Channels = wave.Channels.Select(c => c with { Name = Pin(c.Id) }).ToArray() };
     }
 
@@ -35,15 +35,52 @@ public static partial class LyLinkLogic
             return;
         }
         bool vcd = format == LyLinkLogicExport.Vcd;
-        if (!path.EndsWith(vcd ? ".vcd" : ".csv", StringComparison.OrdinalIgnoreCase) || !Enum.IsDefined(format))
+        if (!path.EndsWith(vcd ? ".vcd" : format == LyLinkLogicExport.Json ? ".json" : ".csv", StringComparison.OrdinalIgnoreCase) || !Enum.IsDefined(format))
             throw new ArgumentException("文件扩展名与导出格式不匹配。");
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
             using (var writer = new StreamWriter(new FileStream(temporary, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None), new UTF8Encoding(!vcd)))
+                FileShare.None), new UTF8Encoding(!vcd && format != LyLinkLogicExport.Json)))
             {
-                if (format == LyLinkLogicExport.Frames)
+                if (format == LyLinkLogicExport.Json)
+                {
+                    if (rows == null) throw new ArgumentException("请先选择要导出的帧。");
+                    using var json = new System.Text.Json.Utf8JsonWriter(writer.BaseStream);
+                    json.WriteStartObject();
+                    json.WriteNumber("sampleRateHz", wave.Rate);
+                    json.WriteNumber("sampleCount", wave.Count);
+                    json.WriteStartArray("frames");
+                    foreach (var frame in rows)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        json.WriteStartObject();
+                        json.WriteString("bus", frame.Bus);
+                        json.WriteNumber("channel", frame.Channel);
+                        json.WriteNumber("start", frame.Start);
+                        json.WriteNumber("endExclusive", frame.End);
+                        json.WriteString("status", frame.Status);
+                        json.WriteString("meaning", frame.Meaning);
+                        json.WriteString("hex", Convert.ToHexString(frame.Bytes));
+                        json.WriteStartArray("symbols");
+                        foreach (var symbol in frame.Symbols)
+                        {
+                            json.WriteStartObject();
+                            json.WriteNumber("start", symbol.Start);
+                            json.WriteNumber("endExclusive", symbol.End);
+                            json.WriteNumber("value", symbol.Value);
+                            if (symbol.Nack) json.WriteBoolean("nack", true);
+                            if (symbol.Error != null) json.WriteString("error", symbol.Error);
+                            json.WriteEndObject();
+                        }
+                        json.WriteEndArray();
+                        json.WriteEndObject();
+                        if (json.BytesPending > 65536) json.Flush();
+                    }
+                    json.WriteEndArray();
+                    json.WriteEndObject();
+                }
+                else if (format == LyLinkLogicExport.Frames)
                 {
                     if (report == null || rows == null) throw new ArgumentException("请先解码并选择要导出的帧。");
                     report.WriteCsv(writer, rows, WireDisplay.Default, token);
@@ -96,11 +133,38 @@ public static partial class LyLinkLogic
         if (vcd) writer.WriteLine($"#{Ps(wave.Count)}");
     }
 
+    public static LogicPlan Combine(LogicBus[] buses)
+    {
+        // The reply timer can only operate on a single serial pair.
+        var serial = buses.Where(b => b.Kind is LogicKind.Uart or LogicKind.Modbus).ToArray();
+        bool pair = serial.Length == 2 && serial[0].Kind == serial[1].Kind;
+        return new(buses, Tx: pair ? serial[1].A : -1, Rx: pair ? serial[0].A : -1);
+    }
+
+    public static string I2cHint(LogicFrame frame)
+    {
+        if (frame.Bus != "I²C" || frame.Symbols.Length == 0) return "";
+        int address = frame.Symbols[0].Value >> 1;
+        string? candidate = address switch
+        {
+            0x3C or 0x3D => "SSD1306 显示屏",
+            0x40 => "INA226 电流计",
+            0x44 or 0x45 => "SHT3x 温湿度计",
+            0x48 => "TMP102 温度计、ADS1115 采样芯片",
+            >= 0x50 and <= 0x57 => "24C 系列存储器",
+            0x68 => "MPU6050 运动传感器、DS3231 时钟",
+            0x76 or 0x77 => "BMP280 气压计",
+            _ => null
+        };
+        return candidate == null ? "" : $"0x{address:X2} 常见于 {candidate}。仅按地址提示，请核对实物。";
+    }
+
     public static LogicPlan DefaultPlan(LogicKind kind) => kind switch
     {
         LogicKind.Uart => new([new(kind, 2), new(kind, 3)], Tx: 3, Rx: 2),
         LogicKind.Spi => new([new(kind, 1, 0, 2, 3)]),
         LogicKind.I2c => new([new(kind, 1, 0)]),
+        LogicKind.Modbus => new([new(kind, 2), new(kind, 3)], Tx: 3, Rx: 2),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
@@ -135,10 +199,23 @@ public static partial class LyLinkLogic
                         if ((((c << 1) | 512) & (1 << bit)) == 0)
                             for (int offset = 0; offset < 16; offset++) raw[pos + offset] &= (byte)~(1 << ch);
             }
-            Uart(3, start, "READ TEMP\r\n");
-            Uart(2, 3350, "25.4 C\r\n");
-            Uart(3, 5400, "PING\r\n");
-            Uart(2, 6800, "OK\r\n");
+            if (kind == LogicKind.Modbus)
+            {
+                void Rtu(int ch, int pos, byte[] payload)
+                {
+                    byte[] packet = [.. payload, .. Checksums.Calculate(payload, Checksum.Modbus)];
+                    Uart(ch, pos, Encoding.Latin1.GetString(packet));
+                }
+                Rtu(3, start, [1, 3, 0, 4, 0, 1]);
+                Rtu(2, 3550, [1, 3, 2, 0, 28]);
+            }
+            else
+            {
+                Uart(3, start, "READ TEMP\r\n");
+                Uart(2, 3350, "25.4 C\r\n");
+                Uart(3, 5400, "PING\r\n");
+                Uart(2, 6800, "OK\r\n");
+            }
             int busStart = start = 2304;
             void State(int v, int n)
             {

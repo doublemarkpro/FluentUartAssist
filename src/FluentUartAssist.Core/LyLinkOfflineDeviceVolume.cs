@@ -47,7 +47,7 @@ public sealed record LyLinkOfflineVolume(string Serial, string DiskInstance, uin
                 new string(buffer).Split('\0', StringSplitOptions.RemoveEmptyEntries) is [var path])
                 return path;
         }
-        throw new IOException("探针磁盘接口未就绪或不唯一。");
+        throw new IOException("调试器磁盘接口未就绪或不唯一。");
     }
 
     // IOCTL_STORAGE_GET_DEVICE_NUMBER needs no read access to the raw disk.
@@ -67,7 +67,7 @@ public sealed record LyLinkOfflineVolume(string Serial, string DiskInstance, uin
             !found.Volume.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase) ||
             !found.Volume.EndsWith(@"}\", StringComparison.Ordinal) ||
             !Guid.TryParseExact(found.Volume.AsSpan(10, found.Volume.Length - 11), "B", out _))
-            throw new IOException("未能从所选 USB 探针唯一定位可移动卷，已阻止部署。");
+            throw new IOException("未能从所选 USB 调试器唯一定位可移动卷，已阻止部署。");
         return found;
     }
 
@@ -83,7 +83,7 @@ public sealed record LyLinkOfflineVolume(string Serial, string DiskInstance, uin
             .SelectMany(c => Children(c.Node))
             .Where(d => d.Id.StartsWith(@"USBSTOR\DISK", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (disks is not [var device] || Number(DiskPath(device.Id)) is not { } physical)
-            throw new IOException("未在探针下找到唯一的 USB 存储磁盘。");
+            throw new IOException("未在调试器下找到唯一的 USB 存储磁盘。");
         var volumes = new List<LyLinkOfflineVolume>();
         foreach (var drive in DriveInfo.GetDrives())
         {
@@ -100,7 +100,7 @@ public sealed record LyLinkOfflineVolume(string Serial, string DiskInstance, uin
     [SupportedOSPlatform("windows")]
     internal void Write(ReadOnlySpan<byte> package)
     {
-        if (Find(Serial) != this) throw new IOException("确认后探针磁盘或挂载点发生变化，已阻止部署。");
+        if (Find(Serial) != this) throw new IOException("确认后调试器磁盘或挂载点发生变化，已阻止部署。");
         // Use a GUID path and a fresh name so reassigning the drive letter cannot redirect a copy.
         // Never replace or clean up files on a volume exposed by a probe.
         string path = Volume + Guid.NewGuid().ToString("N")[..8] + ".lylink";
@@ -108,7 +108,7 @@ public sealed record LyLinkOfflineVolume(string Serial, string DiskInstance, uin
         var actual = new StringBuilder(256);
         if (GetFinalPathNameByHandleW(output.SafeFileHandle, actual, actual.Capacity, 1) is 0 or >= 256 ||
             !string.Equals(path, actual.ToString(), StringComparison.OrdinalIgnoreCase) || Find(Serial) != this)
-            throw new IOException("打开的文件未能通过探针卷核对，未传输工程内容。");
+            throw new IOException("打开的文件未能通过调试器卷核对，未传输工程内容。");
         output.Write(package);
         output.Flush(true);
     }

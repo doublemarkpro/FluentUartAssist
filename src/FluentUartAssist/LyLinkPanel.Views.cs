@@ -29,9 +29,9 @@ internal sealed partial class LyLinkPanel
         // A page switch during a background scan renders disabled controls.
         // Redraw them when the scan completes even if the device list is unchanged.
         shownDevices = busy ? null : devices;
-        string[] labels = devices.Select((d, i) => $"{d.Port ?? "HID"}    ·    {(d.Serial.Length > 0 ? d.Serial : "探针 " + (i + 1))}").ToArray();
-        var choose = Select("选择 LY-Link 探针", labels, selected, i => { if (!busy && !online) { selected = i; error = ""; Render(); } }, tight ? 186 : 233);
-        choose.PlaceholderText = labels.Length == 0 ? "未发现设备" : "请选择探针";
+        string[] labels = devices.Select((d, i) => $"{d.Port ?? "HID"}    ·    {(d.Serial.Length > 0 ? d.Serial : "调试器 " + (i + 1))}").ToArray();
+        var choose = Select("选择 LY-Link", labels, selected, i => { if (!busy && !online) { selected = i; error = ""; Render(); } }, tight ? 186 : 233);
+        choose.PlaceholderText = labels.Length == 0 ? "未发现设备" : "请选择调试器";
         choose.IsEnabled = !busy && !online && labels.Length > 0;
         var connection = Allow(Btn(online ? "断开" : "连接", Connect, online ? "\uE711" : "\uE71B", online ? "" : "blue"), !busy && (online || selected >= 0));
         if (PinsInUse) connection.IsEnabled = false;
@@ -42,11 +42,16 @@ internal sealed partial class LyLinkPanel
         if (!tight) title.Children.Add(online ? Live("已连接") : Badge("未连接", Muted, Bg, true));
         string[] tabs = ["设备概览", "功耗分析", "无线管理", "UART / RTT", "事件日志", "调试接口", "变量追踪", "在线烧录", "MCU Flash", "离线工程", "离线烧录", "逻辑分析仪", "串口示波器",
             "I²C", "SPI", "GPIO", "PWM", "SPI Flash", "Flash 文件",
-            "实时调参", "FreeRTOS", "RTOS Trace", "内存查看", "HardFault", "探针维护"];
+            "实时调参", "FreeRTOS", "RTOS Trace", "内存查看", "HardFault", "设备维护"];
         (string Name, int[] Pages)[] groups = [("设备管理", [0, 2, 24, 4]), ("烧录工具", [7, 8, 9, 10, 17, 18]),
             ("测量仪器", [1, 11, 12]), ("通信调试", [3, 13, 14, 15, 16]), ("MCU 调试", [5, 6, 19, 20, 21, 22, 23])];
         int group = Array.FindIndex(groups, g => g.Pages.Contains(page));
         recentTool[groups[group].Name] = page;
+        if (openedTools.Count == 0 || openedTools[0] != page)
+        {
+            openedTools.Remove(page);
+            openedTools.Insert(0, page);
+        }
         title.Children.Add(ToolFinder(tabs, groups));
         var menu = Select("选择 LY-Link 工具分组", groups.Select(g => g.Name).ToArray(), group,
             i => { page = recentTool.GetValueOrDefault(groups[i].Name, groups[i].Pages[0]); nextRadio = 0; Render(); }, 123);
@@ -69,7 +74,7 @@ internal sealed partial class LyLinkPanel
         if (PinsInUse)
             head.Children.Add(Wrap("共享引脚正在使用。请先恢复引脚，再切换工具、关闭窗口或断开设备。", 13, Gold));
         if (Maintaining && page != 24)
-            head.Children.Add(Between(T("正在检查探针或固件", 13, true, Blue), Link("查看维护", () => { page = 24; Render(); })));
+            head.Children.Add(Between(T("正在检查调试器或固件", 13, true, Blue), Link("查看维护", () => { page = 24; Render(); })));
         if (MemoryRunning && page != 22)
             head.Children.Add(Between(T("正在访问目标内存", 13, true, Blue), Link("查看内存", () => { page = 22; Render(); })));
         if (FaultBusy && page != 23)
@@ -131,7 +136,7 @@ internal sealed partial class LyLinkPanel
         var found = devices.ElementAtOrDefault(selected);
         var art = Center(Sized(LyLinkArt.Create(false, false, dark, "", ""), 284, 134));
         var name = found != null ? "LY-Link    ·    " + (found.Port ?? "Control HID") : devices.Length > 0 ? "请选择一台 LY-Link" : "等待接入 LY-Link";
-        var note = found == null ? "通过 USB 接入探针，选择序列号后点击连接。" : $"序列号  {found.Serial}    ·    连接仅使用 Control HID，串口保持可用。";
+        var note = found == null ? "通过 USB 接入调试器，选择序列号后点击连接。" : $"序列号  {found.Serial}    ·    连接仅使用 Control HID，串口保持可用。";
         var act = found == null ? Btn("刷新设备", () => Scan(), "\uE72C") : Btn("连接 LY-Link", Connect, "\uE71B", "blue");
         var queue = new CheckBox { IsChecked = readQueue, IsEnabled = !busy, Content = "读取设备采样队列" };
         queue.Checked += (_, _) => readQueue = true;
@@ -199,13 +204,13 @@ internal sealed partial class LyLinkPanel
             GradientStops ={
             new GradientStop{Color=C(dark?"20364C":"E4F1FF"),Offset=0},new GradientStop{Color=C(Card),Offset=.5}}
         };
-        return Rows((-1, banner), (1, Anchor(MonitorView(true), 0, 12, 0, 12)), (-1, Authors()));
+        return Rows((-1, banner), (-1, Anchor(DeviceChecks(), 0, 9)), (1, Anchor(MonitorView(true), 0, 12, 0, 12)), (-1, Authors()));
     }
 
     FrameworkElement MonitorView(bool compact)
     {
         if (Meter is not { Present: true })
-            return Panel(Center(V(9, T("此探针暂未提供功耗数据", 16, true), Small("请确认硬件具有功耗传感器，并检查固件是否支持功耗查询。"))), 22);
+            return Panel(Center(V(9, T("此调试器暂未提供功耗数据", 16, true), Small("请确认硬件具有功耗传感器，并检查固件是否支持功耗查询。"))), 22);
         var trace = Graph(compact);
         var control = Controls(compact);
         return tight ? V(12, trace, control) : Cols((1, Anchor(trace, 0, 0, 12)), (-1, Sized(control, narrow ? 245 : 286)));
@@ -315,15 +320,4 @@ internal sealed partial class LyLinkPanel
         return Rows((1, Panel(upper, 15)), (-1, Anchor(Panel(stats, 15), 0, 12)));
     }
 
-    FrameworkElement Journal()
-    {
-        var v = V(0, Between(T("设备事件", 16, true), H(8, Small($"{events.Count} 条"), Btn("清空", () => { events.Clear(); Render(); }, "\uE74D"))));
-        if (events.Count == 0) v.Children.Add(Anchor(Small("连接、设置变化和采样异常会记录在这里。"), 0, 14));
-        foreach (var entry in events)
-        {
-            v.Children.Add(Anchor(Rule(), 0, 9, 0, 9));
-            v.Children.Add(Cols((-1, Sized(Mono(entry.At.ToString("HH:mm:ss"), 13, Muted), 85)), (-1, Sized(Left(Badge(entry.Kind)), 78)), (1, Wrap(entry.Text, 14, Ink))));
-        }
-        return Panel(v, 16);
-    }
 }

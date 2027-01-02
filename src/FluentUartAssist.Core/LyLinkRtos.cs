@@ -6,7 +6,7 @@ namespace FluentUartAssist.Core;
 public enum LyLinkRtosState { Running, Ready, Blocked, Suspended, Deleted, Unknown }
 public sealed record LyLinkRtosTask(uint Id, string Name, LyLinkRtosState State, uint Priority, uint StackBytes);
 public sealed record LyLinkRtosSnapshot(uint Batch, uint TargetDropped, IReadOnlyList<LyLinkRtosTask> Tasks, long ReceivedMs);
-public enum LyLinkRtosGap { None, Sequence, Transport, Invalid, Restart }
+public enum LyLinkRtosGap { None, Sequence, Transport, Invalid, Restart, Unrecorded }
 public readonly record struct LyLinkRtosInterval(long Segment, uint Sequence, long StartUs, long EndUs,
     uint TaskId, string Name, LyLinkRtosGap Gap, uint Missing)
 {
@@ -135,6 +135,11 @@ public sealed partial class LyLinkRtos(bool trace = true)
                 {
                     Snapshot = new(batch, dropped, candidates.Values.OrderBy(t => t.Id).ToList().AsReadOnly(), receivedMs);
                     SnapshotCount++;
+                    if (!trace)
+                    {
+                        if (batches.Count == 16) batches.Dequeue();
+                        batches.Enqueue(Snapshot);
+                    }
                     expected = 0;
                     candidates.Clear();
                     names.Clear();

@@ -42,7 +42,7 @@ public sealed partial class LyLinkOfflineDevice
     {
         var bytes = package.CheckedBytes();
         if (!string.Equals(volume.Serial, Snapshot.Serial, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("探针与磁盘序列号不一致。");
+            throw new InvalidOperationException("调试器与磁盘序列号不一致。");
         CheckCurrent(false);
         Attempted = true;
         volume.Write(bytes);

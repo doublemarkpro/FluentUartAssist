@@ -144,7 +144,7 @@ public sealed class LyLinkDapUsb : IDisposable
     private static string FindPath(string parentId)
     {
         if (CM_Locate_DevNodeW(out uint parent, parentId, 0) != 0 || CM_Get_Child(out uint child, parent, 0) != 0)
-            throw new IOException("所选 LY-Link 已断开或未枚举，请刷新设备列表。");
+            throw new IOException("所选 LY-Link 已断开或未识别，请刷新设备列表。");
         var name = new StringBuilder(256);
         string? instance = null;
         do

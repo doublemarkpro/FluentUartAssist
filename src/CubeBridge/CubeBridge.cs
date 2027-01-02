@@ -34,14 +34,14 @@ internal static class CubeBridge
     static int SelectFrequency(IntPtr ptr, int limit)
     {
         int count = Marshal.ReadInt32(ptr, 188);
-        if (count < 1 || count > 12) throw new Exception("探针未返回有效 SWD 频率表，请选择自动。");
+        if (count < 1 || count > 12) throw new Exception("调试器未返回有效 SWD 频率表，请选择自动。");
         int best = 0;
         for (int i = 0; i < count; i++)
         {
             int rate = Marshal.ReadInt32(ptr, 140 + i * 4);
             if (rate > best && rate <= limit) best = rate;
         }
-        if (best == 0) throw new Exception("探针不支持该频率或更低频率，请调高 SWD 频率上限。");
+        if (best == 0) throw new Exception("调试器不支持该频率或更低频率，请调高 SWD 频率上限。");
         return best;
     }
 
@@ -50,10 +50,10 @@ internal static class CubeBridge
         setLoadersPath("./.");
         IntPtr list;
         int count = getStLinkList(out list, 0);
-        if (count < 1 || count > 64 || list == IntPtr.Zero) throw new Exception("未找到 ST-LINK，请检查探针和驱动。");
+        if (count < 1 || count > 64 || list == IntPtr.Zero) throw new Exception("未找到 ST-LINK，请检查调试器和驱动。");
         try
         {
-            if (count > 1 && requested == "") throw new Exception("有多个 ST-LINK，请在设置中指定探针序列号。");
+            if (count > 1 && requested == "") throw new Exception("有多个 ST-LINK，请在设置中指定调试器序列号。");
             for (int i = 0; i < count; i++)
             {
                 IntPtr ptr = IntPtr.Add(list, i * Marshal.SizeOf(typeof(Probe)));

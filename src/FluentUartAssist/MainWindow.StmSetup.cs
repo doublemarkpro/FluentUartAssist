@@ -18,7 +18,7 @@ public sealed partial class MainWindow
 
     private string StConnectionHint() =>
         "安装 STM32CubeProgrammer x64 和 ST-LINK 驱动，选择 bin 目录中的 CLI。无需 ST-LINK Utility。" +
-        StConnectionNote((StLinkMode)StModeSettings.SelectedIndex) + "。手动频率取探针支持且不超过上限的最高档，自动沿用工具默认值。";
+        StConnectionNote((StLinkMode)StModeSettings.SelectedIndex) + "。手动频率取调试器支持且不超过上限的最高档，自动沿用工具默认值。";
 
     private void SetStConnection(int mode, int rate)
     {
@@ -74,7 +74,7 @@ public sealed partial class MainWindow
         catch (Exception)
         {
             if (!_closed && stamp == _stmCheck)
-                StmUsb.Text = "无法查询 Windows USB 设备，请在设备管理器中检查探针和驱动。";
+                StmUsb.Text = "无法查询 Windows USB 设备，请在设备管理器中检查调试器和驱动。";
         }
         finally
         {

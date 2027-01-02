@@ -61,7 +61,7 @@ internal sealed partial class LyLinkSwd(Func<byte[], byte[]> exchange, int packe
             (expected.CpuId >> 24) != 0x41 || !expected.HasRamMap)
             throw new InvalidDataException("目标身份或 SRAM 范围无效，请检查 SWD 接线和目标型号。");
         token.ThrowIfCancellationRequested();
-        if (Command([2, 1], 2)[1] != 1) throw new IOException("探针无法连接 SWD，请检查调试器占用。");
+        if (Command([2, 1], 2)[1] != 1) throw new IOException("调试器无法连接 SWD，请检查调试器占用。");
         _attached = true;
         Configure([0x11, .. BitConverter.GetBytes(frequency)]);
         Configure(4, 0, 100, 0, 0, 0);
@@ -84,7 +84,7 @@ internal sealed partial class LyLinkSwd(Func<byte[], byte[]> exchange, int packe
             if (Transfer(1, true, 6) >> 28 == 15)
             {
                 if (ReadOne(0xe000ed00) != expected.CpuId)
-                    throw new InvalidDataException("CPUID 与探针识别结果不一致，请重新检测目标。");
+                    throw new InvalidDataException("CPUID 与调试器识别结果不一致，请重新检测目标。");
                 return;
             }
             Thread.Sleep(3);

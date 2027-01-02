@@ -42,7 +42,7 @@ public sealed class LyLinkCapture(LyLinkClient client, bool readQueue = true)
                     }
                     _started = true;
                     _lastRead = _clock.Elapsed.TotalSeconds;
-                    return new(meter, [], 0, _cursor.HasValue ? "独立游标" : "共享队列");
+                    return new(meter, [], 0, _cursor.HasValue ? "独立读取" : "共享队列");
                 }
 
                 for (int i = 0; i < 8; i++)
@@ -72,7 +72,7 @@ public sealed class LyLinkCapture(LyLinkClient client, bool readQueue = true)
             // Keep any completed batches if a later read in this poll triggered fallback.
             if (data.Count > 0) { _empty = 0; _lastRead = _clock.Elapsed.TotalSeconds; }
             if (data.Count > 0 || !_snapshot)
-                return new(meter, data.ToArray(), lost, _cursor.HasValue ? "独立游标" : "共享队列");
+                return new(meter, data.ToArray(), lost, _cursor.HasValue ? "独立读取" : "共享队列");
         }
 
         // The host interval already includes any gap since the previous point.
@@ -90,7 +90,45 @@ public sealed class LyLinkCapture(LyLinkClient client, bool readQueue = true)
 /// <summary>Bounded recent history. Pausing pins a copy for chart inspection without stopping the hardware.</summary>
 public sealed class LyLinkHistory
 {
-    private readonly List<LyLinkSample> _buffer = [];
+    // A circular history keeps appending O(batch size) even at 1 kHz with a five minute window.
+    private sealed class Buffer(int limit) : IReadOnlyList<LyLinkSample>
+    {
+        private LyLinkSample[] items = [];
+        private int head;
+        public int Count { get; private set; }
+        public LyLinkSample this[int i] => i < 0 || i >= Count ? throw new ArgumentOutOfRangeException(nameof(i))
+            : items[(head + i) % items.Length];
+        public void RemoveFirst()
+        {
+            head = (head + 1) % items.Length;
+            Count--;
+        }
+        public void Add(LyLinkSample sample)
+        {
+            if (Count == limit) RemoveFirst();
+            if (Count == items.Length)
+            {
+                var bigger = new LyLinkSample[Math.Min(limit, Math.Max(1024, Count * 2))];
+                for (int i = 0; i < Count; i++) bigger[i] = this[i];
+                items = bigger;
+                head = 0;
+            }
+            items[(head + Count++) % items.Length] = sample;
+        }
+        public IEnumerator<LyLinkSample> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++) yield return this[i];
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+    private readonly int seconds;
+    private readonly Buffer _buffer;
+    public LyLinkHistory(int duration = 60)
+    {
+        if (duration is < 1 or > 300) throw new ArgumentOutOfRangeException(nameof(duration));
+        seconds = duration;
+        _buffer = new(duration * 1000 + 5000);
+    }
     private LyLinkSample[]? _frozen;
     public bool Paused => _frozen != null;
     public IReadOnlyList<LyLinkSample> Points => _frozen ?? (IReadOnlyList<LyLinkSample>)_buffer;
@@ -98,11 +136,9 @@ public sealed class LyLinkHistory
     public void Append(LyLinkSample[] samples)
     {
         if (samples.Length == 0) return;
-        _buffer.AddRange(samples);
-        double begin = _buffer[^1].Seconds - 60;
-        int n = Math.Max(0, _buffer.Count - 65000);
-        while (n < _buffer.Count && _buffer[n].Seconds < begin) n++;
-        if (n != 0) _buffer.RemoveRange(0, n);
+        foreach (var sample in samples) _buffer.Add(sample);
+        double begin = _buffer[^1].Seconds - seconds;
+        while (_buffer.Count > 0 && _buffer[0].Seconds < begin) _buffer.RemoveFirst();
     }
 
     public void Pause(bool hold) => _frozen = hold ? [.. _buffer] : null;

@@ -53,6 +53,18 @@ public sealed class LyLinkWatchReader : IDisposable
     private readonly List<SpanGroup> _groups = [];
     private sealed record SpanGroup(uint Start, byte[] Buffer, int[] Channels);
     private bool _ready;
+    private bool _knownRamOnly;
+
+    public static LyLinkWatchReader ReadKnownRam(LyLinkTargetInfo target, LyLinkWatchVariable[] variables,
+        Func<byte[], byte[]> exchange, int packetSize)
+    {
+        if (!target.HasRamMap || variables.Any(v => !target.ContainsRam(v.Symbol.Address, v.Symbol.Size) ||
+            v.Symbol.Section != "SRAM" || v.Symbol.Size is not (1 or 2 or 4 or 8) ||
+            v.Symbol.Address % Math.Min(4, v.Symbol.Size) != 0))
+            throw new InvalidDataException("手动观察地址未对齐或超出开发板报告的内存范围。");
+        return new(target, new(variables.Select(v => v.Symbol).ToArray(), []), variables, exchange, packetSize)
+        { _knownRamOnly = true };
+    }
     private double? _lastTime;
 
     public LyLinkWatchReader(LyLinkTargetInfo target, LyLinkElf elf, LyLinkWatchVariable[] variables,
@@ -84,7 +96,7 @@ public sealed class LyLinkWatchReader : IDisposable
                 throw new InvalidDataException("当前支持位于 0x08000000 至 0x081FFFFF 的片内 Flash 加载段。");
             total += (uint)segment.Data.Length;
         }
-        if (total is < 16 or > 0x200000)
+        if (!_knownRamOnly && total is < 16 or > 0x200000)
             throw new InvalidDataException("没有足够的可核对 Flash 内容，请使用与目标程序匹配的完整 ELF。");
 
         _groups.Clear();
@@ -132,6 +144,7 @@ public sealed class LyLinkWatchReader : IDisposable
             }
         }
         token.ThrowIfCancellationRequested();
+        if (_knownRamOnly) progress?.Invoke(100);
         _ready = true;
     }
 

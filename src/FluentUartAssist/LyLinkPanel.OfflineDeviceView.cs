@@ -21,8 +21,8 @@ internal sealed partial class LyLinkPanel
         var current = offlineSnapshot;
         string? name = current == null ? null : LyLinkOfflineDevice.TaskName(current);
         bool ready = OfflineReady && current != null && offlineProgress?.Idle == true;
-        string note = !online ? "请在顶部连接本地有线探针。未连接时可检查工程包。" :
-            Tracing || listening ? "请先停止变量追踪和 UART / RTT 旁路监听。" :
+        string note = !online ? "请在顶部连接本地有线调试器。未连接时可检查工程包。" :
+            Tracing || listening ? "请先停止变量追踪和 UART / RTT 数据监听。" :
             $"{ActiveSerial}   ·   {RouteName}   ·   固件 {session?.Version}";
         var header = Between(H(10, I("\uE950", 20, Blue), T("离线任务", 18, true)),
             Allow(Btn("查询任务与计数", RefreshOffline, "\uE72C", "blue"), OfflineReady));
@@ -49,16 +49,21 @@ internal sealed partial class LyLinkPanel
             device.Children.Add(Between(T(name ?? "任务名未确认", 16, true), Badge($"快照  {current.CapturedAt:HH:mm:ss}")));
             if (offlineProgress is { } status)
                 device.Children.Add(Wrap(status.Description + (status.Idle ? "  ·  空闲" : "  ·  忙或状态未知"), 13, Ink));
+            var counters = LyLinkBatchSummary.From(current.Fields);
+            device.Children.Add(Box(Cols((1, V(4, Small("累计"), T(counters.Total, 16, true))),
+                (1, V(4, Small("成功"), T(counters.Passed, 16, true, Green))),
+                (1, V(4, Small("失败"), T(counters.Failed, 16, true))),
+                (1, V(4, Small("剩余"), T(counters.Left, 16, true, Blue)))), Bg, 10));
             device.Children.Add(new ScrollViewer { MaxHeight = 165, Content = FlashText(OfflineFields(current)) });
             if (offlinePrevious is { } before && before.Serial == current.Serial)
                 device.Children.Add(Box(Wrap(OfflineChanges(before, current), 13, Ink), Bg, 9));
         }
         if (!OfflineDeviceBusy)
         {
-            device.Children.Add(Wrap(current == null ? "查询仅回读探针任务，不访问目标 MCU。请以探针屏幕核对计数。" :
-                "计数按探针原字段显示，未报告的值未知。操作后请重新查询。", 12));
+            device.Children.Add(Wrap(current == null ? "查询仅回读调试器任务，不访问目标 MCU。请以调试器屏幕核对计数。" :
+                "计数按调试器原字段显示，未报告的值未知。操作后请重新查询。", 12));
             var run = Allow(Btn("核对并执行", () => StartOfflineOperation(true), "\uE768", "red"), ready && name != null);
-            device.Children.Add(Between(Wrap("仅执行探针内的任务。核对会访问 SWD，确认执行后可能擦写目标并消耗次数。", 13, Gold), run));
+            device.Children.Add(Between(Wrap("仅执行调试器内的任务。核对会访问 SWD，确认执行后可能擦写目标并消耗次数。", 13, Gold), run));
         }
 
         var choose = Allow(Btn("选择工程包", SelectOfflinePackage, "\uE8E5"), OfflineIdle);
@@ -72,11 +77,13 @@ internal sealed partial class LyLinkPanel
             if (!file.Job.CanDeploy || file.Job.AutoFlash)
                 package.Children.Add(Wrap("该包启用了自动触发或含未支持的配置，只可预览。", 13, Red));
         }
-        package.Children.Add(Between(Wrap("只接收可信来源的 .lylink。部署会覆盖探针任务，完成后不会自动执行。", 13),
+        package.Children.Add(Between(Wrap("只接收可信来源的 .lylink。部署会覆盖调试器任务，完成后不会自动执行。", 13),
             Allow(Btn("核对并部署", () => StartOfflineOperation(false), "\uE898"),
                 ready && offlinePackage?.Job is { CanDeploy: true, AutoFlash: false })));
         var log = V(8, Between(H(8, T("操作记录", 16, true), Badge($"{offlineRecords.Count}")),
-            Allow(Btn("导出 JSON", ExportOfflineRecords, "\uE74E", "link"), OfflineIdle && offlineRecords.Count > 0)));
+            H(6, Allow(Link("打开存档", LoadOfflineBatch), OfflineIdle),
+                Allow(Link("导出 CSV", CsvOfflineRecords), OfflineIdle && offlineRecords.Count > 0),
+                Allow(Btn("导出 JSON", ExportOfflineRecords, "\uE74E", "link"), OfflineIdle && offlineRecords.Count > 0))));
         log.Children.Add(Wrap("本窗口保留最近 100 次提交和前后快照。关闭前可导出存档。", 12));
         if (offlineRecords.Count > 0)
         {
@@ -90,13 +97,23 @@ internal sealed partial class LyLinkPanel
             }
             log.Children.Add(new ScrollViewer { Content = list, MaxHeight = 232 });
         }
-        return V(11, Panel(device, 14), Panel(package, 14), Panel(log, 14));
+        var body = V(11, Panel(device, 14), Panel(package, 14), Panel(log, 14));
+        if (recordedBatch.Length != 0)
+        {
+            var records = V(6);
+            foreach (var item in recordedBatch)
+                records.Children.Add(Between(Wrap($"{item.At:yyyy-MM-dd HH:mm:ss}    {item.Serial}    {item.Operation}  ·  {item.TaskName}"), Link("详情", () => ShowOfflineRecord(item))));
+            body.Children.Add(Panel(V(8, Between(T($"只读存档  ·  {recordedName}", 15, true), Link("关闭", () => { recordedBatch = []; Render(); })),
+                Wrap("存档单独显示，不会改变设备状态或用于执行烧录。", 12),
+                new ScrollViewer { Content = records, MaxHeight = 220 })));
+        }
+        return body;
     }
 
     private async void ShowOfflineRecord(OfflineRecord item)
     {
         var content = V(9, Wrap($"{item.At:yyyy-MM-dd HH:mm:ss}  ·  {item.Serial}", 13),
-            Wrap($"{item.Operation}  ·  {item.TaskName}  ·  {item.Target ?? "探针任务槽"}", 15, Ink),
+            Wrap($"{item.Operation}  ·  {item.TaskName}  ·  {item.Target ?? "调试器任务槽"}", 15, Ink),
             Wrap(item.Result, 14, Ink));
         if (item.PackageSha256 != null) content.Children.Add(FlashText("SHA-256\n" + item.PackageSha256));
         if (item.Progress != null) content.Children.Add(Wrap(item.Progress.Description, 13));
@@ -125,7 +142,7 @@ internal sealed partial class LyLinkPanel
             var targetInfo = operation.Target!;
             content.Children.Add(Wrap($"本地目标  {targetInfo.Model}   ·   CPUID 0x{targetInfo.CpuId:X8}", 14, Ink));
             content.Children.Add(Wrap("将提交一次缓存任务，可能擦除目标 Flash。失败可能消耗次数，掉电可能跳过序列号。请保持供电。", 13, Red));
-            typed = new TextBox { Header = "输入探针屏幕上的任务名，须与回读一致", MaxLength = 64 };
+            typed = new TextBox { Header = "输入调试器屏幕上的任务名，须与回读一致", MaxLength = 64 };
             content.Children.Add(typed);
         }
         else
@@ -140,7 +157,7 @@ internal sealed partial class LyLinkPanel
         content.Children.Add(confirm);
         var dialog = new ContentDialog
         {
-            Title = execute ? "确认执行缓存任务" : "确认覆盖探针任务", XamlRoot = XamlRoot,
+            Title = execute ? "确认执行缓存任务" : "确认覆盖调试器任务", XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme, DefaultButton = ContentDialogButton.Close,
             PrimaryButtonText = execute ? "执行一次" : "传输原包", IsPrimaryButtonEnabled = false, CloseButtonText = "取消",
             Content = Sized(new ScrollViewer { MaxHeight = 420, Content = content }, 440)

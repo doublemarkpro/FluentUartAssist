@@ -9,7 +9,48 @@ namespace FluentUartAssist;
 
 internal sealed partial class LyLinkPanel
 {
-    enum NorAction { Identify, Read, Verify, Program, Erase }
+    enum NorAction { Identify, Read, Verify, Program, Erase, Status }
+    static readonly int[] NorRates = [100, 250, 500, 1000, 2000, 4000];
+    int norRate = 3;
+    string norState = "";
+
+    async void NorJump()
+    {
+        if (!NorIdle || norData == null) return;
+        var input = McuAddressInput("目标地址 · HEX", norStart + norView);
+        if (!await Dialog("跳转到地址所在页", Sized(input, 310), "定位")) return;
+        try
+        {
+            int index = FirmwareFile.ParseAddress(input.Text) - norStart;
+            if (index < 0 || index >= norData.Length) throw new InvalidDataException("该地址不在快照中。");
+            norView = index & ~255; error = ""; Render();
+        }
+        catch (Exception e) { Warn(e.Message); }
+    }
+
+    async void NorChanges()
+    {
+        if (!NorIdle || norData is not { } data || norStart != NorFirst || data.Length != NorEnd - NorFirst) return;
+        int offset = norOffset, start = norStart, count = norLength;
+        byte[]? file = norImage;
+        modal = true;
+        (int Address, int Count)[] diff;
+        try { diff = await Task.Run(() => LyLinkNorDelta.Compare(data, start, offset, count, file)); }
+        catch (Exception e) { Warn(e.Message); return; }
+        finally { modal = false; }
+        if (disposed || norData != data || norImage != file || norOffset != offset || norLength != count) return;
+        var rows = V(6, Wrap(file != null ? "按当前文件预演写入。" : "未选择文件，按选区填入 FF 预演擦除。"),
+            T($"{diff.Length} 个扇区将变化   ·   {diff.Sum(x => x.Count):N0} B", 14, true));
+        if (diff.Length == 0) { await Dialog("数据一致", Sized(rows, 355)); return; }
+        int selected = 0;
+        var list = Select("各扇区首个差异", diff.Select(d => $"0x{d.Address:X6}  ·  {d.Count:N0} B 不同").ToArray(), 0, i => selected = i, 340);
+        rows.Children.Add(list);
+        rows.Children.Add(Wrap("地址为该扇区首个差异。只对比内存快照，不会访问芯片。"));
+        if (await Dialog("预览变更", Sized(rows, 355), "定位差异") && norData == data)
+        {
+            norView = (diff[selected].Address - start) & ~255; Render();
+        }
+    }
     readonly LyLinkNorSample norSample = new();
     LyLinkNorPart? norPart;
     Connection? norConnection;
@@ -36,6 +77,7 @@ internal sealed partial class LyLinkPanel
     {
         if (!NorIdle || norReal == (index == 1)) return;
         if (norData != null && norPath.Length == 0 && !await Dialog("切换数据源", Wrap("切换后清除当前读取的快照和输入文件。"), "切换")) return;
+        norState = "";
         norReal = index == 1;
         norPart = null; norConnection = null; norLength = 4096; norOffset = 0;
         norImage = null; norFile = ""; NorClear(); norNote = "请先识别芯片。"; error = ""; Render();
@@ -102,18 +144,18 @@ internal sealed partial class LyLinkPanel
         var c = norReal ? session : null;
         bool modify = action is NorAction.Erase or NorAction.Program;
         if (norReal && (c == null || PortBusy || listening || Tracing || FlashRunning || Meter?.Tripped == true))
-        { Warn("请连接本地探针，检查供电并结束串口、旁路、追踪与烧录。"); return; }
+        { Warn("请连接本地 LY-Link，检查供电并结束串口、监听、追踪与烧录。"); return; }
         if (modify && !NorBackedUp) { Warn("请先读取并保存涉及的完整扇区。"); return; }
         if (action is NorAction.Verify or NorAction.Program && norImage == null) return;
         string label = action switch
         {
-            NorAction.Read => "读取扇区", NorAction.Verify => "独立校验", NorAction.Program => "擦写并校验",
+            NorAction.Status => "读取状态寄存器", NorAction.Read => "读取扇区", NorAction.Verify => "独立校验", NorAction.Program => "擦写并校验",
             NorAction.Erase => "擦除选区", _ => "识别芯片"
         };
         if (norReal)
         {
-            var body = V(9, T($"本地探针   ·   {c!.Hid.Serial}", 15, true),
-                Wrap("SPI Mode 0 · 1 MHz。CLK 时钟，DIO 接 DI，RX 接 DO，TX 接 CS。请断开其他主机、调试器及串口，核对供电与共地。"));
+            var body = V(9, T($"本地 LY-Link   ·   {c!.Hid.Serial}", 15, true),
+                Wrap($"SPI 模式 0 · {NorRates[norRate]} kHz。CLK 时钟，DIO 接 DI，RX 接 DO，TX 接 CS。请断开其他主机、调试器及串口，核对供电与共地。"));
             if (action != NorAction.Identify)
             {
                 body.Children.Add(Wrap($"{norPart}\n选区 {NorBounds}\n完整扇区 {NorAffected}", 14, Ink));
@@ -131,14 +173,17 @@ internal sealed partial class LyLinkPanel
         busy = true;
         using var stop = new CancellationTokenSource();
         norStop = stop; norNote = label; error = ""; norProgress = 0;
-        norTotal = action == NorAction.Identify ? 0 : action == NorAction.Verify ? norLength : NorEnd - NorFirst;
+        norTotal = action is NorAction.Identify or NorAction.Status ? 0 : action == NorAction.Verify ? norLength : NorEnd - NorFirst;
         var elapsed = Stopwatch.StartNew();
         try
         {
             Render(); await polling;
             if (disposed || c != null && (session != c || Meter?.Tripped == true)) return;
             if (c != null) InvalidateDebug("已使用 SPI，请重新识别目标。");
-            var flash = new LyLinkNor(c == null ? norSample.Exchange : cmd => c.Client.SpiTransfer(cmd));
+            int khz = NorRates[norRate];
+            var flash = new LyLinkNor(c == null ? norSample.Exchange : cmd => c.Client.SpiTransfer(cmd, 0, khz));
+            byte[]? registers = null;
+            norState = "";
             var device = norPart;
             byte[]? snapshot = null;
             int erased = 0;
@@ -149,11 +194,12 @@ internal sealed partial class LyLinkPanel
                 {
                     var state = c.Client.ReadWireless();
                     if (LyLinkRoute.From(state) is not { CanSend: true, Mac: null } || state.PeerTarget || state.Peers.Any(p => p.Connected))
-                        throw new InvalidOperationException("请断开无线链路，使用本地探针。");
+                        throw new InvalidOperationException("请断开无线链路，使用本地 LY-Link。");
                 }
                 stop.Token.ThrowIfCancellationRequested();
                 switch (action)
                 {
+                    case NorAction.Status: registers = flash.Status(device!); break;
                     case NorAction.Identify: device = flash.Identify(); break;
                     case NorAction.Read:
                         snapshot = flash.Read(device!, NorFirst, norTotal, stop.Token, Update);
@@ -175,6 +221,8 @@ internal sealed partial class LyLinkPanel
                 NorClear(); norPart = device; norConnection = c;
                 if (norOffset + norLength > device!.Capacity) { norOffset = 0; norLength = 4096; norImage = null; norFile = ""; }
             }
+            if (registers != null)
+                norState = $"SR1  {registers[0]:X2}    SR2  {registers[1]:X2}    SR3  {registers[2]:X2}    ·    {((registers[0] & 1) == 0 ? "空闲" : "忙")}    ·    {DateTime.Now:HH:mm:ss}";
             if (snapshot != null)
             {
                 NorClear(); norData = snapshot; norStart = NorFirst; norHash = Convert.ToHexString(SHA256.HashData(snapshot));

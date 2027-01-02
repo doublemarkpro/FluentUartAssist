@@ -76,7 +76,7 @@ internal static class FetBridge
         Check(Api<Init>("Initialize")(port, out version), "初始化");
         if (version <= 0) throw new IOException("FET 与驱动版本不匹配或在维护模式 " + version + "，请更换驱动。");
         if (supply != 0 && supply != 3300) throw new ArgumentException("供电设置无效。");
-        Check(Api<One>("VCC")(0), "关闭探针供电");
+        Check(Api<One>("VCC")(0), "关闭调试器供电");
         Check(Api<Voltage>("GetExtVoltage")(out mv, out status), "检测外部电压");
         if (supply == 0)
         {

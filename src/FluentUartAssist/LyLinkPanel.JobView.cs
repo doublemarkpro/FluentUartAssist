@@ -14,6 +14,7 @@ internal sealed partial class LyLinkPanel
             Btn("导入工程", () => OpenJob(false), "\uE8E5", "blue"));
         var intro = Between(H(9, T("离线工程", 18, true), Badge("LYJ1  ·  v3")), actions);
         var editor = V(13, intro, Rule());
+        JobAlgorithmActions(editor);
         if (job is not { } current)
         {
             editor.Children.Add(Box(V(8, T("使用可信工程中的芯片算法", 16, true, Blue),
@@ -30,10 +31,14 @@ internal sealed partial class LyLinkPanel
             bool edit = current.Editable;
             editor.Children.Add(Box(V(6, Between(T(current.Name, 17, true), Badge(edit ? "可编辑" : "只读")),
                 Mono($"{current.Algorithm}   ·   0x{current.Base:X8}   ·   {current.Capacity / 1024:N0} KiB"),
-                Wrap(current.Mode, 13, edit ? Muted : Gold), Wrap($"{Path.GetFileName(jobSource)}   ·   {jobStatus}", 12, Blue)), Soft, 12));
+                Wrap(current.Mode, 13, edit ? Muted : Gold),
+                Wrap(current.BoardCapacity.HasValue ? $"本次容量限制 {current.EffectiveCapacity:N0} B" : "请在生产参数中核对开发板实际容量。", 12), Wrap($"{Path.GetFileName(jobSource)}   ·   {jobStatus}", 12, Blue)), Soft, 12));
+            editor.Children.Add(JobMap(current));
             editor.Children.Add(Between(T($"固件分区    {current.RegionCount} / 4", 14, true),
-                Allow(Btn("添加固件", AddJobData, "\uE710"), edit && current.RegionCount < 4)));
-            if (current.RegionCount == 0) editor.Children.Add(Wrap("支持 BIN、HEX、ELF 和 AXF。每个独立地址段占用一个分区。"));
+                H(5, Allow(Link("撤销", UndoJob), jobUndo.Count != 0),
+                    Allow(Btn("添加固件", AddJobData, "\uE710"), edit && current.RegionCount < 4))));
+            if (edit && current.RegionCount < 4) EnableJobDrop(editor, current);
+            if (current.RegionCount == 0) editor.Children.Add(Wrap("支持 BIN、HEX、ELF、AXF 和匹配型号的 UF2。每个独立地址段占用一个分区。"));
             for (int i = 0; i < current.RegionCount; i++)
             {
                 int index = i;
@@ -41,6 +46,8 @@ internal sealed partial class LyLinkPanel
                 var row = V(3, Mono($"0x{r.Address:X8} — 0x{r.End - 1:X8}", 14, Blue),
                     Small($"{r.Data.Length:N0} B   ·   {Convert.ToHexString(r.Data.AsSpan(0, Math.Min(8, r.Data.Length)))}"));
                 editor.Children.Add(Cols((-1, Anchor(Badge($"{i + 1:D2}", Muted, Bg), 0, 0, 10)), (1, row),
+                    (-1, Link("详情", () => JobRegion(current, index))),
+                    (-1, Allow(Link("替换", () => AddJobData(null, index)), edit)),
                     (-1, Allow(Btn("", () =>
                     {
                         UpdateJob(current with { Regions = current.Regions.Where((_, j) => j != index).ToArray() }, true);
@@ -55,9 +62,10 @@ internal sealed partial class LyLinkPanel
                 var sn = second ? current.B : current.A;
                 var title = second ? "SN B" : "SN A";
                 editor.Children.Add(Cols((-1, Anchor(Badge(title, sn == null ? Muted : Blue, Bg), 0, 0, 10)),
-                    (1, Middle(Wrap(sn?.ToString() ?? "未启用"))),
+                    (1, Middle(Wrap(current.SerialDescription(second)))),
                     (-1, Allow(Link("设置 " + title, () => JobSerial(second)), edit && current.RegionCount > 0))));
             }
+            editor.Children.Add(Left(Link("预演序列号与生产策略", JobSerialLab)));
             editor.Children.Add(Between(Wrap("请按实际 Flash 容量核对分区与序列号。", 12, Gold),
                 Allow(Btn("导出工程", ExportJob, "\uE74E", "blue"), current.CanDeploy)));
         }

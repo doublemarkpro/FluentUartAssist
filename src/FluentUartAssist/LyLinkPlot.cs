@@ -39,6 +39,12 @@ internal sealed partial class LyLinkPlot : Grid
     private LyLinkSample? _a, _b;
     public Action<double, double>? Mark { get; set; }
     public Action<int, double>? Zoom { get; set; }
+    public Action<double, double>? Range { get; set; }
+    public bool Logarithmic { get; set; }
+    public IReadOnlyList<double> Marks { get; set; } = [];
+    private readonly Rectangle _selection = new() { Visibility = Visibility.Collapsed,
+        Fill = new SolidColorBrush(Color.FromArgb(54, 54, 147, 237)), IsHitTestVisible = false };
+    private double? _anchor;
     private bool _compact, _dark;
     private const float Left = 71;
     private float _top, _bottom, _right;
@@ -55,7 +61,39 @@ internal sealed partial class LyLinkPlot : Grid
         Children.Add(new Canvas { Children = { _image, _cursor }, IsHitTestVisible = false });
         Children.Add(_empty);
         SizeChanged += (_, _) => Draw();
-        PointerMoved += (_, e) => { _pointer = e.GetCurrentPoint(this).Position; ReadCursor(); };
+        Children.Add(new Canvas { Children = { _selection }, IsHitTestVisible = false });
+        PointerPressed += (_, e) =>
+        {
+            var p = e.GetCurrentPoint(this);
+            if (Range == null || _image.Source == null || !p.Properties.IsLeftButtonPressed ||
+                p.Position.X < Left || p.Position.X > _right || !CapturePointer(e.Pointer)) return;
+            _anchor = p.Position.X;
+        };
+        PointerMoved += (_, e) =>
+        {
+            _pointer = e.GetCurrentPoint(this).Position;
+            if (_anchor is double x)
+            {
+                double end = Math.Clamp(_pointer.Value.X, Left, _right);
+                Canvas.SetLeft(_selection, Math.Min(x, end));
+                Canvas.SetTop(_selection, _top);
+                _selection.Height = _bottom - _top;
+                _selection.Width = Math.Abs(x - end);
+                _selection.Visibility = Visibility.Visible;
+            }
+            ReadCursor();
+        };
+        PointerCaptureLost += (_, _) => { _anchor = null; _selection.Visibility = Visibility.Collapsed; };
+        PointerReleased += (_, e) =>
+        {
+            if (_anchor is not double x) return;
+            double end = Math.Clamp(e.GetCurrentPoint(this).Position.X, Left, _right);
+            ReleasePointerCapture(e.Pointer);
+            if (Math.Abs(end - x) < 5) return;
+            double Time(double at) => _end + (at - _right) * _seconds / (_right - Left);
+            Range?.Invoke(Time(Math.Min(x, end)), Time(Math.Max(x, end)));
+            e.Handled = true;
+        };
         PointerExited += (_, _) => HideCursor();
         PointerCanceled += (_, _) => HideCursor();
         Tapped += (_, e) =>
@@ -113,7 +151,21 @@ internal sealed partial class LyLinkPlot : Grid
 
     private float X(int index) => XFor(_samples[index].Seconds);
     private float XFor(double time) => _right + (float)((time - _end) / _seconds * (_right - Left));
-    private float Y(double value) => _bottom - (float)((value - _low) / _span * (_bottom - _top));
+    private float Y(double value) => _bottom - (float)(((Logarithmic ? LyLinkPowerAnalysis.SymLog(value) : value)
+        - _low) / _span * (_bottom - _top));
+
+    public byte[] Png()
+    {
+        if (_image.Source is not WriteableBitmap image) throw new InvalidOperationException("没有可保存的波形。");
+        using var layer = new SKBitmap(image.PixelWidth, image.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using (var pixels = image.PixelBuffer.AsStream()) pixels.ReadExactly(layer.GetPixelSpan());
+        using var output = new SKBitmap(layer.Width, layer.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        using var canvas = new SKCanvas(output);
+        canvas.Clear(_dark ? new SKColor(38, 41, 48) : SKColors.White);
+        canvas.DrawBitmap(layer, 0, 0);
+        using var encoded = output.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
     private (double Factor, string Unit) UnitFor(double magnitude) => _channel switch
     {
         1 => (1, "V"),
@@ -162,6 +214,13 @@ internal sealed partial class LyLinkPlot : Grid
         if (min >= 0 && _low < 0) _low = 0;
         double tick = Math.Ceiling((max + padding - _low) * factor / (rows * step)) * step;
         _span = tick * rows / factor;
+        if (Logarithmic)
+        {
+            double a = LyLinkPowerAnalysis.SymLog(min), b = LyLinkPowerAnalysis.SymLog(max);
+            double margin = Math.Max(.01, (b - a) * .03);
+            _low = Math.Min(0, a - margin);
+            _span = Math.Max(0, b + margin) - _low;
+        }
         float dpi = (float)Math.Min(XamlRoot?.RasterizationScale ?? 1, Math.Sqrt(6_000_000 / (w * h)));
         int width = (int)Math.Ceiling(w * dpi), height = (int)Math.Ceiling(h * dpi);
         using var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -175,7 +234,8 @@ internal sealed partial class LyLinkPlot : Grid
         {
             float y = _bottom - (_bottom - _top) * i / rows;
             canvas.DrawLine(Left, y, _right, y, grid);
-            string number = (_low * factor + tick * i).ToString("0.####");
+            double raw = Logarithmic ? LyLinkPowerAnalysis.Unscale(_low + _span * i / rows) * factor : _low * factor + tick * i;
+            string number = raw.ToString(Logarithmic ? "G4" : "0.####");
             canvas.DrawText(i == rows ? number + " " + unit : number, Left - 7, y + 4, SKTextAlign.Right, font, label);
         }
         int columns = _right - Left < 280 ? 2 : _seconds % 5 == 0 ? 5 : 4;
@@ -272,7 +332,7 @@ internal sealed partial class LyLinkPlot : Grid
 
     private void DrawMarkers(SKCanvas canvas)
     {
-        if (_a == null && _b == null) return;
+        if (_a == null && _b == null && Marks.Count == 0) return;
         using var paint = new SKPaint { IsAntialias = true, StrokeWidth = 1.25f };
         using var font = new SKFont(SKTypeface.Default, 12);
         if (_a is { } a && _b is { } b)
@@ -291,6 +351,14 @@ internal sealed partial class LyLinkPlot : Grid
             canvas.DrawRoundRect(new SKRect(x - 9, top, x + 9, top + 17), 3, 3, paint);
             paint.Color = SKColors.White;
             canvas.DrawText(text, x, top + 13, SKTextAlign.Center, font, paint);
+        }
+        for (int i = 0; i < Marks.Count; i++)
+        {
+            float x = XFor(Marks[i]);
+            if (x < Left || x > _right) continue;
+            paint.Color = _dark ? new SKColor(209, 177, 250) : new SKColor(113, 70, 181);
+            canvas.DrawLine(x, _top, x, _bottom, paint);
+            canvas.DrawText($"M{i+1}", x, _bottom - 6, SKTextAlign.Center, font, paint);
         }
         Marker(_a, "A", new SKColor(0, 127, 108), _top);
         Marker(_b, "B", new SKColor(170, 80, 17), _top + 19);

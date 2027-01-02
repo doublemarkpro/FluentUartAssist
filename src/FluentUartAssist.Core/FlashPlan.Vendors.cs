@@ -13,7 +13,7 @@ public sealed partial class FlashPlan
         if (o.Detected is { } active)
         {
             if (!st || !active.Probe.Equals(o.Probe,StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("探针序列号与识别结果不符。");
+                throw new InvalidDataException("调试器序列号与识别结果不符。");
             active.Sectors(Blocks);
             Target = active.Label;
             Details.Add(Target);
@@ -120,7 +120,7 @@ public sealed partial class FlashPlan
         if (connectOnly)
         {
             // J-Flash -openprj can reopen the last data file. Give Commander only a device and a connection request.
-            Details.Add("J-Link Commander · SWD 1000 kHz · 仅测试连接，测试结束后释放探针。");
+            Details.Add("J-Link Commander · SWD 1000 kHz · 仅测试连接，测试结束后释放调试器。");
             Commands.Add(new(MspStep.None, "测试 SWD 连接", [.. options, .. probe, "-CommandFile"], Commander: "Connect"));
             return;
         }
@@ -199,7 +199,7 @@ public sealed partial class FlashPlan
             return o.Config;
         }
         var config = C2000Target.Create(o.Model, probe);
-        ConnectionInfo = $"{probe} USB · 自动配置 · 仅连接一个对应探针";
+        ConnectionInfo = $"{probe} USB · 自动配置 · 仅连接一个对应调试器";
         if (preview) return "";
         if (!offline) C2000Target.CheckInstallation(o.Tool, config);
         var xml = Encoding.UTF8.GetBytes(config.ToString());

@@ -34,13 +34,14 @@ internal sealed partial class LyLinkPanel
 
     private void EndTuneTap()
     {
-        if (tuneReal && tuneActive) StopTune("旁路监听已停止，参数已冻结。");
+        if (tuneReal && tuneActive) StopTune("数据监听已停止，参数已冻结。");
     }
 
     private void StopTune(string reason)
     {
         if (tune.Result == LyLinkTuneResult.Pending) tune.Expire(Environment.TickCount64 + LyLinkTune.FreshMs);
         CancelTune();
+        ReleaseCapture();
         tuneNote = reason;
         if (!disposed && page == 19 && !busy) Render();
     }
@@ -57,7 +58,7 @@ internal sealed partial class LyLinkPanel
         {
             tuneInitial = monitor.InitialBytes;
             tune.Discontinuity();
-            tuneNote = "旁路存在历史数据、缺口或线路错误。等待新的完整参数行。";
+            tuneNote = "接收数据不完整或包含旧记录。等待新的完整参数行。";
             return;
         }
         long count = tune.Count;
@@ -67,21 +68,24 @@ internal sealed partial class LyLinkPanel
 
     private void FeedTuneDemo()
     {
-        int speedValue = tuneDemoSpeed + (int)(12 * Math.Sin(Environment.TickCount64 / 450d));
-        string lines = FormattableString.Invariant($"@LY1,V,speed,{speedValue}\r\n@LY1,V,setpoint,{tuneDemoSpeed},0,2000\n@LY1,V,trim,{tuneDemoTrim},-100,100\n@LY1,V,temp_x10,253\n");
+        double demand = (Environment.TickCount64 / 2000 % 2) == 0 ? tuneDemoSpeed : 0;
+        tuneResponse += (demand - tuneResponse) * .28;
+        int speedValue = (int)Math.Round(tuneResponse + 2 * Math.Sin(Environment.TickCount64 / 450d));
+        string lines = FormattableString.Invariant($"@LY1,V,demand,{(int)demand}\n@LY1,V,speed,{speedValue}\r\n@LY1,V,setpoint,{tuneDemoSpeed},0,2000\n@LY1,V,trim,{tuneDemoTrim},-100,100\n@LY1,V,temp_x10,253\n");
         tune.Feed(Encoding.ASCII.GetBytes(lines), Environment.TickCount64);
     }
 
-    private void StartTune()
+    private async void StartTune()
     {
         if (!TuneIdle || tuneActive) return;
         string origin = "模拟串口";
         if (tuneReal)
         {
+            if (!await StartCapture(19, false)) return;
             var route = LyLinkRoute.From(radio);
             if (session == null || !listening || route is not { CanSend: true } ||
                 monitor.Last is not { LineError: false, Syncing: false } frame || Meter?.Tripped == true)
-            { Warn("请连接探针，在 UART / RTT 开启旁路监听，并确认链路与线路状态正常。"); return; }
+            { Warn("请检查 LY-Link 连接和开发板供电。"); return; }
             tuneMonitor = monitor;
             tuneInitial = monitor.InitialBytes;
             tuneConnection = session;
@@ -153,12 +157,12 @@ internal sealed partial class LyLinkPanel
                 var c = tuneConnection;
                 if (c == null || !TuneBound || tuneRoute == null || monitor.Last?.Cursor is not uint cursor ||
                     monitor.Paused || HardwareBusy || FlashRunning)
-                    throw new InvalidOperationException("未获得有效的实时游标，或旁路当前不可写。");
+                    throw new InvalidOperationException("未获得有效的最新接收位置，或当前无法发送。");
                 var expected = tuneRoute;
                 var pending = await Task.Run(() =>
                 {
                     if (LyLinkRoute.From(c.Client.ReadWireless()) != expected)
-                        throw new InvalidOperationException("无线链路已变化。");
+                        throw new InvalidOperationException("无线连接已变化。");
                     return c.Client.ReadTap(cursor);
                 });
                 if (disposed || c != session || monitor != tuneMonitor) return;

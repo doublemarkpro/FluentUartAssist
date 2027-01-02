@@ -66,7 +66,7 @@ public sealed record StmDevice(string Name, int Id, string Probe, StmPage[] Page
         var rate = lines.SingleOrDefault(l => l.StartsWith("SWD\t"));
         if (rate == null) return new(chip[3], id, chip[1], sorted);
         if (!int.TryParse(rate[4..], out int khz) || khz is < 1 or > 24000)
-            throw new InvalidDataException("探针返回的 SWD 频率无效。");
+            throw new InvalidDataException("调试器返回的 SWD 频率无效。");
         return new(chip[3], id, chip[1], sorted) { SelectedKHz = khz };
     }
 
@@ -116,13 +116,13 @@ public sealed record StmDevice(string Name, int Id, string Probe, StmPage[] Page
         {
             if (!child.HasExited) child.Kill();
             token.ThrowIfCancellationRequested();
-            throw new IOException("探针识别超时。");
+            throw new IOException("调试器识别超时。");
         }
         string text = await read;
         if (child.ExitCode != 0) throw new IOException(text.Split("ERROR\t").Skip(1).LastOrDefault()?.Trim() ?? "CubeProgrammer 识别失败，请检查 x64 版本。");
         var detected = Parse(text);
         if (o.SwdKHz > 0 && (detected.SelectedKHz == null || detected.SelectedKHz > o.SwdKHz))
-            throw new IOException("无法确认所选 SWD 频率，请检查 CubeBridge 版本和探针。");
+            throw new IOException("无法确认所选 SWD 频率，请检查 CubeBridge 版本和调试器。");
         return detected;
     }
 }

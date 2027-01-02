@@ -112,7 +112,7 @@ public sealed partial class LyLinkClient
                 before.Peers.Where(p => p.Mac != peer!.Mac).All(p => after.Peers.Any(a => a.Mac == p.Mac)),
             _ => false
         };
-        if (!confirmed) throw new InvalidOperationException("尚未从探针确认无线操作结果，请刷新状态。");
+        if (!confirmed) throw new InvalidOperationException("尚未从调试器确认无线操作结果，请刷新状态。");
         return after;
     }
 }

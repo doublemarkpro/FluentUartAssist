@@ -30,46 +30,58 @@ public static class LyLinkMcuFlashReader
 
     public static LyLinkMcuFlash Read(LyLinkMcuFlashRange range, LyLinkDapUsb usb, LyLinkTargetInfo expected,
         int clock, Action checkLink, CancellationToken token, Action<int>? bytesRead = null)
+        => new(range, ReadParts([range], usb, expected, clock, checkLink, token, bytesRead)[0].Data, $"SWD · {usb.Serial}");
+
+    public static FlashBlock[] ReadParts(LyLinkMcuFlashRange[] parts, LyLinkDapUsb usb, LyLinkTargetInfo expected,
+        int clock, Action checkLink, CancellationToken token, Action<int>? bytesRead = null)
     {
+        var chip = parts.First().Chip;
+        if (parts.Any(r => r.Chip != chip)) throw new InvalidDataException("读取型号不一致。");
         ArgumentNullException.ThrowIfNull(checkLink);
-        ArgumentNullException.ThrowIfNull(range);
         token.ThrowIfCancellationRequested();
         checkLink();
         using var swd = new LyLinkSwd(usb.Exchange, usb.PacketSize);
         swd.Attach(expected, clock, token);
         var bus = new IdentityBus(swd, token);
-        using var identity = new LyLinkStmFlash(bus, range.Chip);
+        using var identity = new LyLinkStmFlash(bus, chip);
         void Check()
         {
             token.ThrowIfCancellationRequested();
             checkLink();
             identity.Identify(); // also pins 96-bit UID for subsequent checks
-            bus.CheckReadable(range.Chip);
+            bus.CheckReadable(chip);
         }
 
-        // Word-align only the bus transactions. Both ends of Flash are naturally aligned.
-        int first = range.Address & ~3, end = (range.End + 3) & ~3;
-        var data = new byte[range.Length];
         Span<byte> buffer = stackalloc byte[1024];
         long nextGuard = 0;
-        for (int cursor = first; cursor < end;)
+        int done = 0, since = 16384;
+        List<FlashBlock> reads = [];
+        foreach (var range in parts)
         {
-            token.ThrowIfCancellationRequested();
-            if ((cursor - first) % 16384 == 0 || Environment.TickCount64 >= nextGuard)
+            // Word-align only the bus transactions. Both ends of Flash are naturally aligned.
+            int first = range.Address & ~3, end = (range.End + 3) & ~3;
+            var data = new byte[range.Length];
+            for (int cursor = first; cursor < end;)
             {
-                Check();
-                nextGuard = Environment.TickCount64 + 250;
+                token.ThrowIfCancellationRequested();
+                if (since >= 16384 || Environment.TickCount64 >= nextGuard)
+                {
+                    Check(); since = 0;
+                    nextGuard = Environment.TickCount64 + 250;
+                }
+                int n = Math.Min(buffer.Length, end - cursor);
+                swd.ReadWords((uint)cursor, buffer[..n], token);
+                int from = Math.Max(cursor, range.Address), to = Math.Min(cursor + n, range.End);
+                buffer.Slice(from - cursor, to - from).CopyTo(data.AsSpan(from - range.Address));
+                cursor += n; since += n;
+                bytesRead?.Invoke(done + to - range.Address);
             }
-            int n = Math.Min(buffer.Length, end - cursor);
-            swd.ReadWords((uint)cursor, buffer[..n], token);
-            int from = Math.Max(cursor, range.Address), to = Math.Min(cursor + n, range.End);
-            buffer.Slice(from - cursor, to - from).CopyTo(data.AsSpan(from - range.Address));
-            cursor += n;
-            bytesRead?.Invoke(to - range.Address);
+            reads.Add(new(range.Address, data));
+            done += range.Length;
         }
         Check();
         token.ThrowIfCancellationRequested();
-        return new(range, data, $"SWD · {usb.Serial}");
+        return [.. reads];
     }
 
     public static LyLinkMcuFlash Simulate(LyLinkMcuFlashRange range, LyLinkSimFlash memory,

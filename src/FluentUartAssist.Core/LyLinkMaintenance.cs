@@ -19,7 +19,7 @@ public sealed class LyLinkMaintenanceSnapshot(string serial, string product, str
     public IReadOnlyList<LyLinkMaintenanceChange> Compare(LyLinkMaintenanceSnapshot after)
     {
         if (string.IsNullOrWhiteSpace(Serial) || !string.Equals(Serial, after.Serial, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("前后探针序列号不一致，不能比较任务。");
+            throw new InvalidOperationException("前后调试器序列号不一致，不能比较任务。");
         if (Fields.Count == 0 || after.Fields.Count == 0)
             throw new InvalidOperationException("缺少任务快照，无法核对计数。");
         var changes = new List<LyLinkMaintenanceChange>();
@@ -62,16 +62,16 @@ public sealed partial class LyLinkClient
             if (key.Length == 0 || !fields.TryAdd(key, line[(separator + 1)..].Trim()))
                 throw new InvalidDataException("离线任务字段名为空或重复。");
         }
-        if (fields.Count == 0) throw new InvalidDataException("探针未返回可辨认的离线任务字段。");
+        if (fields.Count == 0) throw new InvalidDataException("调试器未返回可辨认的离线任务字段。");
         return new ReadOnlyDictionary<string, string>(fields);
     }
 
     internal void CheckOfflineSerial(string serial)
     {
         if (string.IsNullOrWhiteSpace(serial) || serial.Length > 128 || serial.Any(c => c < 33 || c > 126 || c is '\\' or '/'))
-            throw new InvalidOperationException("探针序列号无效，无法核对设备。");
+            throw new InvalidOperationException("调试器序列号无效，无法核对设备。");
         if (!serial.Equals(Info(3), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("探针序列号已变化，请重新连接。");
+            throw new InvalidOperationException("调试器序列号已变化，请重新连接。");
     }
 
     public LyLinkMaintenanceSnapshot ReadMaintenance(string serial)

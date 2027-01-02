@@ -121,6 +121,10 @@ public sealed class LyLinkMcuFlashComparison
     public int Outside { get; }
     public int? First { get; }
     public IReadOnlyList<LyLinkMcuFlashUnit> Units { get; }
+    readonly FlashBlock[] segments;
+    public string SegmentsAt(int start, int end) => string.Join("、", segments
+        .Select((block, i) => (block, i)).Where(x => x.block.Address < end && x.block.End > start)
+        .Select(x => $"{Name} · 加载段 {x.i + 1}").Take(4));
     public bool ImageMatches => Outside == 0 && Different == 0;
 
     internal LyLinkMcuFlashComparison(LyLinkMcuFlash snapshot, LyLinkFlashPlan plan)
@@ -132,7 +136,7 @@ public sealed class LyLinkMcuFlashComparison
         Digest = plan.Image.Digest;
         var units = new List<LyLinkMcuFlashUnit>();
         int i = 0;
-        var blocks = plan.Image.Blocks;
+        var blocks = segments = plan.Image.Blocks;
         foreach (var sector in plan.Sectors)
         {
             int compared = 0, different = 0;

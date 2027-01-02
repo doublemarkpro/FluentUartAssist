@@ -53,6 +53,7 @@ internal sealed partial class LyLinkPanel
         }
         else
         {
+            controls.Children.Add(Allow(Btn("快速抽样", () => StartMcuFlashRead(false, true)), editable && blocker.Length == 0));
             if (!mcuReal) controls.Children.Add(Allow(Btn("运行示例", () => StartMcuFlashRead(true), "\uE768"), editable));
             controls.Children.Add(Allow(Btn(mcuReal ? "读取 Flash" : "模拟读取", () => StartMcuFlashRead(),
                 "\uE896", "blue"), editable && blocker.Length == 0));
@@ -77,12 +78,14 @@ internal sealed partial class LyLinkPanel
         else
         {
             if (blocker.Length > 0)
-                head.Children.Add(Between(Wrap(blocker, 13, Gold), Link(Tracing ? "查看追踪" : listening ? "查看旁路" : "调试接口",
+                head.Children.Add(Between(Wrap(blocker, 13, Gold), Link(Tracing ? "查看追踪" : listening ? "查看监听" : "调试接口",
                     () => { page = Tracing ? 6 : listening ? 3 : 5; Render(); })));
             if (mcuStatus.Length > 0) head.Children.Add(Wrap(mcuStatus, 13, Muted));
         }
 
         var stack = V(10, Panel(head, 14));
+        if (McuFlashHasData) stack.Children.Add(McuMap());
+        if (mcuSamples != null) return stack;
         if (mcuSnapshot is not { } snapshot)
         {
             if (!McuFlashRunning)
@@ -113,6 +116,41 @@ internal sealed partial class LyLinkPanel
             Cols((1, Anchor(hex, 0, 0, 13)), (-1, VRule()), (-1, Anchor(Sized(comparison, 274), 13))));
         stack.Children.Add(Panel(card, 14));
         return stack;
+    }
+
+    private FrameworkElement McuMap()
+    {
+        var current = mcuSnapshot;
+        var cells = LyLinkFlashSurvey.Measure(mcuRange.Chip, McuBlockSize,
+            mcuSamples ?? [new FlashBlock(current!.Range.Address, current.ToBin())], mcuComparison);
+        var size = Select("占用图每格大小", ["2 KiB", "4 KiB", "8 KiB", "16 KiB", "32 KiB"], mcuStepIndex,
+            i => { mcuStepIndex = i; Render(); }, 108);
+        size.IsEnabled = McuIdle;
+        var grid = new Grid { ColumnSpacing = 3, RowSpacing = 3 };
+        int cols = Math.Min(cells.Length, tight ? 16 : 32);
+        for (int i = 0; i < cols; i++) grid.ColumnDefinitions.Add(new());
+        int index = 0;
+        foreach (var cell in cells)
+        {
+            int a = cell.Address;
+            var info = $"{Bounds(a, a + cell.Length)}  ·  {cell.State}\n已读 {cell.Read:N0} B  ·  非 FF {cell.NonFF:N0} B  ·  差异 {cell.Differences:N0} B";
+            if (cell.Sections.Length != 0) info += "\n" + cell.Sections;
+            var button = Allow(Btn("", () =>
+            {
+                if (current != null && cell.Read > 0) SelectMcuAddress(current, cell.First ?? Math.Max(current.Range.Address, a));
+                else if (McuIdle) { mcuRange = new(mcuRange.Chip, a, cell.Length); StartMcuFlashRead(); }
+            }, "", "flat", info), McuIdle);
+            button.MinWidth = 0; button.MinHeight = 0; button.Height = 18; button.Padding = new(0);
+            string mark = cell.Read == 0 ? "·" : cell.Differences > 0 ? "!" : cell.Read < cell.Length ? (cell.NonFF > 0 ? "≈" : "?") : cell.NonFF > 0 ? "+" : "–";
+            button.Content = T(mark, 12, true, cell.Read == 0 ? Muted : "FFFFFF");
+            button.Background = B(cell.Read == 0 ? Bg : cell.Differences > 0 ? "B23835" :
+                cell.Read < cell.Length ? "916110" : cell.NonFF > 0 ? "0566B4" : "50667B");
+            if (index % cols == 0) grid.RowDefinitions.Add(new());
+            Add(grid, Fill(button), index % cols, index / cols); index++;
+        }
+        return Panel(V(7, Between(H(8, T("占用分布", 15, true), Badge($"{cells.Sum(x => x.Read):N0} B 已读")), size),
+            grid, Wrap("· 未读     ? 抽样未发现     ≈ 抽样有数据     – 全 FF     + 有数据     ! 差异", 12),
+            Wrap("每格按地址递增。悬停查看范围和文件加载段。点击已读格定位，其他格将重新读取并替换快照。", 12)), 13);
     }
 
     private FrameworkElement McuHexBrowser(LyLinkMcuFlash snapshot, bool enabled)

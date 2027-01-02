@@ -26,7 +26,7 @@ public sealed partial class LyLinkClient(Func<byte[], byte[]> exchange)
     {
         var r = exchange([0, field]);
         if (r.Length < 2 || r[0] != 0 || r[1] > r.Length - 2)
-            throw new InvalidDataException("探针信息回复不完整。");
+            throw new InvalidDataException("调试器信息回复不完整。");
         return Encoding.UTF8.GetString(r, 2, r[1]).TrimEnd('\0').Trim();
     }
 
@@ -35,7 +35,7 @@ public sealed partial class LyLinkClient(Func<byte[], byte[]> exchange)
         var r = exchange(command);
         if (r.Length < 2 || r[0] != 0x80) throw new InvalidDataException("LY-Link 回复标识错误。");
         if (r[1] == 0xfe) throw new InvalidOperationException("SWD 正被调试器占用，请在调试结束后重试。");
-        if (r[1] != 0) throw new NotSupportedException($"探针拒绝命令 0x{command[1]:X2}（状态 0x{r[1]:X2}）。");
+        if (r[1] != 0) throw new NotSupportedException($"调试器拒绝命令 0x{command[1]:X2}（状态 0x{r[1]:X2}）。");
         if (r.Length < min) throw new InvalidDataException("LY-Link 回复长度不足。");
         return r;
     }
@@ -71,7 +71,7 @@ public sealed partial class LyLinkClient(Func<byte[], byte[]> exchange)
         byte[] request = [0x80, 0x4f, 60, (byte)'M', (byte)'2', (byte)(cursor.HasValue ? 1 : 0), 0, 0, 0, 0];
         BinaryPrimitives.WriteUInt32LittleEndian(request.AsSpan(6), cursor ?? 0);
         var r = Read(request, 8);
-        if (r[2] == 0) throw new NotSupportedException("当前探针没有可用的功耗传感器。");
+        if (r[2] == 0) throw new NotSupportedException("当前调试器没有可用的功耗传感器。");
         int n = r[4], format = r[5], rate = U16(r, 6), end = 8 + 8 * n;
         if (n > 60 || r.Length < end) throw new InvalidDataException("功耗数据批次不完整。");
         if (format > 1) throw new NotSupportedException($"不支持的功耗采样格式 {format}。");
@@ -110,10 +110,10 @@ public sealed partial class LyLinkClient(Func<byte[], byte[]> exchange)
         var before = ReadMeter();
         if (!before.Present || before.Powered != expected.Powered || before.Tripped != expected.Tripped ||
             before.LimitMa != expected.LimitMa || before.RateHz != expected.RateHz)
-            throw new InvalidOperationException("探针状态已变化，未发送控制命令。请核对后重试。");
+            throw new InvalidOperationException("调试器状态已变化，未发送控制命令。请核对后重试。");
         long started = Stopwatch.GetTimestamp();
         var ack = Read([0x80, 0x46, (byte)command, (byte)value, (byte)(value >> 8)], 3);
-        if (ack[2] == 0) throw new InvalidOperationException("探针未确认操作，请检查设备回读值。");
+        if (ack[2] == 0) throw new InvalidOperationException("调试器未确认操作，请检查设备回读值。");
         var after = ReadMeter();
         bool confirmed = after.Present && command switch
         {
@@ -129,7 +129,7 @@ public sealed partial class LyLinkClient(Func<byte[], byte[]> exchange)
                     charge <= Math.Ceiling(800 * Stopwatch.GetElapsedTime(started).TotalSeconds / 3.6) / 1000),
             _ => false
         };
-        if (!confirmed) throw new InvalidOperationException("操作后读数与预期不一致，请确认探针当前状态。");
+        if (!confirmed) throw new InvalidOperationException("操作后读数与预期不一致，请确认调试器当前状态。");
         return after;
     }
 }

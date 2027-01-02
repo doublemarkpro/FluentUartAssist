@@ -1,5 +1,13 @@
 namespace FluentUartAssist.Core;
 
+public sealed partial class LyLinkClient
+{
+    /// <summary>Explicit reset only. Never clear existing UART or RTT records.</summary>
+    public void ResetTarget() => Read([0x80, 0x69, 0], 2);
+}
+
+public sealed record LyLinkSectorResult(int Index, int Address, int CheckedBytes, int RetainedBytes);
+
 public enum LyLinkFlashPhase { Prepare, Erase, Program, Verify, Complete }
 
 public sealed record LyLinkFlashProgress(LyLinkFlashPhase Phase, int Address, int Sector,
@@ -25,7 +33,17 @@ public sealed class LyLinkFlashSession : IDisposable
     private readonly bool _verifyOnly;
     private readonly string _identity;
     private int _consumed;
-    private bool _disposed;
+    private bool _disposed, _completed;
+    private readonly List<LyLinkSectorResult> _results = [];
+    public IReadOnlyList<LyLinkSectorResult> Results => _results.AsReadOnly();
+
+    public void CheckCompletedTarget(CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_completed || _verifyOnly || _results.Count != _plan.Sectors.Length)
+            throw new InvalidOperationException("整片烧录任务尚未通过全部校验。");
+        CheckTarget(token);
+    }
     public bool HaltRequested { get; private set; }
     public bool EraseRequested { get; private set; }
 
@@ -131,12 +149,15 @@ public sealed class LyLinkFlashSession : IDisposable
                 _target.Read(s.Address + offset, buffer.AsSpan(0, n), CancellationToken.None);
                 Compare(expected.AsSpan(offset, n), buffer.AsSpan(0, n), s.Address + offset);
             }
+            _results.Add(new(s.Index, s.Address, s.Size, s.Size - _plan.Image.Blocks.Sum(b =>
+                Math.Max(0, Math.Min(b.End, s.End) - Math.Max(b.Address, s.Address)))));
             verified += s.Size;
             done += s.Size;
             Report(LyLinkFlashPhase.Verify, 0, 0, "校验通过");
         }
         CheckTarget(CancellationToken.None);
         _target.Finish();
+        _completed = true;
         report(new(LyLinkFlashPhase.Complete, _plan.Sectors[^1].End - 1, _plan.Sectors[^1].Index,
             100, verified, "写入完成，整区回读一致"));
     }
@@ -151,6 +172,7 @@ public sealed class LyLinkFlashSession : IDisposable
         foreach (var sector in _plan.Sectors)
         {
             CheckTarget(token);
+            int prior = verified;
             while (blockIndex < blocks.Length && blocks[blockIndex].Address < sector.End)
             {
                 var block = blocks[blockIndex];
@@ -172,6 +194,7 @@ public sealed class LyLinkFlashSession : IDisposable
                 if (block.End > sector.End) break;
                 blockIndex++;
             }
+            _results.Add(new(sector.Index, sector.Address, verified - prior, 0));
         }
         CheckTarget(token);
         if (verified != total) throw new InvalidDataException("回读范围未覆盖全部镜像数据。");

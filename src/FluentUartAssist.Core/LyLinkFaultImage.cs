@@ -1,4 +1,6 @@
 using System.Text;
+using System.Buffers.Binary;
+using System.Security.Cryptography;
 
 namespace FluentUartAssist.Core;
 
@@ -9,12 +11,23 @@ public sealed class LyLinkFaultImage
     readonly LyLinkFlashSegment[] segments;
     readonly LyLinkFaultRange[] functions, lines;
     public int FunctionCount => functions.Length;
+    public string CodeId { get; }
     public int LineCount => lines.Length;
 
     internal LyLinkFaultImage(LyLinkFlashSegment[] flash, IEnumerable<LyLinkFaultRange> names,
         IEnumerable<LyLinkFaultRange> locations)
     {
         segments = flash;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> header = stackalloc byte[8];
+        foreach (var part in flash.OrderBy(x => x.Address))
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(header, part.Address);
+            BinaryPrimitives.WriteInt32LittleEndian(header[4..], part.Data.Length);
+            hash.AppendData(header);
+            hash.AppendData(part.Data);
+        }
+        CodeId = Convert.ToHexString(hash.GetHashAndReset());
         functions = names.OrderBy(n => n.Start).ToArray();
         lines = locations.OrderBy(n => n.Start).ToArray();
     }

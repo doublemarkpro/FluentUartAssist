@@ -32,7 +32,7 @@ public sealed partial class LyLinkClient
         if (reply[2] > 112 || reply.Length != reply[2] + 3) throw new InvalidDataException("I²C 扫描应答长度不匹配。");
         var addresses = reply[3..];
         if (addresses.Any(a => a is < 0x08 or > 0x77) || addresses.Distinct().Count() != addresses.Length)
-            throw new InvalidDataException("扫描返回了重复或保留地址，请核对探针固件。");
+            throw new InvalidDataException("扫描返回了重复或保留地址，请核对调试器固件。");
         Array.Sort(addresses);
         return addresses;
     }

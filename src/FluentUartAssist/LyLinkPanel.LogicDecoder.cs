@@ -6,10 +6,13 @@ namespace FluentUartAssist;
 
 internal sealed partial class LyLinkPanel
 {
-    private async void EditLogicDecoder()
+    private void EditLogicDecoder() => EditLogicDecoder(LogicMode);
+
+    private async void EditLogicDecoder(LogicKind kind)
     {
         if (!LogicIdle) return;
-        var bus = logicPlan.Buses[0];
+        var group = logicPlan.Buses.Where(b => b.Kind == kind).ToArray();
+        var bus = group[0];
         var stack = V(11);
         ComboBox Pin(string title, int value, bool optional = false)
         {
@@ -18,9 +21,9 @@ internal sealed partial class LyLinkPanel
         }
         StackPanel Field(string title, FrameworkElement edit) => V(4, Small(title), edit);
         var a = Pin("主通道", bus.A);
-        bool uart = bus.Kind == LogicKind.Uart;
+        bool uart = bus.Kind is LogicKind.Uart or LogicKind.Modbus;
         bool spi = bus.Kind == LogicKind.Spi;
-        var b = Pin("数据通道", uart ? logicPlan.Buses.ElementAtOrDefault(1)?.A ?? -1 : bus.B, uart || spi);
+        var b = Pin("数据通道", uart ? group.ElementAtOrDefault(1)?.A ?? -1 : bus.B, uart || spi);
         var c = Pin("MISO", bus.C, true);
         var cs = Pin("CS", bus.Select, true);
         var mode = Select("时钟模式", ["0  ·  0 / 0", "1  ·  0 / 1", "2  ·  1 / 0", "3  ·  1 / 1"], bus.Mode, _ => { }, 175);
@@ -56,7 +59,7 @@ internal sealed partial class LyLinkPanel
         {
             if (!int.TryParse(baud.Text, out int value) || value <= 0 || other == first)
             { Warn("请使用正整数波特率，RX 与 TX 不能指向同一通道。"); return; }
-            var rx = new LogicBus(LogicKind.Uart, first, Baud: value, Bits: bits.SelectedIndex + 7,
+            var rx = new LogicBus(kind, first, Baud: value, Bits: bits.SelectedIndex + 7,
                 Parity: parity.SelectedIndex, Stops: stops.SelectedIndex + 1,
                 Invert: invert.IsChecked == true, Reverse: reverse.IsChecked == true);
             plan = new(other < 0 ? [rx] : [rx, rx with { A = other }], Tx: other, Rx: first);
@@ -70,6 +73,8 @@ internal sealed partial class LyLinkPanel
             { Warn("同一总线不能重复使用通道，并且至少要接入一根数据线。"); return; }
             plan = new([decoded]);
         }
-        RecodeLogic(plan);
+        var combined = logicPlan.Buses.Select(b => b.Kind).Distinct().SelectMany(k =>
+            k == kind ? plan.Buses : logicPlan.Buses.Where(b => b.Kind == k)).ToArray();
+        RecodeLogic(LyLinkLogic.Combine(combined));
     }
 }

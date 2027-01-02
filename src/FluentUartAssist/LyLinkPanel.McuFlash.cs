@@ -9,6 +9,9 @@ internal sealed partial class LyLinkPanel
 {
     private LyLinkMcuFlashRange mcuRange = LyLinkMcuFlashRange.Entire(LyLinkFlashChip.STM32F103RC);
     private LyLinkMcuFlash? mcuSnapshot;
+    private FlashBlock[]? mcuSamples;
+    private int mcuStepIndex = 2;
+    private int McuBlockSize => 2048 << mcuStepIndex;
     private LyLinkMcuFlashComparison? mcuComparison;
     private CancellationTokenSource? mcuStop;
     private bool mcuReal;
@@ -16,7 +19,7 @@ internal sealed partial class LyLinkPanel
     private string mcuStatus = "", mcuJob = "", mcuReferencePath = "";
 
     public bool McuFlashRunning => mcuStop != null;
-    public bool McuFlashHasData => mcuSnapshot != null;
+    public bool McuFlashHasData => mcuSnapshot != null || mcuSamples != null;
     private bool McuIdle => !busy && !disposed && !modal && !McuFlashRunning && !FlashRunning && page == 8;
     private void CancelMcuFlash() => mcuStop?.Cancel();
 
@@ -25,7 +28,7 @@ internal sealed partial class LyLinkPanel
         if (Tracing) return "请先停止变量追踪，再读取 Flash。";
         if (!mcuReal) return "";
         if (session == null) return "请先连接 LY-Link，再到「调试接口」识别目标。";
-        if (listening) return "请先停止 UART / RTT 旁路监听，释放调试接口。";
+        if (listening) return "请先停止 UART / RTT 数据监听，释放调试接口。";
         if (Meter?.Tripped == true) return "已触发过流保护，请检查目标供电。";
         if (mcu == null) return "请先在「调试接口」识别 MCU 并核对型号。";
         if (LyLinkRoute.From(radio) is not { CanSend: true } ||
@@ -36,6 +39,7 @@ internal sealed partial class LyLinkPanel
 
     private void ClearMcuSnapshot()
     {
+        mcuSamples = null;
         mcuSnapshot = null;
         mcuComparison = null;
         mcuStatus = mcuReferencePath = "";
@@ -46,7 +50,7 @@ internal sealed partial class LyLinkPanel
     {
         if (!McuIdle) { Render(); return; }
         if (mcuRange.Chip == chip && mcuReal == real) return;
-        if (mcuSnapshot != null && !await Dialog("切换读取目标",
+        if (McuFlashHasData && !await Dialog("切换读取目标",
             Wrap("切换后将清除上次快照和比较结果。如需保留，请先导出备份。"), "切换"))
         {
             Render();
@@ -161,19 +165,21 @@ internal sealed partial class LyLinkPanel
         }
     }
 
-    private async void StartMcuFlashRead(bool example = false)
+    private async void StartMcuFlashRead(bool example = false, bool sample = false)
     {
         if (!McuIdle || (example && mcuReal)) return;
         if (McuFlashBlocker() is { Length: > 0 } issue) { Warn(issue); return; }
         var range = mcuRange;
         bool real = mcuReal;
+        var parts = sample ? LyLinkFlashSurvey.Samples(range, McuBlockSize) : [range];
+        int actual = parts.Sum(p => p.Length);
         var c = session;
         var expected = mcu;
         var route = LyLinkRoute.From(radio);
         int revision = targetRevision, clock = speed;
         bool? powered = Meter?.Powered;
         var simulated = flashMemory?.Chip == range.Chip ? flashMemory : null;
-        await McuJob(real ? "实机读取" : "模拟读取", async token =>
+        await McuJob(sample ? "占用抽样" : real ? "实机读取" : "模拟读取", async token =>
         {
             var dispatcher = DispatcherQueue;
             var owner = mcuStop;
@@ -191,15 +197,16 @@ internal sealed partial class LyLinkPanel
                 });
             }
 
-            LyLinkMcuFlash result;
+            LyLinkMcuFlash? result;
+            FlashBlock[]? sampled = null;
             if (real)
             {
                 if (c == null || expected == null || c != session || revision != targetRevision || route != LyLinkRoute.From(radio)
                     || McuFlashBlocker().Length != 0 || Meter?.Powered != powered)
                     throw new InvalidOperationException("目标状态变化，请重新识别。");
                 if (!await Dialog("只读访问目标 Flash", Sized(V(10,
-                    T($"{range.Chip}   ·   {FlashSize(range.Length)}", 16, true), Mono(Bounds(range.Address, range.End)),
-                    Wrap($"探针 {c.Hid.Serial}  ·  {RouteName}\n目标报告 {expected.Model}  ·  SWD {clock / 1000} kHz"),
+                    T($"{range.Chip}   ·   {(sample ? "按块抽样" : "完整读取")} {FlashSize(actual)}", 16, true), Mono(Bounds(range.Address, range.End)),
+                    Wrap($"调试器 {c.Hid.Serial}  ·  {RouteName}\n目标报告 {expected.Model}  ·  SWD {clock / 1000} kHz"),
                     Wrap("请退出其他调试器。读取会占用调试总线，可能影响 RTT。不会停核、复位或擦写目标。采样期间请避免目标更新 Flash。", 13, Gold)),
                     405), "开始读取")) return;
                 void Guard()
@@ -219,7 +226,12 @@ internal sealed partial class LyLinkPanel
                 {
                     Guard();
                     using var usb = LyLinkDapUsb.Open(c.Hid.Serial, 1800);
-                    if (c.Client.ReadTargetInfo() != expected) throw new IOException("探针报告的 MCU 已改变。");
+                    if (c.Client.ReadTargetInfo() != expected) throw new IOException("调试器报告的 MCU 已改变。");
+                    if (sample)
+                    {
+                        sampled = LyLinkMcuFlashReader.ReadParts(parts, usb, expected, clock, Guard, token);
+                        return null;
+                    }
                     return LyLinkMcuFlashReader.Read(range, usb, expected, clock, Guard, token, Report);
                 }, token);
             }
@@ -227,6 +239,12 @@ internal sealed partial class LyLinkPanel
             {
                 result = await Task.Run(() =>
                 {
+                    if (sample)
+                    {
+                        var memory = simulated ?? new(range.Chip);
+                        sampled = parts.Select(r => new FlashBlock(r.Address, LyLinkMcuFlashReader.Simulate(r, memory, token).ToBin())).ToArray();
+                        return null;
+                    }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     return LyLinkMcuFlashReader.Simulate(range, simulated ?? new(range.Chip), token, count =>
                     {
@@ -239,6 +257,13 @@ internal sealed partial class LyLinkPanel
             }
             token.ThrowIfCancellationRequested();
             if (disposed) return;
+            ClearMcuSnapshot();
+            if (result == null)
+            {
+                mcuSamples = sampled;
+                mcuStatus = $"已抽样 {actual:N0} B。点击色块完整读取，抽样结果不能用于备份或判断空片。";
+                return;
+            }
             LyLinkMcuFlashComparison? comparison = null;
             if (example)
             {

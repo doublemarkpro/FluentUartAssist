@@ -84,7 +84,7 @@ public sealed class LyLinkCaptureTests
             (60, Batch(2, next: 65, dropped: 3)), (65, Batch(1, next: 66)));
         Assert.Empty(capture.Poll().Samples);
         var live = capture.Poll();
-        Assert.Equal("独立游标", live.Source);
+        Assert.Equal("独立读取", live.Source);
         Assert.Equal(3u, live.Lost);
         Assert.Equal(62, live.Samples.Length);
         Assert.Equal(.59, live.Samples[59].Seconds, 9);

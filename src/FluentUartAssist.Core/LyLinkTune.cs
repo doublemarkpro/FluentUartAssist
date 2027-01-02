@@ -44,6 +44,32 @@ public sealed class LyLinkTune
     public int Rejected { get; private set; }
     public int Revision { get; private set; }
     public long Count { get; private set; }
+    readonly Queue<(string Name, int Target, long Sent)> commands = [];
+    readonly Queue<long> breaks = [];
+    public IReadOnlyList<(string Name, int Target, long Sent)> Commands => commands.ToArray();
+    public LyLinkWatchPoint[] Trend(string name, double scale)
+    {
+        var values = history.Where(x => x.Name == name).ToArray();
+        if (values.Length == 0) return [];
+        long zero = values[0].Updated, previous = zero;
+        var result = new List<LyLinkWatchPoint>();
+        foreach (var p in values)
+        {
+            bool gap = p.Updated - previous >= FreshMs || breaks.Any(t => t >= previous && t < p.Updated);
+            result.Add(new((p.Updated - zero) / 1000d, 0, name, "Int32 × " + scale.ToString(CultureInfo.InvariantCulture),
+                0, (p.Value * scale).ToString("G8", CultureInfo.InvariantCulture), "", p.Value * scale, gap));
+            previous = p.Updated;
+        }
+        foreach (var c in commands.Where(c => c.Name == name && c.Sent >= zero))
+        {
+            double y = c.Target * scale;
+            result.Add(new((c.Sent - zero) / 1000d, 1, "目标", "Int32", 0, y.ToString("G8", CultureInfo.InvariantCulture), "", y, true));
+            var match = values.FirstOrDefault(v => v.Updated >= c.Sent && v.Updated - c.Sent < FreshMs && v.Value == c.Target);
+            double end = ((match?.Updated ?? Math.Min(c.Sent + FreshMs, previous)) - zero) / 1000d;
+            result.Add(result[^1] with { Seconds = Math.Max(result[^1].Seconds, end), Gap = false });
+        }
+        return result.OrderBy(v => v.Seconds).ToArray();
+    }
     public IReadOnlyCollection<LyLinkTuneValue> Values => values.Values;
     public LyLinkTuneValue? Get(string name) => values.GetValueOrDefault(name);
     public LyLinkTuneResult Result { get; private set; }
@@ -68,6 +94,11 @@ public sealed class LyLinkTune
 
     public void Discontinuity()
     {
+        if (history.Count > 0)
+        {
+            if (breaks.Count >= 64) breaks.Dequeue();
+            breaks.Enqueue(history.Last().Updated);
+        }
         used = 0;
         discard = true; // Drop the unfinished line on either side of a gap.
         values.Clear();
@@ -202,6 +233,8 @@ public sealed class LyLinkTune
         { Unknown("指令发送长度未确认，请核对设备，未自动重发。"); return; }
         discard = discard || used != 0;
         used = 0;
+        if (commands.Count >= 128) commands.Dequeue();
+        commands.Enqueue((write.Prior.Name, write.Value, now));
         pending = write;
         sentAt = now;
         Result = LyLinkTuneResult.Pending;

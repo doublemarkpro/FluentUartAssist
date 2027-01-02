@@ -48,6 +48,7 @@ internal sealed partial class LyLinkPanel
         var tool = pwmTool;
         var pins = tool.Pins;
         int pin = tool.Pin;
+        if (pinReadStop != null && (pinOwner == tool || tool.Device == null)) return PinReadPanel(tool);
         bool can = !busy && !pins.Uncertain;
         bool servo = tool.Servo[pin];
         int running = Enumerable.Range(0, 4).Count(i => pins.Output(i) != null);
@@ -98,25 +99,35 @@ internal sealed partial class LyLinkPanel
         }
         if (servo)
         {
+            var range = tool.Limits[pin];
             var slide = new Slider
             {
-                Header = "50 Hz  ·  脉宽 / µs", Minimum = 1000, Maximum = 2000,
+                Header = "50 Hz  ·  脉宽 / µs", Minimum = range.Low, Maximum = range.High,
                 StepFrequency = 20, Value = tool.ServoUs[pin], SmallChange = 20, LargeChange = 100
             };
             slide.ValueChanged += (_, e) =>
             {
-                tool.ServoUs[pin] = LyLinkPinSession.ServoDuty((int)e.NewValue) * 20;
+                tool.ServoUs[pin] = Math.Clamp((int)Math.Round(e.NewValue / 20) * 20, range.Low, range.High);
                 UpdatePreview();
             };
             editor.Children.Add(slide);
-            editor.Children.Add(Between(Link("1000 µs", () => slide.Value = 1000),
-                H(6, Link("中位 1500", () => slide.Value = 1500), Link("2000 µs", () => slide.Value = 2000))));
+            editor.Children.Add(Between(Link($"{range.Low} µs", () => slide.Value = range.Low),
+                H(6, Link($"中位 {range.Center}", () => slide.Value = range.Center), Link($"{range.High} µs", () => slide.Value = range.High))));
+            editor.Children.Add(Allow(Btn("设置行程", () => SetServoRange(tool, pin)), can && pins.Output(pin) == null));
             editor.Children.Add(Wrap("步进 20 µs。请按舵机规格核对供电、脉宽和机械行程。", 13, Gold));
         }
         else
         {
             var frequency = PinEdit("频率 / Hz", tool.Frequencies[pin], s => { tool.Frequencies[pin] = s; UpdatePreview(); });
             var duty = PinEdit("占空比 / ‰", tool.Duties[pin], s => { tool.Duties[pin] = s; UpdatePreview(); });
+            var preset = Fill(Select("方波预设", ["时钟 · 1 MHz / 50%", "蜂鸣器 · 440 Hz / 50%", "指示灯 · 500 Hz / 10%", "调速信号 · 20 kHz / 25%"], -1, i =>
+            {
+                var value = i switch { 0 => ("1000000", "500"), 1 => ("440", "500"), 2 => ("500", "100"), _ => ("20000", "250") };
+                frequency.Text = value.Item1;
+                duty.Text = value.Item2;
+            }));
+            preset.PlaceholderText = "套用预设，仅修改输入框…";
+            editor.Children.Add(preset);
             editor.Children.Add(Cols((1, Anchor(frequency, r: 5)), (1, Anchor(duty, l: 5))));
             editor.Children.Add(Between(Small("占空比"), H(5, Link("10%", () => duty.Text = "100"),
                 Link("50%", () => duty.Text = "500"), Link("90%", () => duty.Text = "900"))));
@@ -124,8 +135,10 @@ internal sealed partial class LyLinkPanel
         UpdatePreview();
         editor.Children.Add(preview);
         editor.Children.Add(Between(Wrap("点击后应用至 " + PinNames[pin], 13), apply));
-        return V(12, PinHeader(tool, "PWM 信号"), PinSplit(V(12, Panel(channels), PwmMeasurement(tool, running == 0 && can)),
-            V(12, Panel(editor))));
+        var result = V(12, PinHeader(tool, "PWM 信号"));
+        if (tool.Readings.Total != 0) result.Children.Add(PinReadPanel(tool));
+        result.Children.Add(PinSplit(V(12, Panel(channels), PwmMeasurement(tool, running == 0 && can)), V(12, Panel(editor))));
+        return result;
     }
 
     static bool PwmParameters(PinTool tool, int pin, out int hz, out int duty)
@@ -133,7 +146,7 @@ internal sealed partial class LyLinkPanel
         if (tool.Servo[pin])
         {
             hz = 50;
-            duty = LyLinkPinSession.ServoDuty(tool.ServoUs[pin]);
+            duty = tool.Limits[pin].Duty(tool.ServoUs[pin]);
             return true;
         }
         duty = 0;
@@ -149,11 +162,13 @@ internal sealed partial class LyLinkPanel
             ExecutePin(tool, $"测量 {PinNames[pin]}  ·  80 ms", p =>
             {
                 tool.Signal = null;
+                tool.Readings = new();
                 tool.MeasuredPin = pin;
                 tool.Signal = p.Measure(pin);
             });
         }, "\uE9D9"), can);
-        var area = V(10, Between(T("输入测量", 16, true), button));
+        var area = V(10, Between(T("输入测量", 16, true), H(4, button,
+            Allow(Btn("连续测量", () => MonitorPins(tool), kind: "blue"), can))));
         if (!can) area.Children.Add(Wrap("请先停止全部输出并恢复引脚。", 13, Gold));
         else if (tool.Signal is not { } s || tool.MeasuredPin != pin)
             area.Children.Add(Wrap("选择上方通道，接入待测信号后单次测量。采样窗口 80 ms。", 13));

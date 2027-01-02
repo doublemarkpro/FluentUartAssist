@@ -26,6 +26,16 @@ internal sealed partial class LyLinkLogicPlot : Grid
     private int active;
     private double? down;
     private bool moved;
+    private LogicFrame[] frames = [];
+    private long[] prefixEnd = [];
+    internal void SetFrames(LogicFrame[] visible)
+    {
+        frames = visible;
+        prefixEnd = new long[visible.Length];
+        long max = 0;
+        for (int i = 0; i < visible.Length; i++) prefixEnd[i] = max = Math.Max(max, visible[i].End);
+        Draw();
+    }
     internal Action<LogicViewport, long, long, int>? Changed { get; set; }
 
     public LyLinkLogicPlot(LogicCapture wave, bool darkMode)
@@ -181,6 +191,39 @@ internal sealed partial class LyLinkLogicPlot : Grid
             font.Size = 10.5f;
             string freq = info.Frequency is double f ? Hz(f) : "—";
             canvas.DrawText($"{info.Duty:0.#}%   {freq}", 2, y + Lane * .74f, SKTextAlign.Left, font, text);
+        }
+        // Search by prefix end so a frame straddling the left edge is still visible.
+        if (frames.Length > 0)
+        {
+            int first = Array.BinarySearch(prefixEnd, window.Left + 1);
+            if (first < 0) first = ~first;
+            while (first > 0 && prefixEnd[first - 1] > window.Left) first--;
+            using var chip = new SKPaint { IsAntialias = true };
+            float[] until = [Gutter, Gutter, Gutter, Gutter];
+            font.Size = 10;
+            for (int i = first; i < frames.Length && frames[i].Start < window.Right; i++)
+            {
+                var frame = frames[i];
+                int pin = frame.Channel;
+                float top = Top + pin * Lane + 1;
+                float x = Math.Max(Gutter, X(frame.Start));
+                float end = Math.Min(right, X(frame.End));
+                if (pin is < 0 or > 3 || x < until[pin] || end - x < 2) continue;
+                var tint = Color(frame.Status == "正常" ? LyLinkWatchPlot.ColorHex(pin, dark) : dark ? "FF9188" : "B42318");
+                text.Color = tint;
+                chip.Color = tint.WithAlpha(44);
+                string name = frame.Bus == "I²C" ? $"0x{frame.Symbols[0].Value >> 1:X2}" : frame.Bus;
+                string caption = name + " " + string.Join(" ", frame.Symbols.Take(5).Select(z => z.Value.ToString("X2")));
+                if (frame.Symbols.Length > 5) caption += "…";
+                if (end - x < font.MeasureText(caption) + 8) caption = name;
+                if (end - x >= font.MeasureText(caption) + 8)
+                {
+                    canvas.DrawRoundRect(SKRect.Create(x, top, end - x, 14), 3, 3, chip);
+                    canvas.DrawText(caption, x + 4, top + 11, SKTextAlign.Left, font, text);
+                }
+                else canvas.DrawLine(x, top + 5, end, top + 5, text);
+                until[pin] = end + 2;
+            }
         }
         canvas.DrawLine(0, bottom, right, bottom, grid);
         font.Size = 12.5f;

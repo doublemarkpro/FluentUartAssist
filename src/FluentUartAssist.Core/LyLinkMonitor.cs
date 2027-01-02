@@ -21,16 +21,16 @@ public sealed record LyLinkRoute(LyLinkWirelessState State, LyLinkWirelessRole R
 
 public sealed record LyLinkLogSnapshot(LogSlice Log, long Dropped, long InitialBytes = 0, long InitialLastId = 0)
 {
-    public string Format(WireFormat format, Charset charset, int maxBytes = int.MaxValue)
+    public string Format(WireFormat format, Charset charset, int maxBytes = int.MaxValue, string? channel = null)
     {
-        var lines = Log.Entries;
+        var lines = channel == null ? Log.Entries : Log.Entries.Where(e => e.Channel == channel).ToArray();
         int start = lines.Length, bytes = 0;
         while (start > 0 && bytes + lines[start - 1].Bytes.Length <= maxBytes)
             bytes += lines[--start].Bytes.Length;
         var text = new StringBuilder();
         if (start > 0 || Log.State.Evicted > 0) text.AppendLine("… 仅显示最近的记录 …");
         if (start < lines.Length && lines[start].Id <= InitialLastId)
-            text.AppendLine("── 启动时读取，可能包含探针历史缓存 ──");
+            text.AppendLine("── 启动时读取，可能包含调试器历史缓存 ──");
         var formatter = new TrafficFormatter(format, charset, escapeLines: false);
         for (int i = start; i < lines.Length; i++)
         {
@@ -120,7 +120,7 @@ public sealed class LyLinkMonitor
             throw new InvalidOperationException("无线目标已变化或不可用，未发送数据。");
         pending = client.ReadTap(cursor);
         if (mode.Rtt != pending.Rtt || mode.BaudRate != pending.BaudRate || pending.Syncing || pending.LineError)
-            throw new InvalidOperationException("旁路通道、波特率或线路状态发生变化，未发送数据。");
+            throw new InvalidOperationException("当前通道、波特率或线路状态发生变化，未发送数据。");
         return client.SendTap(packet);
     }
 }

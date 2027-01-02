@@ -925,7 +925,7 @@
                                     <ComboBox Grid.Column="1" x:Name="DspChip" Width="110" AutomationProperties.Name="目标芯片"
                                               ToolTipService.ToolTip="目标芯片" SelectionChanged="ChangeDsp"/>
                                     <ComboBox Grid.Column="2" x:Name="DspAdapter" Width="126" AutomationProperties.Name="烧录器"
-                                              ToolTipService.ToolTip="选择 USB 探针，或在设置中指定 .ccxml" SelectionChanged="ChangeDsp"/>
+                                              ToolTipService.ToolTip="选择 USB 调试器，或在设置中指定 .ccxml" SelectionChanged="ChangeDsp"/>
                                 </Grid>
                                 <Grid Grid.Row="1" x:Name="SectorMap" VerticalAlignment="Center" ColumnSpacing="3"/>
                                 <TextBlock Grid.Row="2" x:Name="SectorInfo" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
@@ -3004,7 +3004,7 @@
                                                    Text="连接时由 FET 提供 3.3 V。请确认板卡允许且没有外部供电。" Style="{StaticResource Caption}"/>
                                     </Grid>
                                     <Grid x:Name="FlashProbeRow" ColumnDefinitions="*,*" ColumnSpacing="6">
-                                        <TextBox x:Name="FlashProbe" Header="端口 / 探针序列号" PlaceholderText="端口（自动选择）"/>
+                                        <TextBox x:Name="FlashProbe" Header="端口 / 调试器序列号" PlaceholderText="端口（自动选择）"/>
                                         <TextBox x:Name="FlashExpected" Header="预期型号" Grid.Column="1" PlaceholderText="预期型号（可选）"/>
                                     </Grid>
                                     <StackPanel x:Name="FlashFetTools" Orientation="Horizontal" Spacing="8">
